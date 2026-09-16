@@ -49,6 +49,10 @@ local function GetDB()
 	return _G.BetterUIDB or NS.DB or {}
 end
 
+local function IsSecret(value)
+	return issecretvalue and issecretvalue(value)
+end
+
 local function DecimalTimersEnabled()
 	return GetDB().cooldownManagerShowTenths and true or false
 end
@@ -228,6 +232,10 @@ local function IsHeartOfJadeSerpentItem(item)
 	if item.GetBaseSpellID then
 		local baseSpellID = item:GetBaseSpellID()
 
+		if IsSecret(baseSpellID) then
+			return nil
+		end
+
 		if baseSpellID ~= nil then
 			return baseSpellID == HOTJS_BASE_SPELL_ID
 		end
@@ -236,7 +244,17 @@ local function IsHeartOfJadeSerpentItem(item)
 	if item.GetCooldownInfo then
 		local info = item:GetCooldownInfo()
 
-		return info and info.spellID == HOTJS_BASE_SPELL_ID or false
+		if IsSecret(info) then
+			return nil
+		end
+
+		local spellID = info and info.spellID
+
+		if IsSecret(spellID) then
+			return nil
+		end
+
+		return spellID == HOTJS_BASE_SPELL_ID
 	end
 
 	return false
@@ -630,21 +648,28 @@ local function ScanCooldownManager()
 	end
 
 	local activeHotJSItem
+	local hotJSIdentityRestricted = false
 
 	for item in pool:EnumerateActive() do
 		if item.Cooldown and decimalTimersEnabled then
 			ApplyCountdownThreshold(item.Cooldown)
 		end
 
-		if windwalkerTweaksEnabled and IsHeartOfJadeSerpentItem(item) then
-			activeHotJSItem = item
+		if windwalkerTweaksEnabled then
+			local isHotJS = IsHeartOfJadeSerpentItem(item)
+
+			if isHotJS == true then
+				activeHotJSItem = item
+			elseif isHotJS == nil then
+				hotJSIdentityRestricted = true
+			end
 		end
 	end
 
 	if windwalkerTweaksEnabled then
 		if activeHotJSItem then
 			AttachHotJSOverlay(activeHotJSItem)
-		else
+		elseif not hotJSIdentityRestricted then
 			DetachHotJSOverlay(hotjsOverlay)
 		end
 	end

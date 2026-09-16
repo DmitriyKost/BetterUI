@@ -146,7 +146,6 @@ local function CaptureState(frame)
 	Feature._savedState = {
 		width = frame:GetWidth(),
 		height = frame:GetHeight(),
-		playCastFX = frame.playCastFX,
 		fadeAnimations = CaptureFadeAnimationState(frame),
 
 		hiddenRegionShown = hiddenRegionShown,
@@ -201,7 +200,6 @@ local function RefreshSavedNativeStateAfterEditMode(frame)
 	-- reapplies its cosmetics.
 	saved.width = frame:GetWidth()
 	saved.height = frame:GetHeight()
-	saved.playCastFX = frame.playCastFX
 
 	if frame.Text then
 		saved.textPoints = CapturePoints(frame.Text)
@@ -473,7 +471,6 @@ local function ApplyRuntimeCosmetics(frame)
 		SetRegionShown(frame[hiddenRegions[i]], false)
 	end
 
-	frame.playCastFX = false
 	SuppressAdditiveBorderGlow(frame.Flash)
 	SuppressAdditiveBorderGlow(frame.InterruptGlow)
 
@@ -604,7 +601,6 @@ function Feature:RestoreStyle(preserveSavedState)
 	end
 
 	SetCustomRegionsShown(false)
-	frame.playCastFX = saved.playCastFX
 	SetFadeAnimationDurations(saved.fadeAnimations)
 	RestoreVertexColor(frame.Flash, saved.flashVertexColor)
 	RestoreVertexColor(frame.InterruptGlow, saved.interruptGlowVertexColor)
