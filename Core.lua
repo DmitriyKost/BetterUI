@@ -17,6 +17,13 @@ end
 
 local defaults = {
 	enableStaggerBar = true,
+	staggerBarWidth = 200,
+	staggerBarHeight = 14,
+	staggerBarFontSize = 12,
+	enableChiBar = true,
+	chiBarWidth = 200,
+	chiBarHeight = 14,
+	chiBarSpacing = 2,
 	enableHealthBar = true,
 	enableStatueKill = true,
 	enableRoguePoisonReminder = true,
@@ -31,6 +38,10 @@ local defaults = {
 	cooldownManagerShowTenths = true,
 	cooldownManagerReduceGlowAnimation = true,
 	cooldownManagerWindwalkerHotJS = true,
+	cooldownManagerWindwalkerHitCombo = true,
+	cooldownManagerPowerInfusion = true,
+	cooldownManagerBloodlustLockout = true,
+	cooldownManagerBattleRes = true,
 	enableSpellHistory = false,
 	spellHistoryLocked = false,
 	spellHistoryIconSize = 38,
@@ -128,6 +139,7 @@ function NS.ApplySettings()
 	end
 
 	ApplyFeature("StaggerBar", db.enableStaggerBar)
+	ApplyFeature("ChiBar", db.enableChiBar)
 	ApplyFeature("HealthBar", db.enableHealthBar)
 	ApplyFeature("StatueKill", db.enableStatueKill)
 	ApplyFeature("RoguePoisonReminder", db.enableRoguePoisonReminder)

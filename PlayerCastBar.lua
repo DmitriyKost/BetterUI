@@ -16,6 +16,26 @@ local FILL_HORIZONTAL_CROP = 0.035
 local SPARK_VISIBLE_WIDTH = 2
 local RUNTIME_REFRESH_FRAMES = 3
 local STRUCTURAL_SETTLE_SECONDS = 1.25
+local FLAT_FILL_TEXTURE = "Interface\\Buttons\\WHITE8X8"
+local FLAT_FILL_COLORS = {
+	cast = { 0.75, 0.65, 0.12, 1 },
+	channel = { 0.32, 0.32, 0.32, 1 },
+	interrupted = { 0.70, 0.18, 0.16, 1 },
+	nonInterruptible = { 0.32, 0.32, 0.32, 1 },
+}
+local completionVisualRegions = {
+	"BaseGlow",
+	"ChargeFlash",
+	"ChargeGlow",
+	"EnergyGlow",
+	"Flakes01",
+	"Flakes02",
+	"Flakes03",
+	"Shine",
+	"Sparkles01",
+	"Sparkles02",
+	"WispGlow",
+}
 
 local Feature = NS.Features[FEATURE_NAME] or {}
 NS.Features[FEATURE_NAME] = Feature
@@ -27,18 +47,52 @@ runtimeDriver:Hide()
 structuralDriver:Hide()
 
 local hiddenRegions = {
+	"Background",
+	"BaseGlow",
 	"Border",
 	"BorderShield",
+	"ChargeFlash",
+	"ChargeGlow",
+	"ChannelShadow",
+	"CraftGlow",
 	"DropShadow",
+	"EnergyGlow",
+	"Flash",
+	"Flakes01",
+	"Flakes02",
+	"Flakes03",
 	"Icon",
+	"InterruptGlow",
+	"Shine",
+	"Sparkles01",
+	"Sparkles02",
+	"StandardGlow",
 	"TextBorder",
+	"WispGlow",
 }
 
 local nativeLookRegions = {
+	"Background",
+	"BaseGlow",
 	"BorderShield",
+	"ChargeFlash",
+	"ChargeGlow",
+	"ChannelShadow",
+	"CraftGlow",
 	"DropShadow",
+	"EnergyGlow",
+	"Flash",
+	"Flakes01",
+	"Flakes02",
+	"Flakes03",
 	"Icon",
+	"InterruptGlow",
+	"Shine",
+	"Sparkles01",
+	"Sparkles02",
+	"StandardGlow",
 	"TextBorder",
+	"WispGlow",
 }
 
 local function Clamp(value, minimum, maximum, fallback)
@@ -143,12 +197,23 @@ local function CaptureState(frame)
 		end
 	end
 
+	local completionVertexColors = {}
+	for i = 1, #completionVisualRegions do
+		local key = completionVisualRegions[i]
+		local region = frame[key]
+		if region and region.GetVertexColor then
+			completionVertexColors[key] = { region:GetVertexColor() }
+		end
+	end
+
+	local fillTexture = frame:GetStatusBarTexture()
 	Feature._savedState = {
 		width = frame:GetWidth(),
 		height = frame:GetHeight(),
 		fadeAnimations = CaptureFadeAnimationState(frame),
 
 		hiddenRegionShown = hiddenRegionShown,
+		completionVertexColors = completionVertexColors,
 
 		castTimeShown = frame.CastTimeText and frame.CastTimeText:IsShown(),
 
@@ -167,7 +232,11 @@ local function CaptureState(frame)
 		borderMaskWidth = frame.BorderMask and frame.BorderMask:GetWidth(),
 		borderMaskHeight = frame.BorderMask and frame.BorderMask:GetHeight(),
 
-		fillHeight = frame:GetStatusBarTexture() and frame:GetStatusBarTexture():GetHeight(),
+		fillHeight = fillTexture and fillTexture:GetHeight(),
+		fillAtlas = fillTexture and fillTexture:GetAtlas(),
+		fillTexture = fillTexture and fillTexture:GetTexture(),
+		fillTexCoords = fillTexture and { fillTexture:GetTexCoord() },
+		fillColor = { frame:GetStatusBarColor() },
 
 		flashVertexColor = frame.Flash and { frame.Flash:GetVertexColor() },
 		interruptGlowVertexColor = frame.InterruptGlow and { frame.InterruptGlow:GetVertexColor() },
@@ -221,12 +290,25 @@ local function RefreshSavedNativeStateAfterEditMode(frame)
 			end
 		end
 	end
+
+	local fillTexture = frame:GetStatusBarTexture()
+	if fillTexture then
+		saved.fillHeight = fillTexture:GetHeight()
+		saved.fillAtlas = fillTexture:GetAtlas()
+		saved.fillTexture = fillTexture:GetTexture()
+		saved.fillTexCoords = { fillTexture:GetTexCoord() }
+		saved.fillColor = { frame:GetStatusBarColor() }
+	end
 end
 
 local function EnsureCustomRegions(frame)
 	if Feature._edges then
 		return
 	end
+
+	Feature._background = frame:CreateTexture(nil, "BACKGROUND", nil, -7)
+	Feature._background:SetAllPoints(frame)
+	Feature._background:SetColorTexture(0.12, 0.12, 0.12, 0.9)
 
 	Feature._edges = {}
 
@@ -258,12 +340,14 @@ local function EnsureCustomRegions(frame)
 end
 
 local function SetCustomRegionsShown(shown)
-	if not Feature._edges then
-		return
+	if Feature._background then
+		Feature._background:SetShown(shown)
 	end
 
-	for i = 1, #Feature._edges do
-		Feature._edges[i]:SetShown(shown)
+	if Feature._edges then
+		for i = 1, #Feature._edges do
+			Feature._edges[i]:SetShown(shown)
+		end
 	end
 end
 
@@ -376,12 +460,32 @@ local function RestoreNativeFillTexCoords(frame)
 end
 
 local function FitNativeFill(frame, height)
+	local nativeTexture = frame:GetStatusBarTexture()
+	local nativeAtlas = nativeTexture and nativeTexture:GetAtlas()
+	if nativeAtlas then
+		Feature._lastNativeFillState = {
+			atlas = nativeAtlas,
+			texCoords = { nativeTexture:GetTexCoord() },
+			height = nativeTexture:GetHeight(),
+			color = { frame:GetStatusBarColor() },
+		}
+	end
+
+	frame:SetStatusBarTexture(FLAT_FILL_TEXTURE)
 	local texture = frame:GetStatusBarTexture()
 
 	if texture then
 		texture:SetHeight(height)
-		SquareNativeFill(frame)
+		texture:SetTexCoord(0, 1, 0, 1)
 	end
+
+	local colorKey = Feature._castVisualState or "cast"
+	if Feature._castNotInterruptible then
+		colorKey = "nonInterruptible"
+	end
+
+	local color = FLAT_FILL_COLORS[colorKey] or FLAT_FILL_COLORS.cast
+	frame:SetStatusBarColor(unpack(color))
 end
 
 local function SuppressAdditiveBorderGlow(region)
@@ -391,6 +495,15 @@ local function SuppressAdditiveBorderGlow(region)
 
 	local _, _, _, alpha = region:GetVertexColor()
 	region:SetVertexColor(0, 0, 0, alpha or 1)
+end
+
+local function SuppressCompletionVisuals(frame)
+	for i = 1, #completionVisualRegions do
+		local region = frame[completionVisualRegions[i]]
+		if region and region.SetVertexColor then
+			region:SetVertexColor(0, 0, 0, 0)
+		end
+	end
 end
 
 local function RestoreVertexColor(region, color)
@@ -473,6 +586,7 @@ local function ApplyRuntimeCosmetics(frame)
 
 	SuppressAdditiveBorderGlow(frame.Flash)
 	SuppressAdditiveBorderGlow(frame.InterruptGlow)
+	SuppressCompletionVisuals(frame)
 
 	if frame.CastTimeText then
 		frame.CastTimeText:Show()
@@ -604,6 +718,9 @@ function Feature:RestoreStyle(preserveSavedState)
 	SetFadeAnimationDurations(saved.fadeAnimations)
 	RestoreVertexColor(frame.Flash, saved.flashVertexColor)
 	RestoreVertexColor(frame.InterruptGlow, saved.interruptGlowVertexColor)
+	for key, color in pairs(saved.completionVertexColors or {}) do
+		RestoreVertexColor(frame[key], color)
+	end
 
 	if saved.width and saved.height then
 		frame:SetSize(saved.width, saved.height)
@@ -657,15 +774,36 @@ function Feature:RestoreStyle(preserveSavedState)
 		frame.BorderMask:SetSize(saved.borderMaskWidth, saved.borderMaskHeight)
 	end
 
-	RestoreNativeFillTexCoords(frame)
+	local nativeFill = self._lastNativeFillState
+	if nativeFill and nativeFill.atlas then
+		frame:SetStatusBarTexture(nativeFill.atlas)
+	elseif saved.fillAtlas then
+		frame:SetStatusBarTexture(saved.fillAtlas)
+	elseif saved.fillTexture then
+		frame:SetStatusBarTexture(saved.fillTexture)
+	end
 
-	if saved.fillHeight then
+	local restoredFill = frame:GetStatusBarTexture()
+	local nativeTexCoords = nativeFill and nativeFill.texCoords or saved.fillTexCoords
+	if restoredFill and nativeTexCoords then
+		restoredFill:SetTexCoord(unpack(nativeTexCoords))
+	end
+
+	local nativeColor = nativeFill and nativeFill.color or saved.fillColor
+	if nativeColor then
+		frame:SetStatusBarColor(unpack(nativeColor))
+	end
+
+	local nativeHeight = nativeFill and nativeFill.height or saved.fillHeight
+	if nativeHeight then
 		local texture = frame:GetStatusBarTexture()
 
 		if texture then
-			texture:SetHeight(saved.fillHeight)
+			texture:SetHeight(nativeHeight)
 		end
 	end
+
+	self._lastNativeFillState = nil
 
 	if not preserveSavedState then
 		self._savedState = nil
@@ -733,6 +871,11 @@ runtimeDriver:SetScript("OnUpdate", function(self)
 		if Feature._pendingApply then
 			QueueApply()
 		end
+	end
+
+	if frame and (frame.casting or frame.channeling or frame.reverseChanneling) then
+		ApplyRuntimeCosmetics(frame)
+		return
 	end
 
 	local remaining = Feature._runtimeRefreshFrames or 0
@@ -964,6 +1107,8 @@ function Feature:Disable()
 	self._combatSettingsWarningShown = false
 	self._runtimeRefreshFrames = 0
 	self._structuralRefreshUntil = nil
+	self._castVisualState = nil
+	self._castNotInterruptible = nil
 
 	runtimeDriver:Hide()
 	structuralDriver:Hide()
@@ -973,6 +1118,23 @@ function Feature:Disable()
 end
 
 local function HandleSpellcastEvent(event)
+	if event == "UNIT_SPELLCAST_CHANNEL_START" then
+		Feature._castVisualState = "channel"
+		Feature._castNotInterruptible = false
+	elseif event == "UNIT_SPELLCAST_START" or event == "UNIT_SPELLCAST_EMPOWER_START" then
+		Feature._castVisualState = "cast"
+	elseif event == "UNIT_SPELLCAST_INTERRUPTED" then
+		local frame = PlayerCastingBarFrame
+		if frame and frame:IsShown() and not (frame.casting or frame.channeling or frame.reverseChanneling) then
+			Feature._castVisualState = "interrupted"
+			Feature._castNotInterruptible = false
+		end
+	elseif event == "UNIT_SPELLCAST_NOT_INTERRUPTIBLE" then
+		Feature._castNotInterruptible = true
+	elseif event == "UNIT_SPELLCAST_INTERRUPTIBLE" then
+		Feature._castNotInterruptible = false
+	end
+
 	if
 		event == "UNIT_SPELLCAST_START"
 		or event == "UNIT_SPELLCAST_CHANNEL_START"
@@ -997,6 +1159,14 @@ local function HandleSpellcastEvent(event)
 		or event == "UNIT_SPELLCAST_CHANNEL_STOP"
 		or event == "UNIT_SPELLCAST_EMPOWER_STOP"
 	then
+		if
+			event == "UNIT_SPELLCAST_STOP"
+			or event == "UNIT_SPELLCAST_CHANNEL_STOP"
+			or event == "UNIT_SPELLCAST_EMPOWER_STOP"
+		then
+			Feature._castNotInterruptible = false
+		end
+
 		ArmRuntimeRefresh(8)
 		return
 	end

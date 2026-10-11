@@ -366,9 +366,58 @@ local function BuildPanelUI(panel)
 		local content = section.Content
 		local y = -4
 
-		panel._buiChecks[#panel._buiChecks + 1] =
-			CreateCheckbox(content, "Enable Stagger bar overlays", "Custom stagger text overlays.", "enableStaggerBar", y)
-		y = y - 30
+		panel._buiStaggerEnable = CreateCheckbox(content, "Enhance personal Stagger display", "Replaces Personal Resource Display's Stagger bar with BetterUI percentage / pool text, then hides the duplicate player-frame Stagger bar.", "enableStaggerBar", y)
+		panel._buiChecks[#panel._buiChecks + 1] = panel._buiStaggerEnable
+		y = y - 50
+
+		local function CreateStaggerSlider(key, label, minimum, maximum, defaultValue)
+			local slider = CreateFrame("Slider", nil, content, "OptionsSliderTemplate")
+			slider:SetPoint("TOPLEFT", 32, y)
+			slider:SetMinMaxValues(minimum, maximum)
+			slider:SetValueStep(1)
+			slider:SetObeyStepOnDrag(true)
+			slider:SetWidth(240)
+			slider.Low:SetText(tostring(minimum))
+			slider.High:SetText(tostring(maximum))
+			slider._key = key
+
+			local function SetLabel(value)
+				value = math.floor((tonumber(value) or defaultValue) + 0.5)
+				slider.Text:SetText(('%s: %d'):format(label, value))
+			end
+
+			slider:SetScript("OnValueChanged", function(self, value)
+				value = math.floor((tonumber(value) or defaultValue) + 0.5)
+				_G.BetterUIDB = _G.BetterUIDB or {}
+				_G.BetterUIDB[self._key] = value
+				NS.DB = _G.BetterUIDB
+				SetLabel(value)
+
+				if NS.FireSettingChanged then
+					NS.FireSettingChanged()
+				end
+			end)
+
+			local value = tonumber((_G.BetterUIDB or {})[key]) or defaultValue
+			slider:SetValue(value)
+			SetLabel(value)
+			AttachSliderValueBox(slider, content, minimum, maximum, 0)
+			y = y - 50
+			return slider
+		end
+
+		panel._buiStaggerWidth = CreateStaggerSlider("staggerBarWidth", "Width", 100, 400, 200)
+		panel._buiStaggerHeight = CreateStaggerSlider("staggerBarHeight", "Height", 6, 30, 14)
+		panel._buiStaggerFontSize = CreateStaggerSlider("staggerBarFontSize", "Font size", 8, 24, 12)
+
+		panel._buiRefreshStaggerEnabledState = function()
+			local enabled = (_G.BetterUIDB or {}).enableStaggerBar and true or false
+			SetSliderEnabled(panel._buiStaggerWidth, enabled)
+			SetSliderEnabled(panel._buiStaggerHeight, enabled)
+			SetSliderEnabled(panel._buiStaggerFontSize, enabled)
+		end
+		panel._buiStaggerEnable:HookScript("OnClick", panel._buiRefreshStaggerEnabledState)
+		panel._buiRefreshStaggerEnabledState()
 
 		panel._buiChecks[#panel._buiChecks + 1] = CreateCheckbox(
 			content,
@@ -378,6 +427,67 @@ local function BuildPanelUI(panel)
 			y
 		)
 		y = y - 30
+		section:SetContentHeight(-y + 4)
+	end
+
+	do
+		local section = CreateCollapsibleSection(panel, root, "windwalker", "Windwalker")
+		local content = section.Content
+		local y = -4
+
+		panel._buiChiEnable = CreateCheckbox(content, "Enhance personal Chi display", "Replaces Personal Resource Display's circular Chi points with rectangular segments using the native cyan and bronze Chi palette.", "enableChiBar", y)
+		panel._buiChecks[#panel._buiChecks + 1] = panel._buiChiEnable
+		y = y - 50
+
+		local function CreateChiSlider(key, label, minimum, maximum, defaultValue)
+			local slider = CreateFrame("Slider", nil, content, "OptionsSliderTemplate")
+			slider:SetPoint("TOPLEFT", 32, y)
+			slider:SetMinMaxValues(minimum, maximum)
+			slider:SetValueStep(1)
+			slider:SetObeyStepOnDrag(true)
+			slider:SetWidth(240)
+			slider.Low:SetText(tostring(minimum))
+			slider.High:SetText(tostring(maximum))
+			slider._key = key
+
+			local function SetLabel(value)
+				value = math.floor((tonumber(value) or defaultValue) + 0.5)
+				slider.Text:SetText(('%s: %d'):format(label, value))
+			end
+
+			slider:SetScript("OnValueChanged", function(self, value)
+				value = math.floor((tonumber(value) or defaultValue) + 0.5)
+				_G.BetterUIDB = _G.BetterUIDB or {}
+				_G.BetterUIDB[self._key] = value
+				NS.DB = _G.BetterUIDB
+				SetLabel(value)
+
+				if NS.FireSettingChanged then
+					NS.FireSettingChanged()
+				end
+			end)
+
+			local value = tonumber((_G.BetterUIDB or {})[key]) or defaultValue
+			slider:SetValue(value)
+			SetLabel(value)
+			AttachSliderValueBox(slider, content, minimum, maximum, 0)
+			y = y - 50
+			return slider
+		end
+
+		panel._buiChiWidth = CreateChiSlider("chiBarWidth", "Width", 100, 400, 200)
+		panel._buiChiHeight = CreateChiSlider("chiBarHeight", "Height", 6, 30, 14)
+		panel._buiChiSpacing = CreateChiSlider("chiBarSpacing", "Segment spacing", 0, 8, 2)
+
+		panel._buiRefreshChiEnabledState = function()
+			local enabled = (_G.BetterUIDB or {}).enableChiBar and true or false
+			SetSliderEnabled(panel._buiChiWidth, enabled)
+			SetSliderEnabled(panel._buiChiHeight, enabled)
+			SetSliderEnabled(panel._buiChiSpacing, enabled)
+		end
+		panel._buiChiEnable:HookScript("OnClick", panel._buiRefreshChiEnabledState)
+		panel._buiRefreshChiEnabledState()
+
 		section:SetContentHeight(-y + 4)
 	end
 
@@ -456,7 +566,7 @@ local function BuildPanelUI(panel)
 		panel._buiPlayerCastBarEnable = CreateCheckbox(
 			content,
 			"Enable player cast bar styling",
-			"Uses a clean rectangular player cast bar with readable text and reduced visual effects.",
+			"Uses a flat rectangular player cast bar with semantic cast colors, readable text, and reduced visual effects.",
 			"enablePlayerCastBar",
 			y
 		)
@@ -550,6 +660,39 @@ local function BuildPanelUI(panel)
 		panel._buiChecks[#panel._buiChecks + 1] = panel._buiCooldownManagerReduceGlow
 		y = y - 30
 
+		panel._buiCooldownManagerPowerInfusion = CreateCheckbox(
+			content,
+			"Track Power Infusion",
+			"Shows active Power Infusion and its remaining duration on the left of the Buff Cooldown Manager.",
+			"cooldownManagerPowerInfusion",
+			y,
+			32
+		)
+		panel._buiChecks[#panel._buiChecks + 1] = panel._buiCooldownManagerPowerInfusion
+		y = y - 30
+
+		panel._buiCooldownManagerBloodlust = CreateCheckbox(
+			content,
+			"Track Bloodlust readiness",
+			"Shows Bloodlust beside the Utility Cooldown Manager: the active buff duration first, then the lockout duration, and finally a ready icon.",
+			"cooldownManagerBloodlustLockout",
+			y,
+			32
+		)
+		panel._buiChecks[#panel._buiChecks + 1] = panel._buiCooldownManagerBloodlust
+		y = y - 30
+
+		panel._buiCooldownManagerBattleRes = CreateCheckbox(
+			content,
+			"Track battle resurrection charges",
+			"Shows the shared group battle resurrection tracker on the left of the Utility Cooldown Manager in raids and active Mythic+ runs, including available charges and recharge time.",
+			"cooldownManagerBattleRes",
+			y,
+			32
+		)
+		panel._buiChecks[#panel._buiChecks + 1] = panel._buiCooldownManagerBattleRes
+		y = y - 30
+
 		panel._buiCooldownManagerWindwalker = CreateCheckbox(
 			content,
 			"Windwalker: fix Heart of the Jade Serpent timers",
@@ -561,11 +704,26 @@ local function BuildPanelUI(panel)
 		panel._buiChecks[#panel._buiChecks + 1] = panel._buiCooldownManagerWindwalker
 		y = y - 30
 
+		panel._buiCooldownManagerHitCombo = CreateCheckbox(
+			content,
+			"Windwalker: track Hit Combo",
+			"Shows Hit Combo beside the Buff Cooldown Manager, including its stack count and a warning icon while the buff is missing. Only active while Windwalker is the current specialization and the talent is known.",
+			"cooldownManagerWindwalkerHitCombo",
+			y,
+			32
+		)
+		panel._buiChecks[#panel._buiChecks + 1] = panel._buiCooldownManagerHitCombo
+		y = y - 30
+
 		panel._buiRefreshCooldownManagerEnabledState = function()
 			local enabled = (_G.BetterUIDB or {}).enableCooldownManager and true or false
 			SetCheckboxEnabled(panel._buiCooldownManagerTenths, enabled)
 			SetCheckboxEnabled(panel._buiCooldownManagerReduceGlow, enabled)
+			SetCheckboxEnabled(panel._buiCooldownManagerPowerInfusion, enabled)
+			SetCheckboxEnabled(panel._buiCooldownManagerBloodlust, enabled)
+			SetCheckboxEnabled(panel._buiCooldownManagerBattleRes, enabled)
 			SetCheckboxEnabled(panel._buiCooldownManagerWindwalker, enabled)
+			SetCheckboxEnabled(panel._buiCooldownManagerHitCombo, enabled)
 		end
 		panel._buiCooldownManagerEnable:HookScript("OnClick", panel._buiRefreshCooldownManagerEnabledState)
 		panel._buiRefreshCooldownManagerEnabledState()

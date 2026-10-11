@@ -21,11 +21,11 @@ The addon is modular, so individual features can be enabled or disabled from the
 
 ## Brewmaster Monk Tools
 
-### Stagger Bar – Uncapped Stagger Value
+### Personal Stagger Display
 
 Blizzard’s default stagger bar caps the displayed stagger amount at 100% of your maximum health, even though the real stagger pool can grow far beyond that.
 
-This addon replaces the default stagger bar text with a custom display that shows the true uncapped stagger value.
+BetterUI replaces the Personal Resource Display Stagger bar with a configurable rectangular display, adds the true uncapped percentage and pool value, and hides the duplicate player-frame Stagger bar while enabled. Width, height, and font size are configurable.
 
 ---
 
@@ -41,6 +41,14 @@ Creates safe clickable buttons that allow quick Black Ox Statue removal using ma
 /click [mod:alt] BUI_Utils_TotemButton4
 /cast [nomod,@cursor] Summon Black Ox Statue
 ```
+
+---
+
+## Windwalker Monk Tools
+
+### Segmented Chi Display
+
+BetterUI can replace Personal Resource Display's circular Chi points with five or six rectangular segments. Filled segments use the native cyan Chi palette, empty segments use its bronze accents, and width, height, and spacing are configurable.
 
 ---
 
@@ -66,7 +74,7 @@ Adds absorb value to health bars (requires Interface->Display->Status Text to be
 
 ## Player Cast Bar
 
-Optional rectangular styling for Blizzard's player cast bar. The spell name and remaining cast time are placed inside the bar, the spell icon and ornate border are removed, and width and height can be adjusted independently. Blizzard's optional cast FX are reduced while native fill, completion, interruption, moving-spark, and empowered-stage behavior remain intact. Position and overall scale remain controlled by Blizzard Edit Mode.
+Optional rectangular styling for Blizzard's player cast bar. The spell name and remaining cast time are placed inside the bar, ornate artwork is replaced by flat semantic cast/channel colors over a charcoal background, and width and height can be adjusted independently. Completion, interruption, moving-spark, and empowered-stage behavior remain Blizzard-owned. Position and overall scale remain controlled by Blizzard Edit Mode.
 
 ---
 

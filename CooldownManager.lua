@@ -12,6 +12,62 @@ local HOTJS_REGULAR_AURA_ID = 443421
 local HOTJS_UNITY_AURA_ID = 443616
 local HOTJS_ZENITH_AURA_ID = 1238904
 
+-- Hit Combo
+local HIT_COMBO_TALENT_ID = 196740
+local HIT_COMBO_AURA_ID = 196741
+local HIT_COMBO_DEFAULT_SIZE = 40
+local HIT_COMBO_GAP = 4
+
+-- Power Infusion
+local POWER_INFUSION_AURA_ID = 10060
+local POWER_INFUSION_DEFAULT_SIZE = 40
+local POWER_INFUSION_GAP = 4
+
+-- Bloodlust lockout variants
+local BLOODLUST_READY_SPELL_ID = 2825
+local BLOODLUST_BUFF_AURA_IDS = {
+	[2825] = true, -- Bloodlust
+	[32182] = true, -- Heroism
+	[80353] = true, -- Time Warp
+	[90355] = true, -- Ancient Hysteria
+	[160452] = true, -- Netherwinds
+	[178207] = true, -- Drums of Fury
+	[230935] = true, -- Drums of the Mountain
+	[256740] = true, -- Drums of the Maelstrom
+	[264667] = true, -- Primal Rage
+	[309658] = true, -- Drums of Deathly Ferocity
+	[381301] = true, -- Feral Hide Drums
+	[390386] = true, -- Fury of the Aspects
+	[444257] = true, -- Thunderous Drums
+	[466904] = true, -- Harrier's Cry
+}
+local BLOODLUST_LOCKOUT_AURA_IDS = {
+	57723, -- Exhaustion
+	57724, -- Sated
+	80354, -- Temporal Displacement
+	264689, -- Fatigued (Primal Rage)
+	390435, -- Exhaustion (Fury of the Aspects)
+}
+local BLOODLUST_DEFAULT_SIZE = 40
+local BLOODLUST_GAP = 4
+local BLOODLUST_BUFF_DURATION = 40
+local TRACKER_COOLDOWN_INSET = 2
+local CDM_SWIPE_TEXTURE = "Interface\\HUD\\UI-HUD-CoolDownManager-Icon-Swipe"
+
+-- Shared group battle resurrection charges are exposed through Rebirth.
+local BATTLE_RES_SPELL_ID = 20484
+local BATTLE_RES_DEFAULT_SIZE = 40
+local BATTLE_RES_GAP = 4
+local BATTLE_RES_RAID_DIFFICULTIES = {
+	[14] = true, -- Normal
+	[15] = true, -- Heroic
+	[16] = true, -- Mythic
+	[17] = true, -- Looking For Raid
+	[33] = true, -- Timewalking raid
+	[233] = true, -- Flexible Mythic
+	[250] = true, -- World lair boss
+}
+
 local AURA_CONTAINER_ADDON = "Blizzard_AuraContainer"
 
 local PRIMARY_FONT_NAME = "BetterUIHotJSPrimaryCountdownFont"
@@ -41,6 +97,11 @@ editModeRefreshDriver:Hide()
 -- the user reorders tracked buffs. Keep a single movable HotJS overlay instead
 -- of attaching permanent AuraContainers to pooled item identities.
 local hotjsOverlay
+local hitComboTracker
+local powerInfusionTracker
+local bloodlustTracker
+local battleResTracker
+local hitComboApplicationFormatter
 local originalCountdownThresholds = setmetatable({}, { __mode = "k" })
 local originalGlowStates = setmetatable({}, { __mode = "k" })
 local procGlowMasks = setmetatable({}, { __mode = "k" })
@@ -79,6 +140,54 @@ end
 
 local function WindwalkerTweaksEnabled()
 	return GetDB().cooldownManagerWindwalkerHotJS and IsWindwalker() or false
+end
+
+local function IsSpellKnown(spellID)
+	if not C_SpellBook or not C_SpellBook.IsSpellKnown then
+		return false
+	end
+
+	local known = C_SpellBook.IsSpellKnown(spellID)
+
+	if IsSecret(known) then
+		return false
+	end
+
+	return known == true
+end
+
+local function HitComboTrackerEnabled()
+	return GetDB().cooldownManagerWindwalkerHitCombo and IsWindwalker() and IsSpellKnown(HIT_COMBO_TALENT_ID) or false
+end
+
+local function PowerInfusionTrackerEnabled()
+	return GetDB().cooldownManagerPowerInfusion and true or false
+end
+
+local function BloodlustTrackerEnabled()
+	return GetDB().cooldownManagerBloodlustLockout and true or false
+end
+
+local function BattleResTrackerEnabled()
+	return GetDB().cooldownManagerBattleRes and true or false
+end
+
+local function GetBattleResContext()
+	local _, _, difficultyID = GetInstanceInfo()
+
+	if BATTLE_RES_RAID_DIFFICULTIES[difficultyID] then
+		return true, IsEncounterInProgress()
+	end
+
+	if difficultyID == 8 and C_ChallengeMode and C_ChallengeMode.GetActiveChallengeMapID then
+		local challengeMapID = C_ChallengeMode.GetActiveChallengeMapID()
+
+		if not IsSecret(challengeMapID) and challengeMapID ~= nil then
+			return true, true
+		end
+	end
+
+	return false, false
 end
 
 local function ArmEditModeRefresh()
@@ -344,6 +453,727 @@ local function LoadAuraContainer()
 	local callOK, loaded = pcall(C_AddOns.LoadAddOn, AURA_CONTAINER_ADDON)
 
 	return callOK and loaded == true
+end
+
+local function GetSpellTexture(spellID)
+	if C_Spell and C_Spell.GetSpellTexture then
+		local texture = C_Spell.GetSpellTexture(spellID)
+
+		if not IsSecret(texture) then
+			return texture
+		end
+	end
+
+	return 134400
+end
+
+local function AddCooldownManagerIconArt(parent, icon, showOverlay)
+	local mask = parent:CreateMaskTexture()
+	mask:SetAtlas("UI-HUD-CoolDownManager-Mask")
+	mask:SetAllPoints(parent)
+	icon:AddMaskTexture(mask)
+
+	if showOverlay then
+		local overlay = parent:CreateTexture(nil, "OVERLAY")
+		overlay:SetAtlas("UI-HUD-CoolDownManager-IconOverlay")
+		overlay:SetPoint("TOPLEFT", parent, "TOPLEFT", -8, 7)
+		overlay:SetPoint("BOTTOMRIGHT", parent, "BOTTOMRIGHT", 8, -7)
+	end
+end
+
+local function ConfigureTrackerFont(fontString)
+	if not fontString then
+		return
+	end
+
+	fontString:SetFontObject(_G.NumberFontNormal)
+
+	local fontFile, fontSize = fontString:GetFont()
+
+	if fontFile and fontSize then
+		fontString:SetFont(fontFile, math.min(fontSize, 14), "OUTLINE")
+	end
+end
+
+local function ConfigureTrackerCooldown(cooldown, parent, inset)
+	inset = inset == nil and TRACKER_COOLDOWN_INSET or inset
+	cooldown:ClearAllPoints()
+	cooldown:SetPoint("TOPLEFT", parent, "TOPLEFT", inset, -inset)
+	cooldown:SetPoint("BOTTOMRIGHT", parent, "BOTTOMRIGHT", -inset, inset)
+	cooldown:SetHideCountdownNumbers(false)
+
+	if DecimalTimersEnabled() and cooldown.SetCountdownMillisecondsThreshold then
+		cooldown:SetCountdownMillisecondsThreshold(DECIMAL_THRESHOLD)
+	end
+
+	if cooldown.SetDrawEdge then
+		cooldown:SetDrawEdge(false)
+	end
+
+	if cooldown.SetDrawBling then
+		cooldown:SetDrawBling(false)
+	end
+
+	ConfigureTrackerFont(cooldown.GetCountdownFontString and cooldown:GetCountdownFontString())
+end
+
+local function GetHitComboApplicationFormatter()
+	if hitComboApplicationFormatter then
+		return hitComboApplicationFormatter
+	end
+
+	if not C_StringUtil or not C_StringUtil.CreateNumericRuleFormatter then
+		return nil
+	end
+
+	local formatter = C_StringUtil.CreateNumericRuleFormatter()
+	formatter:AddBreakpoint({
+		threshold = 0,
+		format = "%d",
+	})
+	hitComboApplicationFormatter = formatter
+
+	return formatter
+end
+
+local function InitializeHitComboButton(button)
+	button:SetAllPoints()
+	button:SetFrameLevel(button:GetParent():GetFrameLevel() + 2)
+	button:EnableMouse(false)
+
+	local icon = button:CreateTexture(nil, "ARTWORK")
+	icon:SetAllPoints(button)
+	button:SetIcon(icon)
+	AddCooldownManagerIconArt(button, icon, true)
+
+	local count = button:CreateFontString(nil, "OVERLAY", "NumberFontNormal")
+	count:SetPoint("BOTTOMRIGHT", button, "BOTTOMRIGHT", -2, 2)
+
+	local formatter = GetHitComboApplicationFormatter()
+	button:SetApplicationCount(count, formatter and { formatter = formatter } or nil)
+end
+
+local function InitializePowerInfusionButton(button)
+	button:SetAllPoints()
+	button:SetFrameLevel(button:GetParent():GetFrameLevel() + 2)
+	button:EnableMouse(false)
+
+	local icon = button:CreateTexture(nil, "ARTWORK")
+	icon:SetAllPoints(button)
+	button:SetIcon(icon)
+	AddCooldownManagerIconArt(button, icon, true)
+
+	local cooldown = CreateFrame("Cooldown", nil, button, "CooldownFrameTemplate")
+	ConfigureTrackerCooldown(cooldown, button)
+	cooldown:SetFrameLevel(button:GetFrameLevel() + 1)
+
+	local tracker = powerInfusionTracker
+	local countdownText = cooldown.GetCountdownFontString and cooldown:GetCountdownFontString()
+
+	if tracker and countdownText and tracker.fontFile and tracker.fontSize then
+		countdownText:SetFont(tracker.fontFile, tracker.fontSize, tracker.fontFlags or "")
+	end
+
+	button:SetDurationCooldown(cooldown)
+end
+
+local function GetViewerIconSize(viewer, defaultSize)
+	local pool = viewer and viewer.itemFramePool
+
+	if pool and pool.EnumerateActive then
+		for item in pool:EnumerateActive() do
+			local width, height = item:GetSize()
+			local scale = item:GetScale()
+
+			if
+				not IsSecret(width)
+				and not IsSecret(height)
+				and not IsSecret(scale)
+				and width > 0
+				and height > 0
+				and scale > 0
+			then
+				return width, height, scale
+			end
+		end
+	end
+
+	return defaultSize, defaultSize, 1
+end
+
+local function GetViewerCountdownFont(viewer)
+	local pool = viewer and viewer.itemFramePool
+
+	if pool and pool.EnumerateActive then
+		for item in pool:EnumerateActive() do
+			local cooldown = item and item.Cooldown
+			local countdownText = cooldown and cooldown.GetCountdownFontString and cooldown:GetCountdownFontString()
+
+			if countdownText then
+				local fontFile, fontSize, fontFlags = countdownText:GetFont()
+				local textScale = countdownText:GetEffectiveScale()
+				local itemScale = item:GetEffectiveScale()
+
+				if
+					fontFile
+					and fontSize
+					and not IsSecret(fontFile)
+					and not IsSecret(fontSize)
+					and not IsSecret(fontFlags)
+					and not IsSecret(textScale)
+					and not IsSecret(itemScale)
+					and itemScale > 0
+				then
+					return fontFile, fontSize * (textScale / itemScale), fontFlags
+				end
+			end
+		end
+	end
+
+	local fallback = _G.GameFontHighlightLargeOutline or _G[PRIMARY_FONT_NAME]
+
+	if fallback then
+		return fallback:GetFont()
+	end
+
+	return nil
+end
+
+local function DetachAuraTracker(state)
+	if not state then
+		return
+	end
+
+	if state.container then
+		state.container:SetEnabled(false)
+	end
+
+	if state.host then
+		state.host:Hide()
+	end
+
+	state.enabled = false
+end
+
+local function CreateHitComboTracker(viewer)
+	if not viewer or InCombatLockdown() or not LoadAuraContainer() then
+		return nil
+	end
+
+	local host = CreateFrame("Frame", nil, viewer)
+	host:SetSize(HIT_COMBO_DEFAULT_SIZE, HIT_COMBO_DEFAULT_SIZE)
+	host:SetFrameLevel(viewer:GetFrameLevel() + 20)
+	host:Hide()
+
+	local placeholder = host:CreateTexture(nil, "ARTWORK")
+	placeholder:SetAllPoints(host)
+	placeholder:SetTexture(GetSpellTexture(HIT_COMBO_AURA_ID))
+	placeholder:SetDesaturated(true)
+	placeholder:SetVertexColor(0.65, 0.2, 0.2, 1)
+	placeholder:SetAlpha(0.45)
+	AddCooldownManagerIconArt(host, placeholder, true)
+
+	local warning = host:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+	warning:SetPoint("CENTER", host, "CENTER", 0, 0)
+	warning:SetText("!")
+	warning:SetTextColor(1, 0.15, 0.15, 1)
+
+	local container = CreateFrame("AuraContainer", nil, host, "CustomAuraContainerTemplate")
+	container:SetAllPoints(host)
+	container:SetFrameLevel(host:GetFrameLevel() + 1)
+	container:Hide()
+	EnsureCountdownFonts(nil)
+
+	local fontFile, fontSize, fontFlags = GetViewerCountdownFont(viewer)
+
+	local state = {
+		host = host,
+		container = container,
+		fontFile = fontFile,
+		fontSize = fontSize,
+		fontFlags = fontFlags,
+		initialized = false,
+		enabled = false,
+	}
+	hitComboTracker = state
+
+	container:AddAuraSlot("betterui-hit-combo", "HELPFUL", {
+		candidateFilters = {
+			includeSpellIDs = {
+				[HIT_COMBO_AURA_ID] = true,
+			},
+		},
+		initializeFrame = InitializeHitComboButton,
+	})
+	container:SetUnit("player")
+	container:SetEnabled(false)
+
+	state.initialized = true
+	return state
+end
+
+local function AttachHitComboTracker(viewer)
+	local state = hitComboTracker
+
+	if not state then
+		state = CreateHitComboTracker(viewer)
+
+		if not state then
+			return
+		end
+	elseif not state.initialized then
+		return
+	end
+
+	local width, height, scale = GetViewerIconSize(viewer, HIT_COMBO_DEFAULT_SIZE)
+	state.host:SetSize(width, height)
+	state.host:SetScale(scale)
+	state.host:ClearAllPoints()
+	state.host:SetPoint("LEFT", viewer, "RIGHT", HIT_COMBO_GAP, 0)
+
+	if not state.enabled then
+		state.container:SetEnabled(true)
+		state.container:Show()
+		state.host:Show()
+		state.enabled = true
+	end
+end
+
+local function CreatePowerInfusionTracker(viewer)
+	if not viewer or InCombatLockdown() or not LoadAuraContainer() then
+		return nil
+	end
+
+	local host = CreateFrame("Frame", nil, viewer)
+	host:SetSize(POWER_INFUSION_DEFAULT_SIZE, POWER_INFUSION_DEFAULT_SIZE)
+	host:SetFrameLevel(viewer:GetFrameLevel() + 20)
+	host:Hide()
+
+	local container = CreateFrame("AuraContainer", nil, host, "CustomAuraContainerTemplate")
+	container:SetAllPoints(host)
+	container:SetFrameLevel(host:GetFrameLevel() + 1)
+	container:Hide()
+
+	local state = {
+		host = host,
+		container = container,
+		initialized = false,
+		enabled = false,
+	}
+	powerInfusionTracker = state
+
+	container:AddAuraSlot("betterui-power-infusion", "HELPFUL", {
+		candidateFilters = {
+			includeSpellIDs = {
+				[POWER_INFUSION_AURA_ID] = true,
+			},
+		},
+		initializeFrame = InitializePowerInfusionButton,
+	})
+	container:SetUnit("player")
+	container:SetEnabled(false)
+
+	state.initialized = true
+	return state
+end
+
+local function AttachPowerInfusionTracker(viewer)
+	local state = powerInfusionTracker
+
+	if not state then
+		state = CreatePowerInfusionTracker(viewer)
+
+		if not state then
+			return
+		end
+	elseif not state.initialized then
+		return
+	end
+
+	local width, height, scale = GetViewerIconSize(viewer, POWER_INFUSION_DEFAULT_SIZE)
+	state.host:SetSize(width, height)
+	state.host:SetScale(scale)
+	state.host:ClearAllPoints()
+	state.host:SetPoint("RIGHT", viewer, "LEFT", -POWER_INFUSION_GAP, 0)
+
+	if not state.enabled then
+		state.container:SetEnabled(true)
+		state.container:Show()
+		state.host:Show()
+		state.enabled = true
+	end
+end
+
+local function CreateBloodlustTracker(viewer)
+	if not viewer then
+		return nil
+	end
+
+	local host = CreateFrame("Frame", nil, viewer)
+	host:SetSize(BLOODLUST_DEFAULT_SIZE, BLOODLUST_DEFAULT_SIZE)
+	host:SetFrameLevel(viewer:GetFrameLevel() + 20)
+	host:Hide()
+
+	local icon = host:CreateTexture(nil, "ARTWORK")
+	icon:SetAllPoints(host)
+	AddCooldownManagerIconArt(host, icon, false)
+
+	local cooldown = CreateFrame("Cooldown", nil, host, "CooldownFrameTemplate")
+	ConfigureTrackerCooldown(cooldown, host, 0)
+	cooldown:SetSwipeTexture(CDM_SWIPE_TEXTURE)
+	cooldown:SetFrameLevel(host:GetFrameLevel() + 1)
+
+	local state = {
+		host = host,
+		icon = icon,
+		cooldown = cooldown,
+		initialized = true,
+	}
+	bloodlustTracker = state
+	return state
+end
+
+local function GetBloodlustLockoutAura()
+	if not C_UnitAuras or not C_UnitAuras.GetPlayerAuraBySpellID then
+		return nil
+	end
+
+	for i = 1, #BLOODLUST_LOCKOUT_AURA_IDS do
+		local spellID = BLOODLUST_LOCKOUT_AURA_IDS[i]
+		local aura = C_UnitAuras.GetPlayerAuraBySpellID(spellID)
+
+		if aura and not IsSecret(aura) then
+			return aura, spellID
+		end
+	end
+
+	return nil
+end
+
+local function GetBloodlustBuffAura()
+	if not C_UnitAuras or not C_UnitAuras.GetPlayerAuraBySpellID then
+		return nil
+	end
+
+	for spellID in pairs(BLOODLUST_BUFF_AURA_IDS) do
+		local aura = C_UnitAuras.GetPlayerAuraBySpellID(spellID)
+
+		if aura and not IsSecret(aura) then
+			return aura, spellID
+		end
+	end
+
+	return nil
+end
+
+local function ApplyBloodlustAura(state, aura, spellID, desaturated)
+	local icon = aura.icon
+	local duration = aura.duration
+	local expirationTime = aura.expirationTime
+	local timeMod = aura.timeMod
+
+	if IsSecret(icon) or IsSecret(duration) or IsSecret(expirationTime) or IsSecret(timeMod) then
+		state.host:Hide()
+		return false
+	end
+
+	state.icon:SetTexture(icon or GetSpellTexture(spellID))
+	state.icon:SetDesaturated(desaturated)
+
+	if state.cooldown.SetDrawEdge then
+		state.cooldown:SetDrawEdge(false)
+	end
+
+	if desaturated then
+		state.cooldown:SetSwipeColor(0, 0, 0, 0.8)
+	else
+		state.cooldown:SetSwipeColor(1, 0.82, 0.15, 0.55)
+	end
+
+	if duration and expirationTime and duration > 0 then
+		state.cooldown:SetCooldown(expirationTime - duration, duration, timeMod or 1)
+	else
+		state.cooldown:SetCooldown(0, 0)
+	end
+
+	state.host:Show()
+	return true
+end
+
+local RefreshBloodlustTracker
+
+local function CancelBloodlustWindowRefresh(state)
+	state.windowRefreshGeneration = (state.windowRefreshGeneration or 0) + 1
+	state.windowRefreshAt = nil
+end
+
+local function ScheduleBloodlustWindowRefresh(state, refreshAt)
+	if state.windowRefreshAt and math.abs(state.windowRefreshAt - refreshAt) < 0.1 then
+		return
+	end
+
+	CancelBloodlustWindowRefresh(state)
+	state.windowRefreshAt = refreshAt
+
+	local generation = state.windowRefreshGeneration
+	local delay = math.max(0.05, refreshAt - GetTime() + 0.05)
+
+	C_Timer.After(delay, function()
+		if state.windowRefreshGeneration ~= generation then
+			return
+		end
+
+		state.windowRefreshAt = nil
+		RefreshBloodlustTracker()
+	end)
+end
+
+RefreshBloodlustTracker = function()
+	local state = bloodlustTracker
+
+	if not Feature._enabled or not state or not BloodlustTrackerEnabled() then
+		return
+	end
+
+	local lockoutAura, lockoutSpellID = GetBloodlustLockoutAura()
+	local buffAura, buffSpellID = GetBloodlustBuffAura()
+
+	if buffAura then
+		CancelBloodlustWindowRefresh(state)
+		ApplyBloodlustAura(state, buffAura, buffSpellID, false)
+		return
+	end
+
+	if lockoutAura then
+		local lockoutDuration = lockoutAura.duration
+		local lockoutExpirationTime = lockoutAura.expirationTime
+
+		if
+			not IsSecret(lockoutDuration)
+			and not IsSecret(lockoutExpirationTime)
+			and lockoutDuration
+			and lockoutExpirationTime
+		then
+			local buffStartTime = lockoutExpirationTime - lockoutDuration
+			local buffExpirationTime = buffStartTime + BLOODLUST_BUFF_DURATION
+
+			if buffExpirationTime > GetTime() then
+				ScheduleBloodlustWindowRefresh(state, buffExpirationTime)
+				ApplyBloodlustAura(state, {
+					icon = GetSpellTexture(BLOODLUST_READY_SPELL_ID),
+					duration = BLOODLUST_BUFF_DURATION,
+					expirationTime = buffExpirationTime,
+					timeMod = 1,
+				}, BLOODLUST_READY_SPELL_ID, false)
+				return
+			end
+		end
+	end
+
+	CancelBloodlustWindowRefresh(state)
+
+	if not lockoutAura then
+		state.icon:SetTexture(GetSpellTexture(BLOODLUST_READY_SPELL_ID))
+		state.icon:SetDesaturated(false)
+
+		if state.cooldown.SetDrawEdge then
+			state.cooldown:SetDrawEdge(false)
+		end
+
+		state.cooldown:SetSwipeColor(0, 0, 0, 0.8)
+
+		state.cooldown:SetCooldown(0, 0)
+		state.host:Show()
+		return
+	end
+
+	ApplyBloodlustAura(state, lockoutAura, lockoutSpellID, true)
+end
+
+local function AttachBloodlustTracker(viewer)
+	local state = bloodlustTracker
+
+	if not state then
+		state = CreateBloodlustTracker(viewer)
+
+		if not state then
+			return
+		end
+	elseif not state.initialized then
+		return
+	end
+
+	local width, height, scale = GetViewerIconSize(viewer, BLOODLUST_DEFAULT_SIZE)
+	state.host:SetSize(width, height)
+	state.host:SetScale(scale)
+	state.host:ClearAllPoints()
+	state.host:SetPoint("LEFT", viewer, "RIGHT", BLOODLUST_GAP, 0)
+
+	RefreshBloodlustTracker()
+end
+
+local function CreateBattleResTracker(viewer)
+	if not viewer then
+		return nil
+	end
+
+	local host = CreateFrame("Frame", nil, viewer)
+	host:SetSize(BATTLE_RES_DEFAULT_SIZE, BATTLE_RES_DEFAULT_SIZE)
+	host:SetFrameLevel(viewer:GetFrameLevel() + 20)
+	host:Hide()
+
+	local icon = host:CreateTexture(nil, "ARTWORK")
+	icon:SetAllPoints(host)
+	icon:SetTexture(GetSpellTexture(BATTLE_RES_SPELL_ID))
+	AddCooldownManagerIconArt(host, icon, false)
+
+	local cooldown = CreateFrame("Cooldown", nil, host, "CooldownFrameTemplate")
+	ConfigureTrackerCooldown(cooldown, host)
+	cooldown:SetFrameLevel(host:GetFrameLevel() + 1)
+
+	local count = host:CreateFontString(nil, "OVERLAY", "NumberFontNormal")
+	count:SetPoint("BOTTOMRIGHT", host, "BOTTOMRIGHT", -2, 2)
+	count:SetDrawLayer("OVERLAY", 7)
+	ConfigureTrackerFont(count)
+
+	local state = {
+		host = host,
+		icon = icon,
+		cooldown = cooldown,
+		count = count,
+		initialized = true,
+	}
+	battleResTracker = state
+
+	return state
+end
+
+
+local RefreshBattleResTracker
+
+local function StopBattleResTicker(state)
+	if state.ticker then
+		state.ticker:Cancel()
+		state.ticker = nil
+	end
+end
+
+local function EnsureBattleResTicker(state)
+	if state.ticker then
+		return
+	end
+
+	state.ticker = C_Timer.NewTicker(1, function()
+		RefreshBattleResTracker()
+	end)
+end
+
+local function ShowUnavailableBattleRes(state)
+	state.count:SetText(0)
+	state.icon:SetDesaturated(true)
+	state.cooldown:SetCooldown(0, 0)
+	state.host:Show()
+end
+
+RefreshBattleResTracker = function()
+	local state = battleResTracker
+
+	if not state or not Feature._enabled or not BattleResTrackerEnabled() then
+		return
+	end
+
+	local visible, active = GetBattleResContext()
+
+	if not visible then
+		StopBattleResTicker(state)
+		state.host:Hide()
+		return
+	end
+
+	if not active then
+		StopBattleResTicker(state)
+		ShowUnavailableBattleRes(state)
+		return
+	end
+
+	EnsureBattleResTicker(state)
+
+	if not C_Spell or not C_Spell.GetSpellCharges then
+		ShowUnavailableBattleRes(state)
+		return
+	end
+
+	local chargeInfo = C_Spell.GetSpellCharges(BATTLE_RES_SPELL_ID)
+
+	if not chargeInfo then
+		ShowUnavailableBattleRes(state)
+		return
+	elseif IsSecret(chargeInfo) then
+		state.host:Hide()
+		return
+	end
+
+	local currentCharges = chargeInfo.currentCharges
+	local maxCharges = chargeInfo.maxCharges
+	local startTime = chargeInfo.cooldownStartTime
+	local duration = chargeInfo.cooldownDuration
+	local modRate = chargeInfo.chargeModRate
+
+	if
+		IsSecret(currentCharges)
+		or IsSecret(maxCharges)
+		or IsSecret(startTime)
+		or IsSecret(duration)
+		or IsSecret(modRate)
+		or not currentCharges
+		or not maxCharges
+		or maxCharges <= 0
+	then
+		state.host:Hide()
+		return
+	end
+
+	state.count:SetText(currentCharges)
+	state.icon:SetDesaturated(currentCharges == 0)
+
+	if currentCharges < maxCharges and startTime and duration and startTime > 0 and duration > 0 then
+		modRate = modRate and modRate > 0 and modRate or 1
+		state.cooldown:SetCooldown(startTime, duration, modRate)
+	else
+		state.cooldown:SetCooldown(0, 0)
+	end
+
+	state.host:Show()
+end
+
+local function DetachBattleResTracker(state)
+	if not state then
+		return
+	end
+
+	StopBattleResTicker(state)
+	state.host:Hide()
+end
+
+local function AttachBattleResTracker(viewer)
+	local state = battleResTracker
+
+	if not state then
+		state = CreateBattleResTracker(viewer)
+
+		if not state then
+			return
+		end
+	elseif not state.initialized then
+		return
+	end
+
+	local width, height, scale = GetViewerIconSize(viewer, BATTLE_RES_DEFAULT_SIZE)
+	state.host:SetSize(width, height)
+	state.host:SetScale(scale)
+	state.host:ClearAllPoints()
+	state.host:SetPoint("RIGHT", viewer, "LEFT", -BATTLE_RES_GAP, 0)
+	RefreshBattleResTracker()
 end
 
 local function PositionCountdownText(cooldown, yOffset)
@@ -617,6 +1447,10 @@ local function ScanCooldownManager()
 	local decimalTimersEnabled = DecimalTimersEnabled()
 	local reducedGlowEnabled = ReducedGlowEnabled()
 	local windwalkerTweaksEnabled = WindwalkerTweaksEnabled()
+	local hitComboTrackerEnabled = HitComboTrackerEnabled()
+	local powerInfusionTrackerEnabled = PowerInfusionTrackerEnabled()
+	local bloodlustTrackerEnabled = BloodlustTrackerEnabled()
+	local battleResTrackerEnabled = BattleResTrackerEnabled()
 
 	if not decimalTimersEnabled then
 		RestoreCountdownThresholds()
@@ -630,19 +1464,51 @@ local function ScanCooldownManager()
 		DetachHotJSOverlay(hotjsOverlay)
 	end
 
+	if not hitComboTrackerEnabled then
+		DetachAuraTracker(hitComboTracker)
+	end
+
+	if not powerInfusionTrackerEnabled then
+		DetachAuraTracker(powerInfusionTracker)
+	end
+
+	if not bloodlustTrackerEnabled then
+		DetachAuraTracker(bloodlustTracker)
+	end
+
+	if not battleResTrackerEnabled then
+		DetachBattleResTracker(battleResTracker)
+	end
+
 	if reducedGlowEnabled then
 		RefreshReducedGlows()
 	end
 
 	local viewer = _G.BuffIconCooldownViewer
+
+	if hitComboTrackerEnabled then
+		AttachHitComboTracker(viewer)
+	end
+
+	if powerInfusionTrackerEnabled then
+		AttachPowerInfusionTracker(viewer)
+	end
+
+	if bloodlustTrackerEnabled then
+		AttachBloodlustTracker(_G.UtilityCooldownViewer)
+	end
+
+	if battleResTrackerEnabled then
+		AttachBattleResTracker(_G.UtilityCooldownViewer)
+	end
+
 	local pool = viewer and viewer.itemFramePool
 
 	if not pool or not pool.EnumerateActive then
 		return
 	end
 
-	-- Blizzard_AuraContainer is loaded lazily only for Windwalker and only
-	-- when the Heart of the Jade Serpent fix is enabled.
+	-- Blizzard_AuraContainer is loaded lazily only for active Windwalker tweaks.
 	if windwalkerTweaksEnabled and not hotjsOverlay and not InCombatLockdown() then
 		CreateHotJSOverlay(viewer)
 	end
@@ -719,7 +1585,15 @@ editModeRefreshDriver:SetScript("OnUpdate", function(self, elapsed)
 		return
 	end
 
-	if not DecimalTimersEnabled() and not ReducedGlowEnabled() and not WindwalkerTweaksEnabled() then
+	if
+		not DecimalTimersEnabled()
+		and not ReducedGlowEnabled()
+		and not WindwalkerTweaksEnabled()
+		and not HitComboTrackerEnabled()
+		and not PowerInfusionTrackerEnabled()
+		and not BloodlustTrackerEnabled()
+		and not BattleResTrackerEnabled()
+	then
 		self:Hide()
 		return
 	end
@@ -772,7 +1646,14 @@ function Feature:Disable()
 
 	RestoreCountdownThresholds()
 	RestoreReducedGlows()
+	if bloodlustTracker then
+		CancelBloodlustWindowRefresh(bloodlustTracker)
+	end
 	DetachHotJSOverlay(hotjsOverlay)
+	DetachAuraTracker(hitComboTracker)
+	DetachAuraTracker(powerInfusionTracker)
+	DetachAuraTracker(bloodlustTracker)
+	DetachBattleResTracker(battleResTracker)
 end
 
 eventFrame:RegisterEvent("ADDON_LOADED")
@@ -786,6 +1667,13 @@ eventFrame:RegisterEvent("PLAYER_SPECIALIZATION_CHANGED")
 eventFrame:RegisterEvent("TRAIT_CONFIG_UPDATED")
 eventFrame:RegisterEvent("EDIT_MODE_LAYOUTS_UPDATED")
 eventFrame:RegisterEvent("SPELL_ACTIVATION_OVERLAY_GLOW_SHOW")
+eventFrame:RegisterUnitEvent("UNIT_AURA", "player")
+eventFrame:RegisterEvent("SPELL_UPDATE_CHARGES")
+eventFrame:RegisterEvent("SPELL_UPDATE_COOLDOWN")
+eventFrame:RegisterEvent("ENCOUNTER_START")
+eventFrame:RegisterEvent("ENCOUNTER_END")
+eventFrame:RegisterEvent("CHALLENGE_MODE_START")
+eventFrame:RegisterEvent("CHALLENGE_MODE_COMPLETED")
 
 eventFrame:SetScript("OnEvent", function(_, event, arg1)
 	if event == "ADDON_LOADED" then
@@ -796,6 +1684,25 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1)
 
 	if not Feature._enabled then
 		return
+	end
+
+	if event == "UNIT_AURA" then
+		RefreshBloodlustTracker()
+		return
+	end
+
+	if event == "SPELL_UPDATE_CHARGES" or event == "SPELL_UPDATE_COOLDOWN" then
+		RefreshBattleResTracker()
+		return
+	end
+
+	if
+		event == "ENCOUNTER_START"
+		or event == "ENCOUNTER_END"
+		or event == "CHALLENGE_MODE_START"
+		or event == "CHALLENGE_MODE_COMPLETED"
+	then
+		RefreshBattleResTracker()
 	end
 
 	if event == "PLAYER_SPECIALIZATION_CHANGED" and arg1 and arg1 ~= "player" then
