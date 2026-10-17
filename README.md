@@ -11,7 +11,7 @@ The addon is modular, so individual features can be enabled or disabled from the
 ## Character Window Improvements
 
 * Displays secondary stat ratings alongside percentages in the character panel.
-* Displays equipped item levels directly on equipment slots.
+* Displays Blizzard's equipped average item level and per-item levels on character and inspect frames.
 * Displays item levels on equippable items in bags.
 * Shows enchant and socket indicators directly on equipped items.
 * Adds the same item level, enchant, and socket overlays when inspecting another player.
@@ -49,6 +49,12 @@ Creates safe clickable buttons that allow quick Black Ox Statue removal using ma
 ### Segmented Chi Display
 
 BetterUI can replace Personal Resource Display's circular Chi points with five or six rectangular segments. Filled segments use the native cyan Chi palette, empty segments use its bronze accents, and width, height, and spacing are configurable.
+
+---
+
+## Rogue and Druid Combo Points
+
+BetterUI can replace Personal Resource Display's Combo Points with configurable rectangular segments. Active points use the classic red palette, Rogue supercharged points use blue, and empty points use a charcoal background.
 
 ---
 

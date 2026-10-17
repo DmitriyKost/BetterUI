@@ -24,6 +24,10 @@ local defaults = {
 	chiBarWidth = 200,
 	chiBarHeight = 14,
 	chiBarSpacing = 2,
+	enableComboPointBar = true,
+	comboPointBarWidth = 200,
+	comboPointBarHeight = 14,
+	comboPointBarSpacing = 2,
 	enableHealthBar = true,
 	enableStatueKill = true,
 	enableRoguePoisonReminder = true,
@@ -77,6 +81,7 @@ local defaults = {
 	enableCharSecondaryStatRatings = true,
 	enableCharacterEquipmentAudit = true,
 	equipmentAuditShowItemLevels = true,
+	equipmentAuditShowAverageItemLevel = true,
 	equipmentAuditShowBagItemLevels = true,
 	equipmentAuditShowEnchants = true,
 	equipmentAuditShowSockets = true,
@@ -140,6 +145,7 @@ function NS.ApplySettings()
 
 	ApplyFeature("StaggerBar", db.enableStaggerBar)
 	ApplyFeature("ChiBar", db.enableChiBar)
+	ApplyFeature("ComboPointBar", db.enableComboPointBar)
 	ApplyFeature("HealthBar", db.enableHealthBar)
 	ApplyFeature("StatueKill", db.enableStatueKill)
 	ApplyFeature("RoguePoisonReminder", db.enableRoguePoisonReminder)

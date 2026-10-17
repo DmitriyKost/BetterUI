@@ -492,6 +492,71 @@ local function BuildPanelUI(panel)
 	end
 
 	do
+		local section = CreateCollapsibleSection(panel, root, "comboPoints", "Rogue & Druid Combo Points")
+		local content = section.Content
+		local y = -4
+
+		panel._buiComboPointEnable = CreateCheckbox(
+			content,
+			"Enhance personal Combo Point display",
+			"Replaces Personal Resource Display's Combo Points with red rectangular segments and blue supercharged Rogue points.",
+			"enableComboPointBar",
+			y
+		)
+		panel._buiChecks[#panel._buiChecks + 1] = panel._buiComboPointEnable
+		y = y - 50
+
+		local function CreateComboPointSlider(key, label, minimum, maximum, defaultValue)
+			local slider = CreateFrame("Slider", nil, content, "OptionsSliderTemplate")
+			slider:SetPoint("TOPLEFT", 32, y)
+			slider:SetMinMaxValues(minimum, maximum)
+			slider:SetValueStep(1)
+			slider:SetObeyStepOnDrag(true)
+			slider:SetWidth(240)
+			slider.Low:SetText(tostring(minimum))
+			slider.High:SetText(tostring(maximum))
+			slider._key = key
+
+			local function SetLabel(value)
+				value = math.floor((tonumber(value) or defaultValue) + 0.5)
+				slider.Text:SetText(("%s: %d"):format(label, value))
+			end
+
+			slider:SetScript("OnValueChanged", function(self, value)
+				value = math.floor((tonumber(value) or defaultValue) + 0.5)
+				_G.BetterUIDB = _G.BetterUIDB or {}
+				_G.BetterUIDB[self._key] = value
+				NS.DB = _G.BetterUIDB
+				SetLabel(value)
+				if NS.FireSettingChanged then
+					NS.FireSettingChanged()
+				end
+			end)
+
+			local value = tonumber((_G.BetterUIDB or {})[key]) or defaultValue
+			slider:SetValue(value)
+			SetLabel(value)
+			AttachSliderValueBox(slider, content, minimum, maximum, 0)
+			y = y - 50
+			return slider
+		end
+
+		panel._buiComboPointWidth = CreateComboPointSlider("comboPointBarWidth", "Width", 100, 400, 200)
+		panel._buiComboPointHeight = CreateComboPointSlider("comboPointBarHeight", "Height", 6, 30, 14)
+		panel._buiComboPointSpacing = CreateComboPointSlider("comboPointBarSpacing", "Segment spacing", 0, 8, 2)
+
+		panel._buiRefreshComboPointEnabledState = function()
+			local enabled = (_G.BetterUIDB or {}).enableComboPointBar and true or false
+			SetSliderEnabled(panel._buiComboPointWidth, enabled)
+			SetSliderEnabled(panel._buiComboPointHeight, enabled)
+			SetSliderEnabled(panel._buiComboPointSpacing, enabled)
+		end
+		panel._buiComboPointEnable:HookScript("OnClick", panel._buiRefreshComboPointEnabledState)
+		panel._buiRefreshComboPointEnabledState()
+		section:SetContentHeight(-y + 4)
+	end
+
+	do
 		local section = CreateCollapsibleSection(panel, root, "rogue", "Rogue")
 		local content = section.Content
 		local y = -4
@@ -946,6 +1011,11 @@ local function BuildPanelUI(panel)
 				label = "Show item levels",
 				tooltip = "Show item level text on equipped items.",
 				key = "equipmentAuditShowItemLevels",
+			},
+			{
+				label = "Show average item level",
+				tooltip = "Show Blizzard's equipped average item level on character and inspect panels.",
+				key = "equipmentAuditShowAverageItemLevel",
 			},
 			{
 				label = "Show item levels in bags",

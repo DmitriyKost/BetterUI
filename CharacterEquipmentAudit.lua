@@ -76,6 +76,99 @@ local function CreateItemLevelText(button)
 	return level
 end
 
+local function RestoreInspectTitle()
+	if not Feature._inspectTitleOverridden then
+		return
+	end
+	Feature._inspectTitleOverridden = false
+	local unit = InspectFrame and InspectFrame.unit
+	if unit and UnitExists(unit) then
+		InspectFrame:SetTitle(GetUnitName(unit, true))
+	end
+end
+
+local function GetEquippedAverageItemLevel(unit, inspecting)
+	local ok, itemLevel = pcall(function()
+		if inspecting then
+			return C_PaperDollInfo and C_PaperDollInfo.GetInspectItemLevel(unit)
+		end
+		local _, equippedItemLevel = GetAverageItemLevel()
+		return equippedItemLevel
+	end)
+	itemLevel = ok and tonumber(itemLevel) or nil
+	if itemLevel and itemLevel > 0 then
+		return itemLevel
+	end
+	return nil
+end
+
+local function SetBlizzardItemLevelColor(text)
+	if GetItemLevelColor then
+		text:SetTextColor(GetItemLevelColor())
+	end
+end
+
+local function UpdateInspectAverageItemLevel(unit)
+	if not InspectFrame then
+		return
+	end
+
+	local db = _G.BetterUIDB or NS.DB or {}
+	if not db.equipmentAuditShowAverageItemLevel then
+		RestoreInspectTitle()
+		return
+	end
+
+	local itemLevel = GetEquippedAverageItemLevel(unit, true)
+	if not itemLevel then
+		RestoreInspectTitle()
+		return
+	end
+
+	local itemLevelText = ("%s %.2f"):format(ITEM_LEVEL_ABBR or "iLvl", itemLevel)
+	InspectFrame:SetTitle(("%s  %s"):format(GetUnitName(unit, true), itemLevelText))
+	local title = InspectFrame.GetTitleText and InspectFrame:GetTitleText()
+	if title and title:IsTruncated() then
+		InspectFrame:SetTitle(("%s  %s"):format(GetUnitName(unit, false), itemLevelText))
+	end
+	Feature._inspectTitleOverridden = true
+end
+
+local function RestoreCharacterAverageItemLevel()
+	if not Feature._characterAverageOverridden then
+		return
+	end
+	Feature._characterAverageOverridden = false
+	if CharacterStatsPane and CharacterStatsPane.ItemLevelFrame and PaperDollFrame_SetItemLevel then
+		PaperDollFrame_SetItemLevel(CharacterStatsPane.ItemLevelFrame, "player")
+	end
+end
+
+local function UpdateCharacterAverageItemLevel()
+	local db = _G.BetterUIDB or NS.DB or {}
+	local frame = CharacterStatsPane and CharacterStatsPane.ItemLevelFrame
+	local value = frame and frame.Value
+	if
+		not Feature._enabled
+		or not db.equipmentAuditShowAverageItemLevel
+		or not db.equipmentAuditShowCharacterFrame
+	then
+		RestoreCharacterAverageItemLevel()
+		return
+	end
+	if not value then
+		return
+	end
+
+	local itemLevel = GetEquippedAverageItemLevel("player", false)
+	if not itemLevel then
+		return
+	end
+	value:SetFormattedText("%.2f", itemLevel)
+	SetBlizzardItemLevelColor(value)
+	Feature._characterAverageOverridden = true
+end
+
 local function HasEnchant(itemLink)
 	local enchantID = itemLink and itemLink:match("item:%d+:(%-?%d+)")
 	enchantID = tonumber(enchantID)
@@ -202,6 +295,8 @@ end
 local function HideOverlays()
 	HideEquipment(false)
 	HideEquipment(true)
+	RestoreCharacterAverageItemLevel()
+	RestoreInspectTitle()
 end
 
 local function UpdateBagButton(button, showItemLevel)
@@ -391,18 +486,27 @@ function Feature:Refresh()
 	local db = _G.BetterUIDB or NS.DB or {}
 	if db.equipmentAuditShowCharacterFrame and CharacterFrame and CharacterFrame:IsShown() then
 		UpdateEquipment("player", false)
+		UpdateCharacterAverageItemLevel()
 	else
 		HideEquipment(false)
+		if not db.equipmentAuditShowCharacterFrame or not db.equipmentAuditShowAverageItemLevel then
+			RestoreCharacterAverageItemLevel()
+		end
 	end
 	if db.equipmentAuditShowInspectFrame and InspectFrame and InspectFrame:IsShown() then
 		local unit = InspectFrame.unit or "target"
 		if UnitExists(unit) then
 			UpdateEquipment(unit, true)
+			UpdateInspectAverageItemLevel(unit)
 		else
 			HideEquipment(true)
+			RestoreInspectTitle()
 		end
 	else
 		HideEquipment(true)
+		if not db.equipmentAuditShowInspectFrame or not db.equipmentAuditShowAverageItemLevel then
+			RestoreInspectTitle()
+		end
 	end
 	UpdateVisibleBags()
 end
@@ -423,6 +527,14 @@ function Feature:TryAttach()
 	local attached = false
 	if CharacterFrame then
 		attached = true
+	end
+	if PaperDollFrame_SetItemLevel and not self._itemLevelHooked then
+		self._itemLevelHooked = true
+		hooksecurefunc("PaperDollFrame_SetItemLevel", function(statFrame, unit)
+			if unit == "player" and CharacterStatsPane and statFrame == CharacterStatsPane.ItemLevelFrame then
+				UpdateCharacterAverageItemLevel()
+			end
+		end)
 	end
 
 	if InspectFrame then
@@ -468,10 +580,12 @@ end
 EventFrame:RegisterEvent("ADDON_LOADED")
 EventFrame:RegisterEvent("PLAYER_ENTERING_WORLD")
 EventFrame:RegisterEvent("PLAYER_EQUIPMENT_CHANGED")
+EventFrame:RegisterEvent("PLAYER_AVG_ITEM_LEVEL_UPDATE")
 EventFrame:RegisterEvent("UNIT_INVENTORY_CHANGED")
 EventFrame:RegisterEvent("PLAYER_REGEN_ENABLED")
 EventFrame:RegisterEvent("INSPECT_READY")
 EventFrame:RegisterEvent("PLAYER_TARGET_CHANGED")
+EventFrame:RegisterEvent("UNIT_NAME_UPDATE")
 EventFrame:RegisterEvent("BAG_UPDATE_DELAYED")
 EventFrame:RegisterEvent("ITEM_DATA_LOAD_RESULT")
 
@@ -487,7 +601,7 @@ EventFrame:SetScript("OnEvent", function(_, event, arg1)
 		if Feature._enabled then
 			Feature:TryAttach()
 		end
-	elseif event == "UNIT_INVENTORY_CHANGED" and arg1 ~= "player" then
+	elseif (event == "UNIT_INVENTORY_CHANGED" and arg1 ~= "player") or event == "UNIT_NAME_UPDATE" then
 		local inspectUnit = InspectFrame and InspectFrame.unit
 		if not inspectUnit or arg1 ~= inspectUnit then
 			return
