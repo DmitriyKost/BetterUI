@@ -19,7 +19,7 @@ local STRUCTURAL_SETTLE_SECONDS = 1.25
 local FLAT_FILL_TEXTURE = "Interface\\Buttons\\WHITE8X8"
 local FLAT_FILL_COLORS = {
 	cast = { 0.75, 0.65, 0.12, 1 },
-	channel = { 0.32, 0.32, 0.32, 1 },
+	channel = { 0.12, 0.62, 0.28, 1 },
 	interrupted = { 0.70, 0.18, 0.16, 1 },
 	nonInterruptible = { 0.32, 0.32, 0.32, 1 },
 }
@@ -64,6 +64,7 @@ local hiddenRegions = {
 	"Icon",
 	"InterruptGlow",
 	"Shine",
+	"Spark",
 	"Sparkles01",
 	"Sparkles02",
 	"StandardGlow",
@@ -88,6 +89,7 @@ local nativeLookRegions = {
 	"Icon",
 	"InterruptGlow",
 	"Shine",
+	"Spark",
 	"Sparkles01",
 	"Sparkles02",
 	"StandardGlow",
@@ -853,6 +855,18 @@ local function ArmRuntimeRefresh(frameCount)
 	runtimeDriver:Show()
 end
 
+local function RefreshChannelInterruptibility()
+	local notInterruptible = select(7, UnitChannelInfo("player"))
+	if scrubsecretvalues then
+		notInterruptible = scrubsecretvalues(notInterruptible)
+	elseif issecretvalue and issecretvalue(notInterruptible) then
+		return
+	end
+	if notInterruptible ~= nil then
+		Feature._castNotInterruptible = notInterruptible == true
+	end
+end
+
 runtimeDriver:SetScript("OnUpdate", function(self)
 	if not Feature._enabled then
 		Feature._runtimeRefreshFrames = 0
@@ -874,6 +888,9 @@ runtimeDriver:SetScript("OnUpdate", function(self)
 	end
 
 	if frame and (frame.casting or frame.channeling or frame.reverseChanneling) then
+		if frame.channeling or frame.reverseChanneling then
+			RefreshChannelInterruptibility()
+		end
 		ApplyRuntimeCosmetics(frame)
 		return
 	end
@@ -1121,8 +1138,12 @@ local function HandleSpellcastEvent(event)
 	if event == "UNIT_SPELLCAST_CHANNEL_START" then
 		Feature._castVisualState = "channel"
 		Feature._castNotInterruptible = false
+		RefreshChannelInterruptibility()
+	elseif event == "UNIT_SPELLCAST_CHANNEL_UPDATE" then
+		RefreshChannelInterruptibility()
 	elseif event == "UNIT_SPELLCAST_START" or event == "UNIT_SPELLCAST_EMPOWER_START" then
 		Feature._castVisualState = "cast"
+		Feature._castNotInterruptible = false
 	elseif event == "UNIT_SPELLCAST_INTERRUPTED" then
 		local frame = PlayerCastingBarFrame
 		if frame and frame:IsShown() and not (frame.casting or frame.channeling or frame.reverseChanneling) then
@@ -1159,14 +1180,8 @@ local function HandleSpellcastEvent(event)
 		or event == "UNIT_SPELLCAST_CHANNEL_STOP"
 		or event == "UNIT_SPELLCAST_EMPOWER_STOP"
 	then
-		if
-			event == "UNIT_SPELLCAST_STOP"
-			or event == "UNIT_SPELLCAST_CHANNEL_STOP"
-			or event == "UNIT_SPELLCAST_EMPOWER_STOP"
-		then
-			Feature._castNotInterruptible = false
-		end
-
+		-- Preserve interruptibility through Blizzard's completion visual. The
+		-- next start event resets it before applying the new cast's color.
 		ArmRuntimeRefresh(8)
 		return
 	end

@@ -80,7 +80,13 @@ Adds absorb value to health bars (requires Interface->Display->Status Text to be
 
 ## Player Cast Bar
 
-Optional rectangular styling for Blizzard's player cast bar. The spell name and remaining cast time are placed inside the bar, ornate artwork is replaced by flat semantic cast/channel colors over a charcoal background, and width and height can be adjusted independently. Completion, interruption, moving-spark, and empowered-stage behavior remain Blizzard-owned. Position and overall scale remain controlled by Blizzard Edit Mode.
+Optional rectangular styling for Blizzard's player cast bar. The spell name and remaining cast time are placed inside the bar, ornate artwork and the moving spark are removed, and flat semantic cast/channel colors are shown over a charcoal background. Width and height can be adjusted independently. Position and overall scale remain controlled by Blizzard Edit Mode.
+
+---
+
+## Totem Frame
+
+Keeps Blizzard's native circular totem display intact while providing an independently movable position that persists across reloads. Unlock mode shows a draggable preview made from native-style totem icons. Position changes are deferred during combat.
 
 ---
 
@@ -90,6 +96,7 @@ Optional refinements for Blizzard's Cooldown Manager:
 
 * Shows tenths of a second on tracked buff cooldowns below ten seconds.
 * Tightens proc glow animations around Essential and Utility cooldown icons while preserving Blizzard's animation timing.
+* Restyles tracked buff bars with neutral gray flat fills, charcoal backgrounds, black borders, configurable outlined text, and persistent per-buff custom or class-color overrides.
 * Fixes Heart of the Jade Serpent countdowns for Windwalker Monks.
 
 Viewer position, icon size, layout, and tracked abilities remain controlled by Blizzard Edit Mode and Cooldown Manager settings.

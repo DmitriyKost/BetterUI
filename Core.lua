@@ -38,9 +38,14 @@ local defaults = {
 	enablePlayerCastBar = true,
 	playerCastBarWidth = 240,
 	playerCastBarHeight = 18,
+	enableTotemFrame = true,
+	totemFrameUnlocked = false,
 	enableCooldownManager = true,
 	cooldownManagerShowTenths = true,
 	cooldownManagerReduceGlowAnimation = true,
+	cooldownManagerStyleTrackedBars = true,
+	cooldownManagerTrackedBarFontSize = 10,
+	cooldownManagerTrackedBarColorOverrides = {},
 	cooldownManagerWindwalkerHotJS = true,
 	cooldownManagerWindwalkerHitCombo = true,
 	cooldownManagerPowerInfusion = true,
@@ -152,6 +157,7 @@ function NS.ApplySettings()
 	ApplyFeature("Performance", db.enablePerformanceMonitor)
 	ApplyFeature("SpellHistory", db.enableSpellHistory)
 	ApplyFeature("PlayerCastBar", db.enablePlayerCastBar)
+	ApplyFeature("TotemFrame", db.enableTotemFrame)
 	ApplyFeature("CooldownManager", db.enableCooldownManager)
 	ApplyFeature("ActionBarBorders", true)
 	ApplyFeature("ActionBarMacroText", true)

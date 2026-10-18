@@ -53,6 +53,11 @@ local BLOODLUST_GAP = 4
 local BLOODLUST_BUFF_DURATION = 40
 local TRACKER_COOLDOWN_INSET = 2
 local CDM_SWIPE_TEXTURE = "Interface\\HUD\\UI-HUD-CoolDownManager-Icon-Swipe"
+local FLAT_FILL_TEXTURE = "Interface\\Buttons\\WHITE8X8"
+local TRACKED_BAR_DEFAULT_COLOR = { 0.32, 0.32, 0.32, 1 }
+local TRACKED_BAR_BACKGROUND_COLOR = { 0.12, 0.12, 0.12, 0.9 }
+local TRACKED_BAR_BORDER_SIZE = 2
+local TRACKED_BAR_DEFAULT_FONT_SIZE = 10
 
 -- Shared group battle resurrection charges are exposed through Rebirth.
 local BATTLE_RES_SPELL_ID = 20484
@@ -105,6 +110,9 @@ local hitComboApplicationFormatter
 local originalCountdownThresholds = setmetatable({}, { __mode = "k" })
 local originalGlowStates = setmetatable({}, { __mode = "k" })
 local procGlowMasks = setmetatable({}, { __mode = "k" })
+local originalTrackedBarStates = setmetatable({}, { __mode = "k" })
+local trackedBarRegions = setmetatable({}, { __mode = "k" })
+local trackedBarSpellIDsByCooldownID = {}
 
 local function GetDB()
 	return _G.BetterUIDB or NS.DB or {}
@@ -120,6 +128,96 @@ end
 
 local function ReducedGlowEnabled()
 	return GetDB().cooldownManagerReduceGlowAnimation and true or false
+end
+
+local function TrackedBarStylingEnabled()
+	return GetDB().cooldownManagerStyleTrackedBars and true or false
+end
+
+local function GetTrackedBarFontSize()
+	local size = tonumber(GetDB().cooldownManagerTrackedBarFontSize) or TRACKED_BAR_DEFAULT_FONT_SIZE
+	return math.max(8, math.min(18, math.floor(size + 0.5)))
+end
+
+local function GetTrackedBarSpellID(item)
+	if item and item.GetBaseSpellID then
+		local spellID = item:GetBaseSpellID()
+		if not IsSecret(spellID) and spellID ~= nil then
+			return tonumber(spellID)
+		end
+	end
+	if item and item.GetCooldownInfo then
+		local info = item:GetCooldownInfo()
+		if IsSecret(info) then
+			return nil
+		end
+		local spellID = info and info.spellID
+		if not IsSecret(spellID) then
+			return tonumber(spellID)
+		end
+	end
+	return nil
+end
+
+local function ResolveTrackedBarSpellID(item)
+	local spellID = GetTrackedBarSpellID(item)
+	local cooldownID = item and item.cooldownID
+	if IsSecret(cooldownID) then
+		cooldownID = nil
+	end
+	if spellID then
+		if cooldownID ~= nil then
+			trackedBarSpellIDsByCooldownID[cooldownID] = spellID
+		end
+		return spellID
+	end
+	if cooldownID ~= nil then
+		return trackedBarSpellIDsByCooldownID[cooldownID]
+	end
+	return nil
+end
+
+local function GetClassTrackedBarColor()
+	local class = UnitClassBase("player")
+	local color = class and RAID_CLASS_COLORS and RAID_CLASS_COLORS[class]
+	if color then
+		return color.r, color.g, color.b
+	end
+	return TRACKED_BAR_DEFAULT_COLOR[1], TRACKED_BAR_DEFAULT_COLOR[2], TRACKED_BAR_DEFAULT_COLOR[3]
+end
+
+local function GetTrackedBarOverride(spellID)
+	local overrides = GetDB().cooldownManagerTrackedBarColorOverrides
+	local override = type(overrides) == "table" and overrides[tostring(spellID)]
+	if type(override) ~= "table" then
+		return nil
+	end
+	if override.mode == "class" then
+		return "class"
+	end
+	if override.mode ~= "custom" then
+		return nil
+	end
+	local red, green, blue = tonumber(override.r), tonumber(override.g), tonumber(override.b)
+	if not red or not green or not blue then
+		return nil
+	end
+	return "custom", math.max(0, math.min(1, red)), math.max(0, math.min(1, green)), math.max(0, math.min(1, blue))
+end
+
+local function GetTrackedBarColor(spellID)
+	local mode, red, green, blue
+	if spellID then
+		mode, red, green, blue = GetTrackedBarOverride(spellID)
+	end
+	if mode == "custom" then
+		return red, green, blue, mode
+	end
+	if mode == "class" then
+		red, green, blue = GetClassTrackedBarColor()
+		return red, green, blue, mode
+	end
+	return TRACKED_BAR_DEFAULT_COLOR[1], TRACKED_BAR_DEFAULT_COLOR[2], TRACKED_BAR_DEFAULT_COLOR[3], "default"
 end
 
 local function IsWindwalker()
@@ -331,6 +429,229 @@ local function QueueGlowRefresh()
 		Feature._glowRefreshQueued = false
 		RefreshReducedGlows()
 	end)
+end
+
+local function EnsureTrackedBarRegions(item, bar)
+	local regions = trackedBarRegions[item]
+	if regions then
+		return regions
+	end
+
+	local background = bar:CreateTexture(nil, "BACKGROUND", nil, -7)
+	background:SetAllPoints(bar)
+	background:SetColorTexture(unpack(TRACKED_BAR_BACKGROUND_COLOR))
+
+	local edges = {}
+	for i = 1, 4 do
+		local edge = bar:CreateTexture(nil, "OVERLAY", nil, 7)
+		edge:SetColorTexture(0, 0, 0, 1)
+		edges[i] = edge
+	end
+
+	local top = edges[1]
+	top:SetPoint("TOPLEFT", bar, "TOPLEFT", -1, 1)
+	top:SetPoint("TOPRIGHT", bar, "TOPRIGHT", 1, 1)
+	top:SetHeight(TRACKED_BAR_BORDER_SIZE)
+
+	local bottom = edges[2]
+	bottom:SetPoint("BOTTOMLEFT", bar, "BOTTOMLEFT", -1, -1)
+	bottom:SetPoint("BOTTOMRIGHT", bar, "BOTTOMRIGHT", 1, -1)
+	bottom:SetHeight(TRACKED_BAR_BORDER_SIZE)
+
+	local left = edges[3]
+	left:SetPoint("TOPLEFT", bar, "TOPLEFT", -1, 1)
+	left:SetPoint("BOTTOMLEFT", bar, "BOTTOMLEFT", -1, -1)
+	left:SetWidth(TRACKED_BAR_BORDER_SIZE)
+
+	local right = edges[4]
+	right:SetPoint("TOPRIGHT", bar, "TOPRIGHT", 1, 1)
+	right:SetPoint("BOTTOMRIGHT", bar, "BOTTOMRIGHT", 1, -1)
+	right:SetWidth(TRACKED_BAR_BORDER_SIZE)
+
+	regions = {
+		background = background,
+		edges = edges,
+	}
+	trackedBarRegions[item] = regions
+	return regions
+end
+
+local function GetTrackedBarFonts(item)
+	return {
+		item.Bar and item.Bar.Name,
+		item.Bar and item.Bar.Duration,
+		item.Icon and item.Icon.Applications,
+	}
+end
+
+local function GetCastBarFontFile()
+	local fontObject = _G.SystemFont_NamePlateCastBar or _G.GameFontHighlightSmall
+	return fontObject and fontObject:GetFont()
+end
+
+local function ApplyTrackedBarStyle(item)
+	local bar = item and item.Bar
+	local fill = bar and bar:GetStatusBarTexture()
+	if not bar or not fill then
+		return
+	end
+	local spellID = ResolveTrackedBarSpellID(item)
+
+	local state = originalTrackedBarStates[item]
+	if not state then
+		state = {
+			fillAtlas = fill:GetAtlas(),
+			fillTexture = fill:GetTexture(),
+			fillTexCoords = { fill:GetTexCoord() },
+			fillColor = { bar:GetStatusBarColor() },
+			fillTexelSnappingBias = fill.GetTexelSnappingBias and fill:GetTexelSnappingBias(),
+			barBGAlpha = bar.BarBG and bar.BarBG:GetAlpha(),
+			pipAlpha = bar.Pip and bar.Pip:GetAlpha(),
+			pipAtlas = bar.Pip and bar.Pip:GetAtlas(),
+			pipTexture = bar.Pip and bar.Pip:GetTexture(),
+			pipTexCoords = bar.Pip and { bar.Pip:GetTexCoord() },
+			pipColor = bar.Pip and { bar.Pip:GetVertexColor() },
+			pipWidth = bar.Pip and bar.Pip:GetWidth(),
+			pipHeight = bar.Pip and bar.Pip:GetHeight(),
+			pipTexelSnappingBias = bar.Pip and bar.Pip.GetTexelSnappingBias and bar.Pip:GetTexelSnappingBias(),
+			fonts = {},
+		}
+		for _, fontString in ipairs(GetTrackedBarFonts(item)) do
+			local fontFile, fontSize, fontFlags = fontString:GetFont()
+			local shadowX, shadowY = fontString:GetShadowOffset()
+			state.fonts[fontString] = {
+				fontFile = fontFile,
+				fontSize = fontSize,
+				fontFlags = fontFlags,
+				shadowX = shadowX,
+				shadowY = shadowY,
+			}
+		end
+		originalTrackedBarStates[item] = state
+	end
+
+	local regions = EnsureTrackedBarRegions(item, bar)
+	fill:SetTexture(FLAT_FILL_TEXTURE)
+	fill:SetTexCoord(0, 1, 0, 1)
+	if fill.SetSnapToPixelGrid then
+		fill:SetSnapToPixelGrid(false)
+	end
+	if fill.SetTexelSnappingBias then
+		fill:SetTexelSnappingBias(0)
+	end
+	local red, green, blue = GetTrackedBarColor(spellID)
+	fill:SetVertexColor(red, green, blue, 1)
+	if bar.BarBG then
+		bar.BarBG:SetAlpha(0)
+	end
+	if bar.Pip then
+		bar.Pip:SetTexture(FLAT_FILL_TEXTURE)
+		bar.Pip:SetTexCoord(0, 1, 0, 1)
+		bar.Pip:SetSize(4, 19)
+		bar.Pip:SetGradient("HORIZONTAL", CreateColor(red, green, blue, 1), CreateColor(red, green, blue, 0))
+		bar.Pip:SetAlpha(1)
+		if bar.Pip.SetSnapToPixelGrid then
+			bar.Pip:SetSnapToPixelGrid(false)
+		end
+		if bar.Pip.SetTexelSnappingBias then
+			bar.Pip:SetTexelSnappingBias(0)
+		end
+	end
+	local configuredFontSize = GetTrackedBarFontSize()
+	local castBarFontFile = GetCastBarFontFile()
+	for index, fontString in ipairs(GetTrackedBarFonts(item)) do
+		if castBarFontFile then
+			local configuredSize = index == 3 and math.max(8, configuredFontSize - 2) or configuredFontSize
+			fontString:SetFont(castBarFontFile, configuredSize, "THICKOUTLINE")
+			fontString:SetShadowOffset(0, 0)
+		end
+	end
+	regions.background:Show()
+	for i = 1, #regions.edges do
+		regions.edges[i]:Show()
+	end
+end
+
+local function RestoreTrackedBarStyles()
+	for item, state in pairs(originalTrackedBarStates) do
+		local bar = item.Bar
+		local fill = bar and bar:GetStatusBarTexture()
+		if fill then
+			if state.fillAtlas then
+				fill:SetAtlas(state.fillAtlas)
+			elseif state.fillTexture then
+				fill:SetTexture(state.fillTexture)
+			end
+			if state.fillTexCoords then
+				fill:SetTexCoord(unpack(state.fillTexCoords))
+			end
+			if state.fillTexelSnappingBias ~= nil and fill.SetTexelSnappingBias then
+				fill:SetTexelSnappingBias(state.fillTexelSnappingBias)
+			end
+			if state.fillColor then
+				fill:SetVertexColor(unpack(state.fillColor))
+			end
+		end
+		if bar and bar.BarBG and state.barBGAlpha ~= nil then
+			bar.BarBG:SetAlpha(state.barBGAlpha)
+		end
+		if bar and bar.Pip then
+			if state.pipAtlas then
+				bar.Pip:SetAtlas(state.pipAtlas)
+			elseif state.pipTexture then
+				bar.Pip:SetTexture(state.pipTexture)
+			end
+			if state.pipTexCoords then
+				bar.Pip:SetTexCoord(unpack(state.pipTexCoords))
+			end
+			if state.pipWidth and state.pipHeight then
+				bar.Pip:SetSize(state.pipWidth, state.pipHeight)
+			end
+			if state.pipColor then
+				bar.Pip:SetVertexColor(unpack(state.pipColor))
+			end
+			if state.pipAlpha ~= nil then
+				bar.Pip:SetAlpha(state.pipAlpha)
+			end
+			if state.pipTexelSnappingBias ~= nil and bar.Pip.SetTexelSnappingBias then
+				bar.Pip:SetTexelSnappingBias(state.pipTexelSnappingBias)
+			end
+		end
+		for fontString, fontState in pairs(state.fonts or {}) do
+			if fontState.fontFile and fontState.fontSize then
+				fontString:SetFont(fontState.fontFile, fontState.fontSize, fontState.fontFlags or "")
+				fontString:SetShadowOffset(fontState.shadowX or 0, fontState.shadowY or 0)
+			end
+		end
+		local regions = trackedBarRegions[item]
+		if regions then
+			regions.background:Hide()
+			for i = 1, #regions.edges do
+				regions.edges[i]:Hide()
+			end
+		end
+	end
+	wipe(originalTrackedBarStates)
+end
+
+local function ScanTrackedBarViewer(viewer)
+	local pool = viewer and viewer.itemFramePool
+	if not pool or not pool.EnumerateActive then
+		return
+	end
+	local trackedBuffs = {}
+	for item in pool:EnumerateActive() do
+		local spellID = ResolveTrackedBarSpellID(item)
+		if spellID then
+			local name = C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(spellID)
+			if not IsSecret(name) then
+				trackedBuffs[spellID] = name or tostring(spellID)
+			end
+		end
+		ApplyTrackedBarStyle(item)
+	end
+	Feature._trackedBarBuffs = trackedBuffs
+	EventRegistry:TriggerEvent("BetterUI.TrackedBarListChanged")
 end
 
 local function IsHeartOfJadeSerpentItem(item)
@@ -1446,6 +1767,7 @@ local function ScanCooldownManager()
 
 	local decimalTimersEnabled = DecimalTimersEnabled()
 	local reducedGlowEnabled = ReducedGlowEnabled()
+	local trackedBarStylingEnabled = TrackedBarStylingEnabled()
 	local windwalkerTweaksEnabled = WindwalkerTweaksEnabled()
 	local hitComboTrackerEnabled = HitComboTrackerEnabled()
 	local powerInfusionTrackerEnabled = PowerInfusionTrackerEnabled()
@@ -1458,6 +1780,12 @@ local function ScanCooldownManager()
 
 	if not reducedGlowEnabled then
 		RestoreReducedGlows()
+	end
+
+	if trackedBarStylingEnabled then
+		ScanTrackedBarViewer(_G.BuffBarCooldownViewer)
+	else
+		RestoreTrackedBarStyles()
 	end
 
 	if not windwalkerTweaksEnabled then
@@ -1568,6 +1896,73 @@ local function QueueScan()
 	end
 end
 
+function Feature:GetTrackedBarBuffs()
+	local buffs = {}
+	for spellID, name in pairs(self._trackedBarBuffs or {}) do
+		local icon = C_Spell and C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(spellID)
+		if IsSecret(icon) then
+			icon = nil
+		end
+		buffs[#buffs + 1] = {
+			spellID = spellID,
+			name = name,
+			icon = icon,
+		}
+	end
+	table.sort(buffs, function(left, right)
+		return left.name < right.name
+	end)
+	return buffs
+end
+
+function Feature:GetTrackedBarColor(spellID)
+	return GetTrackedBarColor(spellID)
+end
+
+function Feature:SetTrackedBarColor(spellID, red, green, blue)
+	spellID = tonumber(spellID)
+	red, green, blue = tonumber(red), tonumber(green), tonumber(blue)
+	if not spellID or not red or not green or not blue then
+		return
+	end
+	_G.BetterUIDB = _G.BetterUIDB or {}
+	_G.BetterUIDB.cooldownManagerTrackedBarColorOverrides =
+		type(_G.BetterUIDB.cooldownManagerTrackedBarColorOverrides) == "table"
+		and _G.BetterUIDB.cooldownManagerTrackedBarColorOverrides
+		or {}
+	_G.BetterUIDB.cooldownManagerTrackedBarColorOverrides[tostring(spellID)] = {
+		mode = "custom",
+		r = math.max(0, math.min(1, red)),
+		g = math.max(0, math.min(1, green)),
+		b = math.max(0, math.min(1, blue)),
+	}
+	NS.DB = _G.BetterUIDB
+	QueueScan()
+end
+
+function Feature:UseTrackedBarClassColor(spellID)
+	spellID = tonumber(spellID)
+	if not spellID then
+		return
+	end
+	_G.BetterUIDB = _G.BetterUIDB or {}
+	_G.BetterUIDB.cooldownManagerTrackedBarColorOverrides =
+		type(_G.BetterUIDB.cooldownManagerTrackedBarColorOverrides) == "table"
+		and _G.BetterUIDB.cooldownManagerTrackedBarColorOverrides
+		or {}
+	_G.BetterUIDB.cooldownManagerTrackedBarColorOverrides[tostring(spellID)] = { mode = "class" }
+	NS.DB = _G.BetterUIDB
+	QueueScan()
+end
+
+function Feature:ClearTrackedBarColor(spellID)
+	local overrides = GetDB().cooldownManagerTrackedBarColorOverrides
+	if type(overrides) == "table" then
+		overrides[tostring(spellID)] = nil
+	end
+	QueueScan()
+end
+
 local function OnCooldownViewerDataChanged()
 	if Feature._enabled then
 		-- Blizzard uses this exact callback to rebind pooled item frames after
@@ -1588,6 +1983,7 @@ editModeRefreshDriver:SetScript("OnUpdate", function(self, elapsed)
 	if
 		not DecimalTimersEnabled()
 		and not ReducedGlowEnabled()
+		and not TrackedBarStylingEnabled()
 		and not WindwalkerTweaksEnabled()
 		and not HitComboTrackerEnabled()
 		and not PowerInfusionTrackerEnabled()
@@ -1646,6 +2042,7 @@ function Feature:Disable()
 
 	RestoreCountdownThresholds()
 	RestoreReducedGlows()
+	RestoreTrackedBarStyles()
 	if bloodlustTracker then
 		CancelBloodlustWindowRefresh(bloodlustTracker)
 	end

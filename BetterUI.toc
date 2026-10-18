@@ -17,6 +17,7 @@ HealthBar.lua
 Performance.lua
 SpellHistory.lua
 PlayerCastBar.lua
+TotemFrame.lua
 ActionBarBorderHider.lua
 ActionBarMacroTextHider.lua
 CharSecondaryStatRatings.lua
@@ -25,3 +26,4 @@ ActionBarClickThrough.lua
 MerchantAssistant.lua
 MythicPlusTweaks.lua
 CooldownManager.lua
+BetterBlizzPlatesCompat.lua

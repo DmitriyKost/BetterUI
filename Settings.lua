@@ -689,6 +689,43 @@ local function BuildPanelUI(panel)
 	end
 
 	do
+		local section = CreateCollapsibleSection(panel, root, "totemFrame", "Totem Frame")
+		local content = section.Content
+		local y = -4
+
+		panel._buiTotemFrameEnable = CreateCheckbox(
+			content,
+			"Enable movable totem frame",
+			"Keeps Blizzard's native totem visuals and gives the frame an independent saved position.",
+			"enableTotemFrame",
+			y
+		)
+		panel._buiChecks[#panel._buiChecks + 1] = panel._buiTotemFrameEnable
+		y = y - 30
+
+		panel._buiTotemFrameUnlocked = CreateCheckbox(
+			content,
+			"Unlock position for dragging",
+			"Shows a draggable native-style totem icon preview. Position changes are deferred during combat.",
+			"totemFrameUnlocked",
+			y,
+			32
+		)
+		panel._buiChecks[#panel._buiChecks + 1] = panel._buiTotemFrameUnlocked
+		y = y - 30
+
+		panel._buiRefreshTotemFrameEnabledState = function()
+			SetCheckboxEnabled(
+				panel._buiTotemFrameUnlocked,
+				(_G.BetterUIDB or {}).enableTotemFrame and true or false
+			)
+		end
+		panel._buiTotemFrameEnable:HookScript("OnClick", panel._buiRefreshTotemFrameEnabledState)
+		panel._buiRefreshTotemFrameEnabledState()
+		section:SetContentHeight(-y + 4)
+	end
+
+	do
 		local section = CreateCollapsibleSection(panel, root, "cooldownManager", "Cooldown Manager")
 		local content = section.Content
 		local y = -4
@@ -724,6 +761,55 @@ local function BuildPanelUI(panel)
 		)
 		panel._buiChecks[#panel._buiChecks + 1] = panel._buiCooldownManagerReduceGlow
 		y = y - 30
+
+		panel._buiCooldownManagerStyleTrackedBars = CreateCheckbox(
+			content,
+			"Style tracked buff bars",
+			"Uses neutral gray flat fills, charcoal backgrounds, and black borders for Blizzard's tracked buff bars.",
+			"cooldownManagerStyleTrackedBars",
+			y,
+			32
+		)
+		panel._buiChecks[#panel._buiChecks + 1] = panel._buiCooldownManagerStyleTrackedBars
+		y = y - 50
+
+		local function CreateTrackedBarSlider(key, label, minimum, maximum, defaultValue)
+			local slider = CreateFrame("Slider", nil, content, "OptionsSliderTemplate")
+			slider:SetPoint("TOPLEFT", 32, y)
+			slider:SetMinMaxValues(minimum, maximum)
+			slider:SetValueStep(1)
+			slider:SetObeyStepOnDrag(true)
+			slider:SetWidth(240)
+			slider.Low:SetText(tostring(minimum))
+			slider.High:SetText(tostring(maximum))
+			slider._key = key
+
+			local function SetLabel(value)
+				value = math.floor((tonumber(value) or defaultValue) + 0.5)
+				slider.Text:SetText(("%s: %d"):format(label, value))
+			end
+
+			slider:SetScript("OnValueChanged", function(self, value)
+				value = math.floor((tonumber(value) or defaultValue) + 0.5)
+				_G.BetterUIDB = _G.BetterUIDB or {}
+				_G.BetterUIDB[self._key] = value
+				NS.DB = _G.BetterUIDB
+				SetLabel(value)
+				if NS.FireSettingChanged then
+					NS.FireSettingChanged()
+				end
+			end)
+
+			local value = tonumber((_G.BetterUIDB or {})[key]) or defaultValue
+			slider:SetValue(value)
+			SetLabel(value)
+			AttachSliderValueBox(slider, content, minimum, maximum, 0)
+			y = y - 50
+			return slider
+		end
+
+		panel._buiCooldownManagerTrackedBarFontSize =
+			CreateTrackedBarSlider("cooldownManagerTrackedBarFontSize", "Tracked bar font size", 8, 18, 10)
 
 		panel._buiCooldownManagerPowerInfusion = CreateCheckbox(
 			content,
@@ -780,19 +866,199 @@ local function BuildPanelUI(panel)
 		panel._buiChecks[#panel._buiChecks + 1] = panel._buiCooldownManagerHitCombo
 		y = y - 30
 
+		local colorHeader = content:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+		colorHeader:SetPoint("TOPLEFT", 32, y)
+		colorHeader:SetText("Tracked buff fill colors")
+		y = y - 24
+
+		local colorHost = CreateFrame("Frame", nil, content)
+		colorHost:SetPoint("TOPLEFT", 32, y)
+		colorHost:SetPoint("TOPRIGHT", -16, y)
+		panel._buiTrackedBarColorRows = {}
+		local colorBaseHeight = -y + 4
+
+		local function OpenTrackedBarColorPicker(row)
+			local feature = NS.Features and NS.Features.CooldownManager
+			if not feature or not feature.GetTrackedBarColor then
+				return
+			end
+			if not ColorPickerFrame and C_AddOns and C_AddOns.LoadAddOn then
+				pcall(C_AddOns.LoadAddOn, "Blizzard_ColorPickerFrame")
+			end
+			if not ColorPickerFrame or not ColorPickerFrame.SetupColorPickerAndShow then
+				return
+			end
+
+			local red, green, blue, previousMode = feature:GetTrackedBarColor(row.spellID)
+			local function ApplyPickerColor()
+				local newRed, newGreen, newBlue = ColorPickerFrame:GetColorRGB()
+				feature:SetTrackedBarColor(row.spellID, newRed, newGreen, newBlue)
+				row.Color:SetColorTexture(newRed, newGreen, newBlue, 1)
+				row.Class:SetEnabled(true)
+				row.Default:SetEnabled(true)
+			end
+			local function CancelPicker()
+				if previousMode == "custom" then
+					feature:SetTrackedBarColor(row.spellID, red, green, blue)
+				elseif previousMode == "class" then
+					feature:UseTrackedBarClassColor(row.spellID)
+				else
+					feature:ClearTrackedBarColor(row.spellID)
+				end
+				local restoredRed, restoredGreen, restoredBlue, restoredMode =
+					feature:GetTrackedBarColor(row.spellID)
+				row.Color:SetColorTexture(restoredRed, restoredGreen, restoredBlue, 1)
+				row.Class:SetEnabled(restoredMode ~= "class")
+				row.Default:SetEnabled(restoredMode ~= "default")
+			end
+
+			ColorPickerFrame:SetupColorPickerAndShow({
+				r = red,
+				g = green,
+				b = blue,
+				hasOpacity = false,
+				swatchFunc = ApplyPickerColor,
+				cancelFunc = CancelPicker,
+			})
+		end
+
+		local function CreateTrackedBarColorRow(index)
+			local row = CreateFrame("Frame", nil, colorHost)
+			row:SetHeight(26)
+			row:SetPoint("TOPLEFT", 0, -((index - 1) * 28))
+			row:SetPoint("TOPRIGHT", 0, -((index - 1) * 28))
+
+			row.Icon = row:CreateTexture(nil, "ARTWORK")
+			row.Icon:SetSize(20, 20)
+			row.Icon:SetPoint("LEFT", 0, 0)
+			row.Icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+
+			row.Name = row:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+			row.Name:SetPoint("LEFT", row.Icon, "RIGHT", 7, 0)
+			row.Name:SetPoint("RIGHT", row, "RIGHT", -190, 0)
+			row.Name:SetJustifyH("LEFT")
+
+			row.Swatch = CreateFrame("Button", nil, row)
+			row.Swatch:SetSize(22, 22)
+			row.Swatch:SetPoint("RIGHT", row, "RIGHT", -148, 0)
+			row.Swatch.Border = row.Swatch:CreateTexture(nil, "BACKGROUND")
+			row.Swatch.Border:SetAllPoints()
+			row.Swatch.Border:SetColorTexture(0, 0, 0, 1)
+			row.Color = row.Swatch:CreateTexture(nil, "ARTWORK")
+			row.Color:SetPoint("TOPLEFT", 2, -2)
+			row.Color:SetPoint("BOTTOMRIGHT", -2, 2)
+			row.Swatch:SetScript("OnClick", function()
+				OpenTrackedBarColorPicker(row)
+			end)
+			row.Swatch:SetScript("OnEnter", function(self)
+				GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+				GameTooltip:SetText("Choose a custom fill color")
+				GameTooltip:Show()
+			end)
+			row.Swatch:SetScript("OnLeave", function()
+				GameTooltip:Hide()
+			end)
+
+			row.Class = CreateFrame("Button", nil, row, "UIPanelButtonTemplate")
+			row.Class:SetSize(66, 22)
+			row.Class:SetPoint("RIGHT", row, "RIGHT", -70, 0)
+			row.Class:SetText("Class")
+			row.Class:SetScript("OnClick", function()
+				local feature = NS.Features and NS.Features.CooldownManager
+				if feature then
+					feature:UseTrackedBarClassColor(row.spellID)
+					local red, green, blue = feature:GetTrackedBarColor(row.spellID)
+					row.Color:SetColorTexture(red, green, blue, 1)
+					row.Class:SetEnabled(false)
+					row.Default:SetEnabled(true)
+				end
+			end)
+
+			row.Default = CreateFrame("Button", nil, row, "UIPanelButtonTemplate")
+			row.Default:SetSize(66, 22)
+			row.Default:SetPoint("RIGHT", row, "RIGHT", 0, 0)
+			row.Default:SetText("Default")
+			row.Default:SetScript("OnClick", function()
+				local feature = NS.Features and NS.Features.CooldownManager
+				if feature then
+					feature:ClearTrackedBarColor(row.spellID)
+					local red, green, blue = feature:GetTrackedBarColor(row.spellID)
+					row.Color:SetColorTexture(red, green, blue, 1)
+					row.Class:SetEnabled(true)
+					row.Default:SetEnabled(false)
+				end
+			end)
+			return row
+		end
+
+		panel._buiRefreshTrackedBarColors = function()
+			local feature = NS.Features and NS.Features.CooldownManager
+			local buffs = feature and feature.GetTrackedBarBuffs and feature:GetTrackedBarBuffs() or {}
+			local rows = panel._buiTrackedBarColorRows
+			local stylingEnabled = (_G.BetterUIDB or {}).enableCooldownManager
+				and (_G.BetterUIDB or {}).cooldownManagerStyleTrackedBars
+			local rowCount = math.max(1, #buffs)
+
+			for index = 1, rowCount do
+				local row = rows[index]
+				if not row then
+					row = CreateTrackedBarColorRow(index)
+					rows[index] = row
+				end
+				local buff = buffs[index]
+				if buff then
+					row.spellID = buff.spellID
+					row.Icon:SetTexture(buff.icon or 134400)
+					row.Icon:Show()
+					row.Name:SetText(buff.name)
+					local red, green, blue, mode = feature:GetTrackedBarColor(buff.spellID)
+					row.Color:SetColorTexture(red, green, blue, 1)
+					row.Swatch:SetEnabled(stylingEnabled and true or false)
+					row.Class:SetEnabled(stylingEnabled and mode ~= "class" and true or false)
+					row.Default:SetEnabled(stylingEnabled and mode ~= "default" and true or false)
+					row.Swatch:Show()
+					row.Class:Show()
+					row.Default:Show()
+				else
+					row.spellID = nil
+					row.Icon:Hide()
+					row.Name:SetText("No tracked buff bars found for the current specialization.")
+					row.Swatch:Hide()
+					row.Class:Hide()
+					row.Default:Hide()
+				end
+				row:Show()
+			end
+			for index = rowCount + 1, #rows do
+				rows[index]:Hide()
+			end
+			colorHeader:SetTextColor(stylingEnabled and 1 or 0.5, stylingEnabled and 0.82 or 0.5, stylingEnabled and 0 or 0.5)
+			colorHost:SetHeight(rowCount * 28)
+			section:SetContentHeight(colorBaseHeight + (rowCount * 28))
+		end
+
 		panel._buiRefreshCooldownManagerEnabledState = function()
 			local enabled = (_G.BetterUIDB or {}).enableCooldownManager and true or false
+			local trackedBarStylingEnabled = enabled
+				and (_G.BetterUIDB or {}).cooldownManagerStyleTrackedBars
+				and true
+				or false
 			SetCheckboxEnabled(panel._buiCooldownManagerTenths, enabled)
 			SetCheckboxEnabled(panel._buiCooldownManagerReduceGlow, enabled)
+			SetCheckboxEnabled(panel._buiCooldownManagerStyleTrackedBars, enabled)
+			SetSliderEnabled(panel._buiCooldownManagerTrackedBarFontSize, trackedBarStylingEnabled)
 			SetCheckboxEnabled(panel._buiCooldownManagerPowerInfusion, enabled)
 			SetCheckboxEnabled(panel._buiCooldownManagerBloodlust, enabled)
 			SetCheckboxEnabled(panel._buiCooldownManagerBattleRes, enabled)
 			SetCheckboxEnabled(panel._buiCooldownManagerWindwalker, enabled)
 			SetCheckboxEnabled(panel._buiCooldownManagerHitCombo, enabled)
+			panel._buiRefreshTrackedBarColors()
 		end
 		panel._buiCooldownManagerEnable:HookScript("OnClick", panel._buiRefreshCooldownManagerEnabledState)
+		panel._buiCooldownManagerStyleTrackedBars:HookScript("OnClick", panel._buiRefreshCooldownManagerEnabledState)
 		panel._buiRefreshCooldownManagerEnabledState()
-		section:SetContentHeight(-y + 4)
+		EventRegistry:RegisterCallback("BetterUI.TrackedBarListChanged", panel._buiRefreshTrackedBarColors, panel)
+		panel._buiRefreshTrackedBarColors()
 	end
 
 	do
@@ -1459,6 +1725,9 @@ local function BuildPanelUI(panel)
 		end
 		if self._buiRefreshPlayerCastBarEnabledState then
 			self._buiRefreshPlayerCastBarEnabledState()
+		end
+		if self._buiRefreshTotemFrameEnabledState then
+			self._buiRefreshTotemFrameEnabledState()
 		end
 		if self._buiRefreshCooldownManagerEnabledState then
 			self._buiRefreshCooldownManagerEnabledState()
