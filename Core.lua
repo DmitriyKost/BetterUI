@@ -38,6 +38,8 @@ local defaults = {
 	enablePlayerCastBar = true,
 	playerCastBarWidth = 240,
 	playerCastBarHeight = 18,
+	enableBossAbilities = true,
+	bossAbilitiesBarColor = { r = 0.70, g = 0.18, b = 0.16 },
 	enableTotemFrame = true,
 	totemFrameUnlocked = false,
 	enableCooldownManager = true,
@@ -157,6 +159,7 @@ function NS.ApplySettings()
 	ApplyFeature("Performance", db.enablePerformanceMonitor)
 	ApplyFeature("SpellHistory", db.enableSpellHistory)
 	ApplyFeature("PlayerCastBar", db.enablePlayerCastBar)
+	ApplyFeature("BossAbilities", db.enableBossAbilities)
 	ApplyFeature("TotemFrame", db.enableTotemFrame)
 	ApplyFeature("CooldownManager", db.enableCooldownManager)
 	ApplyFeature("ActionBarBorders", true)

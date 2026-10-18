@@ -84,6 +84,12 @@ Optional rectangular styling for Blizzard's player cast bar. The spell name and 
 
 ---
 
+## Boss Abilities
+
+Optional flat styling for the Boss Abilities Bars view. The fill color is customizable and defaults to a muted red over a charcoal background with outlined text and an exact two-pixel black border. Bar size, position, sorting, and behavior remain controlled by Blizzard Edit Mode.
+
+---
+
 ## Totem Frame
 
 Keeps Blizzard's native circular totem display intact while providing an independently movable position that persists across reloads. Unlock mode shows a draggable preview made from native-style totem icons. Position changes are deferred during combat.

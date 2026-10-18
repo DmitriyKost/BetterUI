@@ -689,6 +689,117 @@ local function BuildPanelUI(panel)
 	end
 
 	do
+		local section = CreateCollapsibleSection(panel, root, "bossAbilities", "Boss Abilities")
+		local content = section.Content
+		local y = -4
+
+		panel._buiBossAbilitiesEnable = CreateCheckbox(
+			content,
+			"Enable Boss Abilities bar styling",
+			"Uses a customizable flat fill, charcoal background, outlined text, and a two-pixel black border in the Bars view.",
+			"enableBossAbilities",
+			y
+		)
+		panel._buiChecks[#panel._buiChecks + 1] = panel._buiBossAbilitiesEnable
+		y = y - 34
+
+		local colorLabel = content:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+		colorLabel:SetPoint("TOPLEFT", 32, y)
+		colorLabel:SetText("Bar fill color")
+
+		local colorSwatch = CreateFrame("Button", nil, content)
+		colorSwatch:SetSize(24, 24)
+		colorSwatch:SetPoint("LEFT", colorLabel, "RIGHT", 10, 0)
+		colorSwatch.Border = colorSwatch:CreateTexture(nil, "BACKGROUND")
+		colorSwatch.Border:SetAllPoints()
+		colorSwatch.Border:SetColorTexture(0, 0, 0, 1)
+		colorSwatch.Color = colorSwatch:CreateTexture(nil, "ARTWORK")
+		colorSwatch.Color:SetPoint("TOPLEFT", 2, -2)
+		colorSwatch.Color:SetPoint("BOTTOMRIGHT", -2, 2)
+
+		local colorValue = content:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+		colorValue:SetPoint("LEFT", colorSwatch, "RIGHT", 8, 0)
+
+		local defaultButton = CreateFrame("Button", nil, content, "UIPanelButtonTemplate")
+		defaultButton:SetSize(70, 22)
+		defaultButton:SetPoint("LEFT", colorValue, "RIGHT", 10, 0)
+		defaultButton:SetText("Default")
+
+		local function RefreshBossAbilitiesColor()
+			local feature = NS.Features and NS.Features.BossAbilities
+			local red, green, blue = 0.70, 0.18, 0.16
+			if feature and feature.GetBarColor then
+				red, green, blue = feature:GetBarColor()
+			end
+			colorSwatch.Color:SetColorTexture(red, green, blue, 1)
+			colorValue:SetText(("#%02X%02X%02X"):format(
+				math.floor((red * 255) + 0.5),
+				math.floor((green * 255) + 0.5),
+				math.floor((blue * 255) + 0.5)
+			))
+		end
+
+		colorSwatch:SetScript("OnClick", function()
+			local feature = NS.Features and NS.Features.BossAbilities
+			if not feature or not feature.GetBarColor or not feature.SetBarColor then
+				return
+			end
+			if not ColorPickerFrame and C_AddOns and C_AddOns.LoadAddOn then
+				pcall(C_AddOns.LoadAddOn, "Blizzard_ColorPickerFrame")
+			end
+			if not ColorPickerFrame or not ColorPickerFrame.SetupColorPickerAndShow then
+				return
+			end
+
+			local red, green, blue = feature:GetBarColor()
+			local function ApplyPickerColor()
+				feature:SetBarColor(ColorPickerFrame:GetColorRGB())
+				RefreshBossAbilitiesColor()
+			end
+			ColorPickerFrame:SetupColorPickerAndShow({
+				r = red,
+				g = green,
+				b = blue,
+				hasOpacity = false,
+				swatchFunc = ApplyPickerColor,
+				cancelFunc = function()
+					feature:SetBarColor(red, green, blue)
+					RefreshBossAbilitiesColor()
+				end,
+			})
+		end)
+		colorSwatch:SetScript("OnEnter", function(self)
+			GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+			GameTooltip:SetText("Choose the Boss Abilities bar fill color")
+			GameTooltip:Show()
+		end)
+		colorSwatch:SetScript("OnLeave", function()
+			GameTooltip:Hide()
+		end)
+
+		defaultButton:SetScript("OnClick", function()
+			local feature = NS.Features and NS.Features.BossAbilities
+			if feature and feature.ResetBarColor then
+				feature:ResetBarColor()
+				RefreshBossAbilitiesColor()
+			end
+		end)
+
+		panel._buiRefreshBossAbilitiesEnabledState = function()
+			local enabled = (_G.BetterUIDB or {}).enableBossAbilities and true or false
+			colorSwatch:SetEnabled(enabled)
+			defaultButton:SetEnabled(enabled)
+			colorLabel:SetTextColor(enabled and 1 or 0.5, enabled and 0.82 or 0.5, enabled and 0 or 0.5)
+			colorValue:SetTextColor(enabled and 1 or 0.5, enabled and 1 or 0.5, enabled and 1 or 0.5)
+			RefreshBossAbilitiesColor()
+		end
+		panel._buiBossAbilitiesEnable:HookScript("OnClick", panel._buiRefreshBossAbilitiesEnabledState)
+		panel._buiRefreshBossAbilitiesEnabledState()
+		y = y - 30
+		section:SetContentHeight(-y + 4)
+	end
+
+	do
 		local section = CreateCollapsibleSection(panel, root, "totemFrame", "Totem Frame")
 		local content = section.Content
 		local y = -4
@@ -1725,6 +1836,9 @@ local function BuildPanelUI(panel)
 		end
 		if self._buiRefreshPlayerCastBarEnabledState then
 			self._buiRefreshPlayerCastBarEnabledState()
+		end
+		if self._buiRefreshBossAbilitiesEnabledState then
+			self._buiRefreshBossAbilitiesEnabledState()
 		end
 		if self._buiRefreshTotemFrameEnabledState then
 			self._buiRefreshTotemFrameEnabledState()

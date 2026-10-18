@@ -17,6 +17,7 @@ HealthBar.lua
 Performance.lua
 SpellHistory.lua
 PlayerCastBar.lua
+BossAbilities.lua
 TotemFrame.lua
 ActionBarBorderHider.lua
 ActionBarMacroTextHider.lua
