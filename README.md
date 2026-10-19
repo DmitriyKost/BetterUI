@@ -84,6 +84,32 @@ Optional rectangular styling for Blizzard's player cast bar. The spell name and 
 
 ---
 
+## Unit Frames
+
+The Unit Frames settings include separate options to hide the Player frame's name or level, and to hide numeric levels 90 and above across reskinned unit frames (including level 91–93 enemies). These options are off by default; lower levels remain visible with only the 90+ filter enabled.
+
+Names, levels, values, status labels, and attached cast names use white outlined text. Leader and combat indicators align within the bars' horizontal bounds, just above and below the content. When the Player frame's name and level are both hidden, its health readouts are vertically centered with symmetric left/right insets.
+
+Compact Party/Raid/Arena frames retain Blizzard's native health-color decisions. Their styling is queued after native setup and pauses during Edit Mode rebuilds; BetterUI does not override their native health-color update function.
+
+Optional portraitless styling for Blizzard's player, target, focus, target-of-target, focus-target, pet, party, boss, raid, and arena frames. Legacy frames use compact flat health and power bars while compact group frames retain their Blizzard-managed layout with matching textures, fonts, charcoal backgrounds, and four-pixel black borders. The Player frame's role icon is hidden. Legacy frames mirror Blizzard's damage-absorb fill with a pale blue overlay and a right-edge indicator for shields exceeding the available health-bar space, including at full health. Compact party/raid frames use matching flat blue shields, muted red heal absorbs, and small overflow indicators; Blizzard's debuff overlays render above character names. Attached Target, Focus, Boss, Pet, and Arena cast bars use the player cast bar's solid fill texture and color palette, minimalist chrome, and two-pixel borders. Non-interruptible casts render gray through Blizzard's secret-safe boolean color API. Unit binding, values, clicks, positioning, scaling, auras, and update timing remain Blizzard-owned; ornate heal-prediction artwork is suppressed on legacy frames.
+
+---
+
+## Player Aura Blacklist
+
+Filters the default Player Buff and Debuff frames using independent lists and toggles. Find it under **Player Aura Blacklist** in BetterUI settings, then select **Buff blacklist** or **Debuff blacklist**. Entries show spell icons, localized names, secondary spell IDs, and hover tooltips. Add a spell by name or ID, or remove individual entries with **Remove**. Changes save immediately. **Restore defaults** and **Clear list** affect only the selected list.
+
+Enabled by default. The Buffs list starts empty. The Debuffs list covers Bloodlust-family lockouts (Exhaustion, Sated, Temporal Displacement, Insanity, and Fatigued variants) plus PvP/Dungeon Deserter penalties; the previously configured list is retained here. Active Bloodlust buffs, resurrection sickness, and encounter mechanics are not excluded by default.
+
+Player debuffs use Blizzard's native aura container with an `excludeSpellIDs` list containing only `NeverSecret` spells. Blizzard evaluates these exclusions inside its secure aura renderer, so Bloodlust lockouts stay filtered during combat, encounters, active keys, and PvP restrictions without addon-side indexed aura queries. The filtered grid retains Blizzard's icon artwork, duration text, stack counts, dispel borders, tooltips, and Edit Mode position, scale, spacing, and growth directions. Private and restricted debuffs remain Blizzard-rendered in the grid; the original deadly-debuff warnings remain active. The original debuff grid and private anchors return when filtering is disabled or Edit Mode opens. Initial setup and display/layout changes wait until combat ends; an already configured container keeps tracking auras during combat.
+
+Buff filtering changes only ordinary rendered buttons' opacity, mouse input, and placement. It pauses while Blizzard locks general aura access, restores hidden buttons, and resumes when restrictions lift. Blizzard's buff lists, collapse counters, update methods/scripts, right-click cancellation bindings, weapon enchants, and private anchors remain native-owned. Ordinary visible buff icons are packed without changing their aura bindings; the native collapse counter may still include blacklisted buffs. Edit Mode examples are not filtered. Addon-side refreshes are coalesced from native buff icon assignments, Player aura events, settings, and restriction-state changes, with no polling. Target/Focus and nameplate auras are unaffected.
+
+Each Debuffs entry shows a secrecy badge: green **Filterable** (`NeverSecret`), amber **Context-dependent** (kept visible by this filter), red **Restricted** (`AlwaysSecret`), or gray **Unknown**. Buffs show advisory base-secrecy labels, since actual field availability also depends on context. Hover a row for its spell tooltip and an explanation of the status. Listed entries are not necessarily filterable; restricted identities are never used to infer a match.
+
+---
+
 ## Boss Abilities
 
 Optional flat styling for the Boss Abilities Bars view. The fill color is customizable and defaults to a muted red over a charcoal background with outlined text and an exact two-pixel black border. Bar size, position, sorting, and behavior remain controlled by Blizzard Edit Mode.

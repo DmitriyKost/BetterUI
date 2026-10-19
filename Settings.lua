@@ -608,10 +608,6 @@ local function BuildPanelUI(panel)
 		local content = section.Content
 		local y = -4
 
-		panel._buiChecks[#panel._buiChecks + 1] =
-			CreateCheckbox(content, "Enable Health bar overlays", "HP% / HP / Absorbs overlays.", "enableHealthBar", y)
-		y = y - 30
-
 		panel._buiChecks[#panel._buiChecks + 1] = CreateCheckbox(
 			content,
 			"Show secondary stat rating in Character window",
@@ -621,6 +617,299 @@ local function BuildPanelUI(panel)
 		)
 		y = y - 30
 		section:SetContentHeight(-y + 4)
+	end
+
+	do
+		local section = CreateCollapsibleSection(panel, root, "unitFrames", "Unit Frames")
+		local content = section.Content
+		local y = -4
+
+		panel._buiChecks[#panel._buiChecks + 1] = CreateCheckbox(
+			content,
+			"Enable minimalist unit-frame styling",
+			"Applies portraitless health, power, and attached cast-bar styling while preserving Blizzard's unit logic and Edit Mode positioning.",
+			"enableUnitFrames",
+			y
+		)
+		y = y - 30
+
+		panel._buiChecks[#panel._buiChecks + 1] = CreateCheckbox(
+			content,
+			"Hide Player frame name",
+			"Hides your name on the reskinned Player frame.",
+			"unitFramesHidePlayerName",
+			y
+		)
+		y = y - 30
+		panel._buiChecks[#panel._buiChecks + 1] = CreateCheckbox(
+			content,
+			"Hide Player frame level",
+			"Hides your level on the reskinned Player frame, regardless of level.",
+			"unitFramesHidePlayerLevel",
+			y
+		)
+		y = y - 30
+		panel._buiChecks[#panel._buiChecks + 1] = CreateCheckbox(
+			content,
+			"Hide levels 90 and above",
+			"Hides numeric levels 90+ on reskinned unit frames, including level 91-93 enemies. Lower levels remain visible.",
+			"unitFramesHideHighLevels",
+			y
+		)
+		y = y - 30
+		section:SetContentHeight(-y + 4)
+	end
+
+	if NS.Features.PlayerAuraBlacklist then
+		local section = CreateCollapsibleSection(panel, root, "playerAuras", "Player Aura Blacklist")
+		local content = section.Content
+		local y = -4
+		for _, definition in ipairs({
+			{ "Enable Player aura blacklist", "Uses Blizzard's native filtering for Player debuffs, including in combat. Buff filtering pauses while Blizzard locks general aura access. Initial display setup and layout changes wait until combat ends.", "enablePlayerAuraBlacklist" },
+			{ "Filter buffs", "Uses the independent Buffs blacklist. Weapon enchants remain visible.", "playerAuraBlacklistBuffs" },
+			{ "Filter debuffs", "Uses Blizzard's native aura container to exclude NeverSecret spell IDs, including Bloodlust lockouts during combat. Other debuffs and private auras remain visible.", "playerAuraBlacklistDebuffs" },
+		}) do
+			panel._buiChecks[#panel._buiChecks + 1] = CreateCheckbox(content, definition[1], definition[2], definition[3], y)
+			y = y - 30
+		end
+
+		local label = content:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+		label:SetPoint("TOPLEFT", 20, y)
+		label:SetText("Blacklisted auras")
+		y = y - 22
+		local activeKind = "debuffs"
+		local buffTab = CreateFrame("Button", nil, content, "UIPanelButtonTemplate")
+		buffTab:SetSize(130, 22)
+		buffTab:SetPoint("TOPLEFT", 20, y)
+		buffTab:SetText("Buff blacklist")
+		local debuffTab = CreateFrame("Button", nil, content, "UIPanelButtonTemplate")
+		debuffTab:SetSize(130, 22)
+		debuffTab:SetPoint("LEFT", buffTab, "RIGHT", 8, 0)
+		debuffTab:SetText("Debuff blacklist")
+		y = y - 30
+		local scroll = CreateFrame("ScrollFrame", nil, content, "UIPanelScrollFrameTemplate")
+		scroll:SetPoint("TOPLEFT", 20, y)
+		scroll:SetSize(420, 200)
+		local list = CreateFrame("Frame", nil, scroll)
+		list:SetSize(420, 200)
+		scroll:SetScrollChild(list)
+		local empty = list:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+		empty:SetPoint("TOPLEFT", 4, -8)
+		empty:SetText("No auras blacklisted.")
+		local rows, entries, requested = {}, {}, {}
+		local secrecyStatuses = {
+			never = {
+				label = "Filterable", buffLabel = "Base: never secret", color = { 0.3, 1, 0.4 },
+				debuffTip = "NeverSecret: Blizzard's native aura container can exclude this spell from the Player debuff display, including during combat and encounters.",
+				buffTip = "Base secrecy: NeverSecret. Filtering still requires general aura access and a readable active spell ID. Filtering pauses during global aura lockdown.",
+			},
+			contextual = {
+				label = "Context-dependent", buffLabel = "Base: contextual", color = { 1, 0.8, 0.25 },
+				debuffTip = "ContextuallySecret: this identity may become restricted in combat or other contexts. BetterUI leaves this Player debuff visible, even if it is readable out of combat.",
+				buffTip = "Base secrecy: ContextuallySecret. This buff can be filtered only while its spell ID is readable; visibility may change with restrictions.",
+			},
+			always = {
+				label = "Restricted", buffLabel = "Base: always secret", color = { 1, 0.35, 0.3 },
+				debuffTip = "AlwaysSecret: BetterUI cannot reliably identify and blacklist this Player debuff. Adding it to the list does not hide it.",
+				buffTip = "Base secrecy: AlwaysSecret. Do not rely on this buff being filterable. BetterUI leaves auras with restricted identities untouched.",
+			},
+			unknown = {
+				label = "Unknown", buffLabel = "Base: unknown", color = { 0.65, 0.65, 0.65 },
+				debuffTip = "Secrecy information is unavailable or the spell has not loaded. BetterUI does not assume this Player debuff is filterable.",
+				buffTip = "Base secrecy is unavailable. Actual filtering depends on whether the active aura's spell ID is readable.",
+			},
+		}
+		local SaveList
+		local function SpellInfo(id)
+			local info = C_Spell.GetSpellInfo(id)
+			if not info and not requested[id] and C_Spell.RequestLoadSpellData then
+				requested[id] = true
+				C_Spell.RequestLoadSpellData(id)
+			end
+			return info
+		end
+		panel._buiRefreshPlayerAuraBlacklist = function()
+			entries = NS.Features.PlayerAuraBlacklist:GetEntries(activeKind)
+			buffTab:SetEnabled(activeKind ~= "buffs")
+			debuffTab:SetEnabled(activeKind ~= "debuffs")
+			label:SetText(activeKind == "buffs" and "Blacklisted buffs" or "Blacklisted debuffs")
+			empty:SetShown(#entries == 0)
+			for index, id in ipairs(entries) do
+				local row = rows[index]
+				if not row then
+					row = CreateFrame("Frame", nil, list)
+					row:SetSize(420, 34)
+					row:SetPoint("TOPLEFT", 0, -(index - 1) * 36)
+					row.icon = row:CreateTexture(nil, "ARTWORK")
+					row.icon:SetSize(28, 28)
+					row.icon:SetPoint("LEFT", 2, 0)
+					row.name = row:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+					row.name:SetPoint("TOPLEFT", 38, -3)
+					row.name:SetWidth(292)
+					row.name:SetJustifyH("LEFT")
+					row.name:SetWordWrap(false)
+					row.idText = row:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
+					row.idText:SetPoint("TOPLEFT", row.name, "BOTTOMLEFT", 0, -2)
+					row.secrecyText = row:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+					row.secrecyText:SetPoint("TOPRIGHT", row.name, "BOTTOMRIGHT", 0, -2)
+					row.secrecyText:SetWidth(170)
+					row.secrecyText:SetJustifyH("RIGHT")
+					local remove = CreateFrame("Button", nil, row, "UIPanelButtonTemplate")
+					remove:SetSize(76, 22)
+					remove:SetPoint("RIGHT", -2, 0)
+					remove:SetText("Remove")
+					remove:SetScript("OnClick", function()
+						local remaining = {}
+						for _, currentID in ipairs(entries) do
+							if currentID ~= row.spellID then
+								remaining[#remaining + 1] = tostring(currentID)
+							end
+						end
+						SaveList(table.concat(remaining, ", "), "Aura removed.")
+					end)
+					row:EnableMouse(true)
+					row:SetScript("OnEnter", function(self)
+						GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+						GameTooltip:SetSpellByID(self.spellID)
+						GameTooltip:AddLine(" ")
+						local status = self.secrecyStatus
+						GameTooltip:AddLine(self.secrecyTip, status.color[1], status.color[2], status.color[3], true)
+						GameTooltip:Show()
+					end)
+					row:SetScript("OnLeave", function()
+						GameTooltip:Hide()
+					end)
+					rows[index] = row
+				end
+				row.spellID = id
+				local info = SpellInfo(id)
+				row.icon:SetTexture(info and info.iconID or 134400)
+				row.name:SetText(info and info.name or "Unknown spell")
+				row.idText:SetText(("Spell ID: %d"):format(id))
+				local key = info and NS.Features.PlayerAuraBlacklist:GetSecrecyStatus(id) or "unknown"
+				local secrecy = secrecyStatuses[key] or secrecyStatuses.unknown
+				local buffs = activeKind == "buffs"
+				row.secrecyStatus = secrecy
+				row.secrecyTip = buffs and secrecy.buffTip or secrecy.debuffTip
+				row.secrecyText:SetText(buffs and secrecy.buffLabel or secrecy.label)
+				row.secrecyText:SetTextColor(unpack(secrecy.color))
+				row:Show()
+			end
+			for index = #entries + 1, #rows do
+				rows[index]:Hide()
+			end
+			local height = math.max(200, #entries * 36)
+			list:SetHeight(height)
+			scroll:SetVerticalScroll(math.min(scroll:GetVerticalScroll(), height - 200))
+		end
+		local loader = CreateFrame("Frame", nil, content)
+		loader:RegisterEvent("SPELL_DATA_LOAD_RESULT")
+		loader:SetScript("OnEvent", function(_, _, id, success)
+			if requested[id] and success then
+				requested[id] = nil
+				panel._buiRefreshPlayerAuraBlacklist()
+			end
+		end)
+
+		y = y - 214
+		local addLabel = content:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
+		addLabel:SetPoint("TOPLEFT", 20, y)
+		addLabel:SetText("Add spell by name or ID:")
+		y = y - 22
+		local box = CreateFrame("EditBox", nil, content, "InputBoxTemplate")
+		box:SetAutoFocus(false)
+		box:SetPoint("TOPLEFT", 24, y)
+		box:SetSize(300, 22)
+		box:SetMaxLetters(160)
+		box:SetScript("OnEscapePressed", function(self)
+			self:ClearFocus()
+		end)
+		local status = content:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+		status:SetPoint("TOPLEFT", 20, y - 65)
+		status:SetWidth(440)
+		status:SetJustifyH("LEFT")
+		SaveList = function(text, message)
+			local feature = NS.Features.PlayerAuraBlacklist
+			local ok, result = feature:SetBlacklist(activeKind, text)
+			if ok then
+				panel._buiRefreshPlayerAuraBlacklist()
+				box:ClearFocus()
+				status:SetTextColor(1, 1, 1)
+				status:SetText(message or ("Saved %d auras."):format(result))
+			else
+				status:SetTextColor(1, 0.3, 0.3)
+				status:SetText(result)
+			end
+		end
+		local function SelectList(kind)
+			activeKind = kind
+			box:SetText("")
+			box:ClearFocus()
+			status:SetText("")
+			scroll:SetVerticalScroll(0)
+			panel._buiRefreshPlayerAuraBlacklist()
+		end
+		buffTab:SetScript("OnClick", function()
+			SelectList("buffs")
+		end)
+		debuffTab:SetScript("OnClick", function()
+			SelectList("debuffs")
+		end)
+		local function AddSpell()
+			local text = box:GetText():match("^%s*(.-)%s*$")
+			local numericID = text:match("^%d+$") and tonumber(text)
+			if tonumber(text) and (not numericID or numericID < 1 or numericID > 2147483647) then
+				status:SetTextColor(1, 0.3, 0.3)
+				status:SetText("Enter a valid spell name or positive whole spell ID.")
+				return
+			end
+			local info = text ~= "" and C_Spell.GetSpellInfo(numericID or text)
+			local id = info and info.spellID or numericID
+			if id and (id < 1 or id > 2147483647) then
+				id = nil
+			end
+			if not id then
+				status:SetTextColor(1, 0.3, 0.3)
+				status:SetText("Spell not found. Try its exact spell ID.")
+				return
+			end
+			local ids = {}
+			for _, currentID in ipairs(entries) do
+				ids[#ids + 1] = tostring(currentID)
+			end
+			ids[#ids + 1] = tostring(id)
+			SaveList(table.concat(ids, ", "), (info and info.name or ("Spell " .. id)) .. " is blacklisted.")
+			box:SetText("")
+		end
+		box:SetScript("OnEnterPressed", AddSpell)
+		local add = CreateFrame("Button", nil, content, "UIPanelButtonTemplate")
+		add:SetSize(96, 22)
+		add:SetPoint("LEFT", box, "RIGHT", 14, 0)
+		add:SetText("Add")
+		add:SetScript("OnClick", AddSpell)
+		y = y - 32
+		local reset = CreateFrame("Button", nil, content, "UIPanelButtonTemplate")
+		reset:SetSize(140, 22)
+		reset:SetPoint("TOPLEFT", 20, y)
+		reset:SetText("Restore defaults")
+		reset:SetScript("OnClick", function()
+			SaveList(NS.Features.PlayerAuraBlacklist:GetDefaultBlacklist(activeKind), "Default " .. activeKind .. " blacklist restored.")
+		end)
+		local clear = CreateFrame("Button", nil, content, "UIPanelButtonTemplate")
+		clear:SetSize(110, 22)
+		clear:SetPoint("LEFT", reset, "RIGHT", 10, 0)
+		clear:SetText("Clear list")
+		clear:SetScript("OnClick", function()
+			SaveList("", "Blacklist cleared.")
+		end)
+		y = y - 56
+		local note = content:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+		note:SetPoint("TOPLEFT", 20, y)
+		note:SetWidth(440)
+		note:SetJustifyH("LEFT")
+		note:SetText("Buffs and Debuffs have separate lists. Buffs default to empty; Debuffs default to Bloodlust lockouts and Deserter penalties. Controls affect only the selected list. Restricted debuffs and private auras remain untouched; protected layout changes defer in combat.")
+		panel._buiRefreshPlayerAuraBlacklist()
+		section:SetContentHeight(-y + note:GetStringHeight() + 12)
 	end
 
 	do
@@ -1778,6 +2067,9 @@ local function BuildPanelUI(panel)
 
 	panel:SetScript("OnShow", function(self)
 		_G.BetterUIDB = _G.BetterUIDB or {}
+		if self._buiRefreshPlayerAuraBlacklist then
+			self._buiRefreshPlayerAuraBlacklist()
+		end
 		for i = 1, #self._buiSections do
 			self._buiSections[i]:RefreshCollapsedState()
 		end

@@ -1,0 +1,1985 @@
+local ADDON_NAME, NS = ...
+
+local FEATURE_NAME = "UnitFrames"
+local BAR_TEXTURE = "Interface\\AddOns\\BetterUI\\Smooth.tga"
+local BACKGROUND_COLOR = { 0.12, 0.12, 0.12, 0.9 }
+local ABSORB_COLOR = { 0.65, 0.85, 1, 0.65 }
+local HEAL_ABSORB_COLOR = { 0.70, 0.18, 0.16, 0.65 }
+local BORDER_PIXELS = 4
+local CAST_BORDER_PIXELS = 2
+local CAST_BAR_SCALE = 1
+local CAST_FILL_TEXTURE = "Interface\\Buttons\\WHITE8X8"
+local CAST_COLORS = {
+	cast = { 0.75, 0.65, 0.12, 1 },
+	channel = { 0.12, 0.62, 0.28, 1 },
+	interrupted = { 0.70, 0.18, 0.16, 1 },
+	nonInterruptible = { 0.32, 0.32, 0.32, 1 },
+}
+local CAST_COLOR_OBJECTS = {}
+for key, color in pairs(CAST_COLORS) do
+	CAST_COLOR_OBJECTS[key] = CreateColor(unpack(color))
+end
+
+local Feature = NS.Features[FEATURE_NAME] or {}
+NS.Features[FEATURE_NAME] = Feature
+
+local eventFrame = CreateFrame("Frame")
+local hiddenParent = CreateFrame("Frame")
+hiddenParent:Hide()
+local legacyStates = setmetatable({}, { __mode = "k" })
+local hiddenRegions = setmetatable({}, { __mode = "k" })
+local reparentedRegions = setmetatable({}, { __mode = "k" })
+local compactStates = setmetatable({}, { __mode = "k" })
+local castBarStates = setmetatable({}, { __mode = "k" })
+local nativeTextStates = setmetatable({}, { __mode = "k" })
+local powerMirrors = setmetatable({}, { __mode = "k" })
+local pendingCompactFrames = setmetatable({}, { __mode = "k" })
+
+local function IsEditModeActive()
+	return EditModeManagerFrame and EditModeManagerFrame.IsEditModeActive and EditModeManagerFrame:IsEditModeActive()
+end
+
+local function GetPixelSize(region)
+	local scale = region:GetEffectiveScale()
+	if not scale or scale <= 0 then
+		return 1
+	end
+	if PixelUtil and PixelUtil.GetPixelToUIUnitFactor then
+		return PixelUtil.GetPixelToUIUnitFactor() / scale
+	end
+	local physicalHeight = select(2, GetPhysicalScreenSize())
+	return physicalHeight and physicalHeight > 0 and (768 / physicalHeight) / scale or 1 / scale
+end
+
+local function HideNativeRegion(region, pauseInEditMode)
+	if not region then
+		return
+	end
+
+	local state = hiddenRegions[region]
+	if not state then
+		state = { alpha = region:GetAlpha(), active = true, pauseInEditMode = pauseInEditMode }
+		hiddenRegions[region] = state
+		hooksecurefunc(region, "SetAlpha", function(self, alpha)
+			local current = hiddenRegions[self]
+			if not Feature._enabled or not current or not current.active or current.settingAlpha
+				or (current.pauseInEditMode and IsEditModeActive()) then
+				return
+			end
+			current.alpha = alpha
+			current.settingAlpha = true
+			self:SetAlpha(0)
+			current.settingAlpha = false
+		end)
+		hooksecurefunc(region, "Show", function(self)
+			local current = hiddenRegions[self]
+			if Feature._enabled and current and current.active and not current.settingAlpha
+				and not (current.pauseInEditMode and IsEditModeActive()) then
+				current.settingAlpha = true
+				self:SetAlpha(0)
+				current.settingAlpha = false
+			end
+		end)
+		hooksecurefunc(region, "SetShown", function(self)
+			local current = hiddenRegions[self]
+			if Feature._enabled and current and current.active and not current.settingAlpha
+				and not (current.pauseInEditMode and IsEditModeActive()) then
+				current.settingAlpha = true
+				self:SetAlpha(0)
+				current.settingAlpha = false
+			end
+		end)
+	else
+		state.active = true
+	end
+
+	state.settingAlpha = true
+	region:SetAlpha(0)
+	state.settingAlpha = false
+end
+
+local function RestoreNativeRegions()
+	for region, state in pairs(hiddenRegions) do
+		state.active = false
+		state.settingAlpha = true
+		region:SetAlpha(state.alpha)
+		state.settingAlpha = false
+	end
+	for region, parent in pairs(reparentedRegions) do
+		region:SetParent(parent)
+		reparentedRegions[region] = nil
+	end
+end
+
+local function ReparentNativeRegion(region)
+	if not region then
+		return
+	end
+	if not reparentedRegions[region] then
+		reparentedRegions[region] = region:GetParent()
+	end
+	region:SetParent(hiddenParent)
+end
+
+local function SetBetterUIFont(fontString, nativeFontString)
+	local fontObject = _G.SystemFont_NamePlateCastBar or _G.GameFontHighlightSmall
+	local fontFile, fallbackSize
+	if fontObject then
+		fontFile, fallbackSize = fontObject:GetFont()
+	end
+	local nativeSize
+	if nativeFontString then
+		nativeSize = select(2, nativeFontString:GetFont())
+	end
+	if fontObject then
+		-- Keep the alphabet-specific members (not just the current Latin file).
+		-- SetFontObject also resets justification, so preserve our bar layout.
+		local justifyH, justifyV = fontString:GetJustifyH(), fontString:GetJustifyV()
+		fontString:SetFontObject(fontObject)
+		fontString:SetTextHeight(nativeSize or fallbackSize or 12)
+		fontString:SetJustifyH(justifyH)
+		fontString:SetJustifyV(justifyV)
+	else
+		fontString:SetFont(fontFile or STANDARD_TEXT_FONT, nativeSize or fallbackSize or 12, "OUTLINE")
+	end
+	fontString:SetShadowOffset(0, 0)
+	fontString:SetTextColor(1, 1, 1, 1)
+end
+
+local function StyleNativeText(region)
+	if not region then
+		return
+	end
+	local state = nativeTextStates[region]
+	if not state then
+		local file, size, flags = region:GetFont()
+		local fontObject = region:GetFontObject()
+		if fontObject then
+			local objectFile, objectSize, objectFlags = fontObject:GetFont()
+			if file ~= objectFile or size ~= objectSize or flags ~= objectFlags then
+				fontObject = nil -- Preserve an existing per-string font override.
+			end
+		end
+		state = {
+			file = file,
+			size = size,
+			flags = flags,
+			fontObject = fontObject,
+			color = { region:GetTextColor() },
+			shadowOffset = { region:GetShadowOffset() },
+		}
+		nativeTextStates[region] = state
+		for _, method in ipairs({ "SetTextColor", "SetVertexColor" }) do
+			hooksecurefunc(region, method, function(self, ...)
+				if not Feature._enabled or not state.active or state.setting then
+					return
+				end
+				state.color = { ... }
+				if IsEditModeActive() then
+					return
+				end
+				state.setting = true
+				self:SetTextColor(1, 1, 1, 1)
+				state.setting = false
+			end)
+		end
+		hooksecurefunc(region, "SetFont", function(self, file, size, flags)
+			if not Feature._enabled or not state.active or state.setting then
+				return
+			end
+			state.file, state.size, state.flags = file, size, flags
+			state.fontObject = nil
+			if IsEditModeActive() then
+				return
+			end
+			state.setting = true
+			SetBetterUIFont(self, self)
+			state.setting = false
+		end)
+		hooksecurefunc(region, "SetFontObject", function(self, object)
+			if not Feature._enabled or not state.active or state.setting then
+				return
+			end
+			state.fontObject = object
+			state.file, state.size, state.flags = self:GetFont()
+			if IsEditModeActive() then
+				return
+			end
+			state.setting = true
+			SetBetterUIFont(self, self)
+			state.setting = false
+		end)
+		hooksecurefunc(region, "SetFontHeight", function(self)
+			if not Feature._enabled or not state.active or state.setting then
+				return
+			end
+			state.size = select(2, self:GetFont()) or state.size
+			if IsEditModeActive() then
+				return
+			end
+			state.setting = true
+			SetBetterUIFont(self, self)
+			state.setting = false
+		end)
+	end
+	state.active = true
+	state.setting = true
+	SetBetterUIFont(region, region)
+	state.setting = false
+end
+
+local function GetClassColor(unit)
+	if not unit or not UnitIsPlayer(unit) then
+		return nil
+	end
+
+	local class = UnitClassBase(unit)
+	local secret = issecretvalue and issecretvalue(class)
+	if not secret and class == nil then
+		return nil
+	end
+	-- Nested unit identities may return secret class tokens. The native lookup
+	-- accepts those tokens and returns a renderable color; Lua table indexing
+	-- or scrubbing would either error or discard the correct class color.
+	if C_ClassColor and C_ClassColor.GetClassColor then
+		return C_ClassColor.GetClassColor(class)
+	end
+	if not secret then
+		return RAID_CLASS_COLORS[class]
+	end
+end
+
+local function Scrub(value)
+	if scrubsecretvalues then
+		return scrubsecretvalues(value)
+	end
+	if issecretvalue and issecretvalue(value) then
+		return nil
+	end
+	return value
+end
+
+local function GetBetterBlizzBaseColor(unit)
+	local db = _G.BetterBlizzPlatesDB
+	if not db or not C_AddOns.IsAddOnLoaded("BetterBlizzPlates") or not unit then
+		return nil
+	end
+	local isPlayer = Scrub(UnitIsPlayer(unit))
+	local isFriend = Scrub(UnitIsFriend("player", unit))
+	local tapDenied = Scrub(UnitIsTapDenied(unit))
+	if tapDenied then
+		return 0.9, 0.9, 0.9
+	end
+
+	local inInstance, instanceType = IsInInstance()
+	local inPvE = inInstance and (instanceType == "party" or instanceType == "raid" or instanceType == "scenario")
+	if db.colorNPC and isPlayer == false and isFriend == false and (inPvE or db.colorNPCEverywhere) then
+		local neutralOutOfCombat = db.colorNPCNeutralHpCombatOnly
+			and Scrub(UnitReaction(unit, "player")) == 4
+			and Scrub(UnitAffectingCombat(unit)) == false
+		if not neutralOutOfCombat then
+			local classification = Scrub(UnitClassification(unit))
+			local caster = Scrub(UnitHasPowerType(unit, Enum.PowerType.Mana))
+			local color
+			if classification == "worldboss" then
+				color = db.npcColorBoss
+			elseif classification == "rare" or classification == "rareelite" then
+				color = db.npcColorRareElite
+			elseif classification == "trivial" then
+				color = caster and db.npcColorCaster or db.npcColorTrivial
+			elseif classification == "minus" then
+				color = caster and db.npcColorCaster or db.npcColorMinus
+			elseif classification == "elite" then
+				local level = Scrub(UnitEffectiveLevel(unit))
+				local playerLevel = Scrub(UnitEffectiveLevel("player"))
+				if Scrub(UnitIsBossMob(unit)) or Scrub(UnitIsQuestBoss(unit)) or level == -1 or (level and playerLevel and level >= playerLevel + 2) then
+					color = db.npcColorBoss
+				elseif Scrub(UnitIsLieutenant(unit)) or (level and playerLevel and level == playerLevel + 1) then
+					color = db.npcColorMiniboss
+				else
+					color = caster and db.npcColorCaster or db.npcColorMelee
+				end
+			elseif classification == "normal" then
+				color = caster and db.npcColorCaster or db.npcColorMelee
+			end
+			if color then
+				return color[1], color[2], color[3]
+			end
+		end
+	end
+
+	if isFriend == true and db.friendlyHealthBarColor then
+		if (isPlayer == true and db.friendlyHealthBarColorPlayer) or (isPlayer == false and db.friendlyHealthBarColorNpc) then
+			local color = db.friendlyHealthBarColorRGB
+			if color then
+				return color[1], color[2], color[3]
+			end
+		end
+	elseif isFriend == false and db.enemyHealthBarColor and (not db.enemyHealthBarColorNpcOnly or isPlayer == false) then
+		local reaction = Scrub(UnitReaction(unit, "player"))
+		local color = reaction == 4 and db.enemyNeutralHealthBarColorRGB or db.enemyHealthBarColorRGB
+		if color then
+			return color[1], color[2], color[3]
+		end
+	end
+end
+
+local function ApplyHealthColor(source, target, unitOverride)
+	local unit = unitOverride or (source and source.unit)
+	local classColor = GetClassColor(unit)
+	if classColor then
+		target:SetStatusBarColor(classColor.r, classColor.g, classColor.b, 1)
+		return
+	end
+	local red, green, blue = GetBetterBlizzBaseColor(unit)
+	if red then
+		target:SetStatusBarColor(red, green, blue, 1)
+		return
+	end
+	if unit then
+		target:SetStatusBarColor(UnitSelectionColor(unit, true))
+		return
+	end
+	target:SetStatusBarColor(source:GetStatusBarColor())
+end
+
+local function ApplyTextVisibility(mirror)
+	local db = _G.BetterUIDB or NS.DB or {}
+	local hide = false
+	if mirror.root == _G.PlayerFrame then
+		hide = (mirror.role == "name" and db.unitFramesHidePlayerName)
+			or (mirror.role == "level" and db.unitFramesHidePlayerLevel)
+	end
+	if not hide and mirror.role == "level" and db.unitFramesHideHighLevels then
+		local text = Scrub(mirror.source:GetText())
+		local level = tonumber(text)
+		hide = level ~= nil and level >= 90
+	end
+	mirror.target:SetShown(not hide)
+end
+
+local function SyncText(mirror)
+	local source, target = mirror.source, mirror.target
+	if not source or not target then
+		return
+	end
+	SetBetterUIFont(target, source)
+	target:SetText(source:GetText())
+	target:SetTextColor(1, 1, 1, 1)
+	ApplyTextVisibility(mirror)
+	local alpha = source:GetAlpha()
+	local hiddenState = hiddenRegions[source]
+	if hiddenState then
+		alpha = hiddenState.alpha
+	end
+	target:SetAlpha(alpha)
+	mirror.visibilityFrame:SetAlphaFromBoolean(source:IsShown())
+end
+
+local function SyncIndicator(mirror)
+	if Feature._enabled then
+		local unit = mirror.root == _G.PlayerFrame and "player" or mirror.root.unit
+		if mirror.kind == "combat" then
+			mirror.target:SetAlphaFromBoolean(UnitAffectingCombat("player"))
+		elseif unit then
+			mirror.target:SetAlphaFromBoolean(UnitIsGroupLeader(unit))
+		else
+			mirror.target:SetAlpha(0)
+		end
+	end
+end
+
+local function RefreshIndicators()
+	if not Feature._enabled then
+		return
+	end
+	for _, state in pairs(legacyStates) do
+		for _, mirror in ipairs(state.indicators) do
+			SyncIndicator(mirror)
+		end
+	end
+end
+
+local function CreateIndicatorMirror(state, definition)
+	local source = definition.source
+	if not source or state.indicatorSources[source] then
+		return
+	end
+	local target = state.indicatorFrame:CreateTexture(nil, "OVERLAY", nil, 7)
+	target:SetAtlas(definition.atlas, false)
+	target:SetSize(definition.size or 16, definition.size or 16)
+	target:SetPoint(
+		definition.point,
+		state.holder,
+		definition.relativePoint,
+		definition.x or 0,
+		definition.y or 0
+	)
+	local mirror = { source = source, target = target, root = state.root, kind = definition.kind or "leader" }
+	state.indicators[#state.indicators + 1] = mirror
+	state.indicatorSources[source] = true
+	hooksecurefunc(source, "Show", function()
+		SyncIndicator(mirror)
+	end)
+	hooksecurefunc(source, "Hide", function()
+		SyncIndicator(mirror)
+	end)
+	hooksecurefunc(source, "SetShown", function()
+		SyncIndicator(mirror)
+	end)
+	SyncIndicator(mirror)
+	HideNativeRegion(source)
+end
+
+local function InstallTextHooks(mirror)
+	local source, target = mirror.source, mirror.target
+	if mirror.hooked then
+		return
+	end
+	mirror.hooked = true
+
+	local function KeepNameSourceHidden()
+		local state = hiddenRegions[source]
+		if Feature._enabled and mirror.role == "name" and state and state.active then
+			-- Font/color setters can update a FontString without calling SetAlpha.
+			-- Keep its native label suppressed after those changes as well.
+			state.settingAlpha = true
+			source:SetAlpha(0)
+			state.settingAlpha = false
+		end
+	end
+
+	hooksecurefunc(source, "SetText", function(_, text)
+		if Feature._enabled then
+			target:SetText(text)
+			ApplyTextVisibility(mirror)
+			KeepNameSourceHidden()
+		end
+	end)
+	hooksecurefunc(source, "SetFormattedText", function(_, ...)
+		if Feature._enabled then
+			target:SetFormattedText(...)
+			ApplyTextVisibility(mirror)
+			KeepNameSourceHidden()
+		end
+	end)
+	hooksecurefunc(source, "SetAlpha", function(_, alpha)
+		local hiddenState = hiddenRegions[source]
+		if Feature._enabled and not (hiddenState and hiddenState.settingAlpha) then
+			target:SetAlpha(alpha)
+		end
+	end)
+	hooksecurefunc(source, "Show", function()
+		if Feature._enabled then
+			mirror.visibilityFrame:SetAlpha(1)
+		end
+	end)
+	hooksecurefunc(source, "Hide", function()
+		if Feature._enabled then
+			mirror.visibilityFrame:SetAlpha(0)
+		end
+	end)
+	hooksecurefunc(source, "SetShown", function(_, shown)
+		if Feature._enabled then
+			mirror.visibilityFrame:SetAlphaFromBoolean(shown)
+		end
+	end)
+	for _, method in ipairs({ "SetFont", "SetFontObject" }) do
+		hooksecurefunc(source, method, function()
+			if Feature._enabled then
+				SetBetterUIFont(target, source)
+				KeepNameSourceHidden()
+			end
+		end)
+	end
+	if mirror.role == "name" then
+		hooksecurefunc(source, "SetTextColor", KeepNameSourceHidden)
+		hooksecurefunc(source, "SetVertexColor", KeepNameSourceHidden)
+	end
+end
+
+local function AnchorMirror(target, role, healthBar, powerBar, holder)
+	target:ClearAllPoints()
+	if role == "name" then
+		target:SetPoint("TOPLEFT", healthBar, "TOPLEFT", 5, -4)
+		target:SetPoint("RIGHT", healthBar, "CENTER", -2, 0)
+		target:SetJustifyH("LEFT")
+	elseif role == "level" then
+		target:SetPoint("TOPRIGHT", healthBar, "TOPRIGHT", -5, -4)
+		target:SetJustifyH("RIGHT")
+	elseif role == "healthLeft" then
+		target:SetPoint("BOTTOMLEFT", healthBar, "BOTTOMLEFT", 5, 4)
+		target:SetJustifyH("LEFT")
+	elseif role == "healthRight" then
+		target:SetPoint("BOTTOMRIGHT", healthBar, "BOTTOMRIGHT", -5, 4)
+		target:SetJustifyH("RIGHT")
+	elseif role == "powerLeft" then
+		target:SetPoint("LEFT", powerBar, "LEFT", 5, 0)
+		target:SetJustifyH("LEFT")
+	elseif role == "powerRight" then
+		target:SetPoint("RIGHT", powerBar, "RIGHT", -5, 0)
+		target:SetJustifyH("RIGHT")
+	elseif role == "powerCenter" then
+		target:SetPoint("CENTER", powerBar, "CENTER", 0, 0)
+		target:SetJustifyH("CENTER")
+	else
+		target:SetPoint("CENTER", healthBar, "CENTER", 0, 0)
+		target:SetJustifyH("CENTER")
+	end
+	target:SetJustifyV("MIDDLE")
+	target:SetWordWrap(false)
+	target:SetDrawLayer("OVERLAY", 7)
+end
+
+local function LayoutPlayerHealthText(state)
+	if state.root ~= _G.PlayerFrame then
+		return
+	end
+	local db = _G.BetterUIDB or NS.DB or {}
+	local level = Scrub(UnitLevel("player"))
+	local hideLevel = db.unitFramesHidePlayerLevel
+		or (db.unitFramesHideHighLevels and type(level) == "number" and level >= 90)
+	local centerHealthRow = db.unitFramesHidePlayerName and hideLevel
+	for _, mirror in ipairs(state.mirrors) do
+		if mirror.role == "healthLeft" or mirror.role == "healthRight" or mirror.role == "healthCenter" then
+			AnchorMirror(mirror.target, mirror.role, state.healthBar, state.powerBar, state.holder)
+			if centerHealthRow and mirror.role ~= "healthCenter" then
+				local left = mirror.role == "healthLeft"
+				local point = left and "LEFT" or "RIGHT"
+				mirror.target:ClearAllPoints()
+				mirror.target:SetPoint(point, state.healthBar, point, left and 5 or -5, 0)
+			end
+		end
+	end
+end
+
+local function CreateTextMirror(state, source, role)
+	if not source or state.mirroredSources[source] then
+		return
+	end
+	state.mirroredSources[source] = true
+
+	local visibilityFrame = CreateFrame("Frame", nil, state.textFrame)
+	visibilityFrame:SetAllPoints(state.textFrame)
+	visibilityFrame:EnableMouse(false)
+	local target = visibilityFrame:CreateFontString(nil, "OVERLAY")
+	AnchorMirror(target, role, state.healthBar, state.powerBar, state.holder)
+	local mirror = { source = source, target = target, role = role, root = state.root, visibilityFrame = visibilityFrame }
+	state.mirrors[#state.mirrors + 1] = mirror
+	InstallTextHooks(mirror)
+	SyncText(mirror)
+	HideNativeRegion(source)
+end
+
+local function SyncStatusBar(source, target)
+	if not source or not target then
+		return
+	end
+	target:SetMinMaxValues(source:GetMinMaxValues())
+	target:SetValue(source:GetValue())
+	target:SetStatusBarColor(source:GetStatusBarColor())
+	target:SetAlphaFromBoolean(source:IsShown())
+end
+
+local function ApplyPowerColor(source, target)
+	local info = source.overrideInfo
+		or (PowerBarColor and source.powerToken and PowerBarColor[source.powerToken])
+		or (PowerBarColor and source.powerType and PowerBarColor[source.powerType])
+	if info and info.r and info.g and info.b then
+		target:SetStatusBarColor(info.r, info.g, info.b, 1)
+	else
+		target:SetStatusBarColor(source:GetStatusBarColor())
+	end
+end
+
+local function InstallStatusBarHooks(source, target, barType, unitOverride)
+	local isPowerBar = barType == "power"
+	if isPowerBar then
+		powerMirrors[source] = target
+	end
+	hooksecurefunc(source, "SetMinMaxValues", function(_, minimum, maximum)
+		if Feature._enabled then
+			target:SetMinMaxValues(minimum, maximum)
+		end
+	end)
+	hooksecurefunc(source, "SetValue", function(_, value, interpolation)
+		if Feature._enabled then
+			target:SetValue(value, interpolation)
+		end
+	end)
+	hooksecurefunc(source, "SetStatusBarColor", function(_, ...)
+		if Feature._enabled then
+			if isPowerBar then
+				ApplyPowerColor(source, target)
+			elseif barType == "health" then
+				ApplyHealthColor(source, target, unitOverride)
+			else
+				target:SetStatusBarColor(...)
+			end
+		end
+	end)
+	hooksecurefunc(source, "Show", function()
+		if Feature._enabled then
+			target:SetAlpha(1)
+		end
+	end)
+	hooksecurefunc(source, "Hide", function()
+		if Feature._enabled then
+			target:SetAlpha(0)
+		end
+	end)
+	hooksecurefunc(source, "SetShown", function(_, shown)
+		if Feature._enabled then
+			target:SetAlphaFromBoolean(shown)
+		end
+	end)
+	target:SetAlphaFromBoolean(source:IsShown())
+	if isPowerBar then
+		ApplyPowerColor(source, target)
+	end
+end
+
+local function AddFlatBackground(bar)
+	local background = bar:CreateTexture(nil, "BACKGROUND", nil, -7)
+	background:SetAllPoints(bar)
+	background:SetColorTexture(unpack(BACKGROUND_COLOR))
+	return background
+end
+
+local function MirrorRegionVisibility(source, target)
+	hooksecurefunc(source, "Show", function()
+		if Feature._enabled then
+			target:SetAlpha(1)
+		end
+	end)
+	hooksecurefunc(source, "Hide", function()
+		if Feature._enabled then
+			target:SetAlpha(0)
+		end
+	end)
+	hooksecurefunc(source, "SetShown", function(_, shown)
+		if Feature._enabled then
+			target:SetAlphaFromBoolean(shown)
+		end
+	end)
+end
+
+local function SyncAbsorbMirror(state)
+	local mirror = state.absorbMirror
+	if not mirror then
+		return
+	end
+	-- Treat native geometry as opaque status-bar values. In particular, never
+	-- divide the mask width or pass it to a tainted geometry setter.
+	mirror.bar:SetMinMaxValues(0, state.sourceHealthBar:GetWidth())
+	mirror.bar:SetValue(mirror.mask:GetWidth())
+	mirror.bar:SetAlphaFromBoolean(mirror.source:IsShown())
+	if mirror.glow then
+		mirror.glow:SetAlphaFromBoolean(mirror.glowSource:IsShown())
+	end
+end
+
+local function CreateAbsorbMirror(state, spec)
+	local source = spec.healthBar.TotalAbsorbBar or state.root.totalAbsorbBar
+	if not source or not source.FillMask then
+		return
+	end
+
+	local bar = CreateFrame("StatusBar", nil, state.healthBar)
+	bar:EnableMouse(false)
+	bar:SetFrameLevel(state.healthBar:GetFrameLevel() + 1)
+	local healthFill = state.healthBar:GetStatusBarTexture()
+	bar:SetPoint("TOPLEFT", healthFill, "TOPRIGHT")
+	bar:SetPoint("BOTTOMLEFT", healthFill, "BOTTOMRIGHT")
+	bar:SetWidth(spec.width)
+	bar:SetStatusBarTexture(CAST_FILL_TEXTURE)
+	bar:SetStatusBarColor(unpack(ABSORB_COLOR))
+	local mirror = { source = source, mask = source.FillMask, bar = bar }
+	state.absorbMirror = mirror
+	MirrorRegionVisibility(source, bar)
+	hooksecurefunc(source.FillMask, "SetWidth", function(_, width)
+		if Feature._enabled then
+			bar:SetMinMaxValues(0, state.sourceHealthBar:GetWidth())
+			bar:SetValue(width)
+		end
+	end)
+
+	local glowSource = spec.healthBar.OverAbsorbGlow or state.root.overAbsorbGlow
+	if glowSource then
+		local glow = state.healthBar:CreateTexture(nil, "OVERLAY", nil, 7)
+		glow:SetColorTexture(ABSORB_COLOR[1], ABSORB_COLOR[2], ABSORB_COLOR[3], 0.9)
+		mirror.glow, mirror.glowSource = glow, glowSource
+		MirrorRegionVisibility(glowSource, glow)
+	end
+	SyncAbsorbMirror(state)
+end
+
+local function LayoutLegacyBorder(state)
+	local pixel = GetPixelSize(state.holder)
+	local size = BORDER_PIXELS * pixel
+	local top, bottom, left, right, divider = unpack(state.edges)
+
+	top:SetHeight(size)
+	top:ClearAllPoints()
+	top:SetPoint("TOPLEFT", state.holder, "TOPLEFT", -pixel, pixel)
+	top:SetPoint("TOPRIGHT", state.holder, "TOPRIGHT", pixel, pixel)
+
+	bottom:SetHeight(size)
+	bottom:ClearAllPoints()
+	bottom:SetPoint("BOTTOMLEFT", state.holder, "BOTTOMLEFT", -pixel, -pixel)
+	bottom:SetPoint("BOTTOMRIGHT", state.holder, "BOTTOMRIGHT", pixel, -pixel)
+
+	left:SetWidth(size)
+	left:ClearAllPoints()
+	left:SetPoint("TOPLEFT", state.holder, "TOPLEFT", -pixel, pixel)
+	left:SetPoint("BOTTOMLEFT", state.holder, "BOTTOMLEFT", -pixel, -pixel)
+
+	right:SetWidth(size)
+	right:ClearAllPoints()
+	right:SetPoint("TOPRIGHT", state.holder, "TOPRIGHT", pixel, pixel)
+	right:SetPoint("BOTTOMRIGHT", state.holder, "BOTTOMRIGHT", pixel, -pixel)
+
+	divider:SetHeight(size)
+	divider:ClearAllPoints()
+	divider:SetPoint("BOTTOMLEFT", state.healthBar, "BOTTOMLEFT", 0, -pixel)
+	divider:SetPoint("BOTTOMRIGHT", state.healthBar, "BOTTOMRIGHT", 0, -pixel)
+
+	local glow = state.absorbMirror and state.absorbMirror.glow
+	if glow then
+		glow:ClearAllPoints()
+		glow:SetPoint("TOPRIGHT", state.healthBar, "TOPRIGHT", -size, -pixel)
+		glow:SetPoint("BOTTOMRIGHT", state.healthBar, "BOTTOMRIGHT", -size, pixel)
+		glow:SetWidth(2 * pixel)
+	end
+end
+
+local function CollectBarRegions(bar, regions)
+	if not bar then
+		return
+	end
+	regions[#regions + 1] = bar:GetStatusBarTexture()
+	for _, key in ipairs({
+		"Background",
+		"Spark",
+		"OverAbsorbGlow",
+		"OverHealAbsorbGlow",
+	}) do
+		regions[#regions + 1] = bar[key]
+	end
+	for _, key in ipairs({ "MyHealPredictionBar", "OtherHealPredictionBar", "HealAbsorbBar", "TotalAbsorbBar" }) do
+		local segment = bar[key]
+		if segment then
+			regions[#regions + 1] = segment.Fill
+			regions[#regions + 1] = segment.TiledFillOverlay
+			regions[#regions + 1] = segment.LeftShadow
+			regions[#regions + 1] = segment.RightShadow
+		end
+	end
+end
+
+local function LayoutLegacyHolder(holder, spec)
+	holder:ClearAllPoints()
+	holder:SetSize(spec.width, spec.height)
+	holder:SetPoint("CENTER", holder:GetParent(), "CENTER", spec.offsetX or 0, spec.offsetY or 0)
+end
+
+local function CreateLegacyState(root, spec)
+	local holder = CreateFrame("Frame", nil, root)
+	LayoutLegacyHolder(holder, spec)
+	holder:SetFrameLevel(root:GetFrameLevel() + 1)
+	holder:EnableMouse(false)
+	local holderBackground = holder:CreateTexture(nil, "BACKGROUND", nil, -8)
+	holderBackground:SetAllPoints(holder)
+	holderBackground:SetColorTexture(unpack(BACKGROUND_COLOR))
+
+	local powerBar = CreateFrame("StatusBar", nil, holder)
+	powerBar:SetPoint("BOTTOMLEFT", holder, "BOTTOMLEFT")
+	powerBar:SetPoint("BOTTOMRIGHT", holder, "BOTTOMRIGHT")
+	powerBar:SetHeight(spec.powerHeight or 8)
+	powerBar:SetStatusBarTexture(BAR_TEXTURE)
+	AddFlatBackground(powerBar)
+
+	local healthBar = CreateFrame("StatusBar", nil, holder)
+	healthBar:SetPoint("TOPLEFT", holder, "TOPLEFT")
+	healthBar:SetPoint("BOTTOMRIGHT", powerBar, "TOPRIGHT", 0, 0)
+	healthBar:SetStatusBarTexture(BAR_TEXTURE)
+	healthBar:SetClipsChildren(true)
+	AddFlatBackground(healthBar)
+
+	local borderFrame = CreateFrame("Frame", nil, holder)
+	borderFrame:SetAllPoints(holder)
+	borderFrame:SetFrameLevel(holder:GetFrameLevel() + 3)
+	local edges = {}
+	for index = 1, 5 do
+		local edge = borderFrame:CreateTexture(nil, "OVERLAY", nil, 7)
+		edge:SetColorTexture(0, 0, 0, 1)
+		edges[index] = edge
+	end
+
+	local textFrame = CreateFrame("Frame", nil, holder)
+	textFrame:SetAllPoints(holder)
+	textFrame:SetFrameLevel(holder:GetFrameLevel() + 4)
+	textFrame:EnableMouse(false)
+	local indicatorFrame = CreateFrame("Frame", nil, holder)
+	indicatorFrame:SetAllPoints(holder)
+	indicatorFrame:SetFrameLevel(textFrame:GetFrameLevel() + 4)
+	indicatorFrame:EnableMouse(false)
+
+	local state = {
+		root = root,
+		holder = holder,
+		holderBackground = holderBackground,
+		healthBar = healthBar,
+		powerBar = powerBar,
+		borderFrame = borderFrame,
+		textFrame = textFrame,
+		indicatorFrame = indicatorFrame,
+		edges = edges,
+		mirrors = {},
+		mirroredSources = setmetatable({}, { __mode = "k" }),
+		indicators = {},
+		indicatorSources = setmetatable({}, { __mode = "k" }),
+		sourceHealthBar = spec.healthBar,
+		unit = spec.unit,
+	}
+	legacyStates[root] = state
+
+	InstallStatusBarHooks(spec.healthBar, healthBar, "health", spec.unit)
+	InstallStatusBarHooks(spec.powerBar, powerBar, "power")
+	SyncStatusBar(spec.healthBar, healthBar)
+	SyncStatusBar(spec.powerBar, powerBar)
+	ApplyHealthColor(spec.healthBar, healthBar, spec.unit)
+	ApplyPowerColor(spec.powerBar, powerBar)
+	CreateAbsorbMirror(state, spec)
+
+	for _, definition in ipairs(spec.texts or {}) do
+		CreateTextMirror(state, definition[1], definition[2])
+	end
+	for _, definition in ipairs(spec.indicators or {}) do
+		CreateIndicatorMirror(state, definition)
+	end
+
+	LayoutLegacyBorder(state)
+	return state
+end
+
+local function StyleLegacyFrame(root, spec)
+	if not root or not spec or not spec.healthBar or not spec.powerBar then
+		return
+	end
+	if InCombatLockdown() then
+		Feature._pendingApply = true
+		return
+	end
+
+	local state = legacyStates[root] or CreateLegacyState(root, spec)
+	state.sourceHealthBar = spec.healthBar
+	state.unit = spec.unit
+	if spec.raidMarker then
+		if not state.raidMarkerPoint then
+			local point = { spec.raidMarker:GetPoint(1) }
+			local safe = true
+			for index = 1, 5 do
+				if issecretvalue and issecretvalue(point[index]) then
+					safe = false
+				end
+			end
+			if safe and point[1] and type(point[4]) == "number" and type(point[5]) == "number" then
+				state.raidMarker = spec.raidMarker
+				state.raidMarkerPoint = point
+			end
+		end
+		if state.raidMarkerPoint then
+			local point = state.raidMarkerPoint
+			state.raidMarker:ClearAllPoints()
+			state.raidMarker:SetPoint(point[1], point[2], point[3], point[4], point[5] + 8 * GetPixelSize(root))
+		end
+	end
+	LayoutLegacyHolder(state.holder, spec)
+	if state.absorbMirror then
+		state.absorbMirror.bar:SetWidth(spec.width)
+		SyncAbsorbMirror(state)
+	end
+	for _, definition in ipairs(spec.texts or {}) do
+		CreateTextMirror(state, definition[1], definition[2])
+	end
+	for _, definition in ipairs(spec.indicators or {}) do
+		CreateIndicatorMirror(state, definition)
+	end
+	state.holder:Show()
+	state.borderFrame:Show()
+	state.textFrame:Show()
+	SyncStatusBar(spec.healthBar, state.healthBar)
+	SyncStatusBar(spec.powerBar, state.powerBar)
+	ApplyHealthColor(spec.healthBar, state.healthBar, spec.unit)
+	ApplyPowerColor(spec.powerBar, state.powerBar)
+	for _, mirror in ipairs(state.mirrors) do
+		SyncText(mirror)
+		HideNativeRegion(mirror.source)
+	end
+	LayoutPlayerHealthText(state)
+	for _, mirror in ipairs(state.indicators) do
+		SyncIndicator(mirror)
+		HideNativeRegion(mirror.source)
+	end
+
+	local regions = { spec.healthBar, spec.powerBar }
+	for _, region in ipairs(spec.art or {}) do
+		regions[#regions + 1] = region
+	end
+	for _, region in ipairs(spec.extraRegions or {}) do
+		regions[#regions + 1] = region
+	end
+	for _, region in ipairs(spec.reparentRegions or {}) do
+		ReparentNativeRegion(region)
+	end
+	CollectBarRegions(spec.healthBar, regions)
+	CollectBarRegions(spec.powerBar, regions)
+	for _, region in ipairs(regions) do
+		HideNativeRegion(region)
+	end
+	LayoutLegacyBorder(state)
+end
+
+local function GetTargetSpec(frame)
+	local content = frame and frame.TargetFrameContent
+	local main = content and content.TargetFrameContentMain
+	local contextual = content and content.TargetFrameContentContextual
+	local container = frame and frame.TargetFrameContainer
+	local healthContainer = main and main.HealthBarsContainer
+	local healthBar = healthContainer and healthContainer.HealthBar
+	local powerBar = main and main.ManaBar
+	if not healthBar or not powerBar then
+		return nil
+	end
+	return {
+		healthBar = healthBar,
+		powerBar = powerBar,
+		unit = frame.unit,
+		width = 186,
+		height = 44,
+		powerHeight = 13,
+		raidMarker = contextual and contextual.RaidTargetIcon,
+		art = {
+			container and container.Portrait,
+			container and container.FrameTexture,
+			container and container.Flash,
+			container and container.BossPortraitFrameTexture,
+			main and main.ReputationColor,
+			contextual and contextual.HighLevelTexture,
+			contextual and contextual.BossIcon,
+			contextual and contextual.QuestIcon,
+			contextual and contextual.PetBattleIcon,
+			contextual and contextual.PvpIcon,
+			contextual and contextual.PrestigePortrait,
+			contextual and contextual.PrestigeBadge,
+		},
+		extraRegions = {
+			healthContainer.TempMaxHealthLoss,
+			healthContainer.TempMaxHealthLoss and healthContainer.TempMaxHealthLoss:GetStatusBarTexture(),
+		},
+		reparentRegions = {
+			main.ReputationColor,
+			container.BossPortraitFrameTexture,
+			contextual and contextual.NumericalThreat,
+		},
+		texts = {
+			{ main.Name, "name" },
+			{ main.LevelText, "level" },
+			{ healthContainer.HealthBarText, "healthCenter" },
+			{ healthContainer.LeftText, "healthLeft" },
+			{ healthContainer.RightText, "healthRight" },
+			{ healthContainer.DeadText, "healthCenter" },
+			{ healthContainer.UnconsciousText, "healthCenter" },
+			{ powerBar.ManaBarText, "powerCenter" },
+			{ powerBar.LeftText, "powerLeft" },
+			{ powerBar.RightText, "powerRight" },
+		},
+		indicators = {
+			{
+				source = contextual and contextual.LeaderIcon,
+				atlas = "UI-HUD-UnitFrame-Player-Group-LeaderIcon",
+				point = "BOTTOMLEFT",
+				relativePoint = "TOPLEFT",
+				x = 5,
+				y = 2,
+			},
+		},
+	}
+end
+
+local function GetPlayerSpec()
+	local frame = _G.PlayerFrame
+	local content = frame and frame.PlayerFrameContent
+	local main = content and content.PlayerFrameContentMain
+	local contextual = content and content.PlayerFrameContentContextual
+	local container = frame and frame.PlayerFrameContainer
+	local healthContainer = main and main.HealthBarsContainer
+	local healthBar = healthContainer and healthContainer.HealthBar
+	local powerBar = main and main.ManaBarArea and main.ManaBarArea.ManaBar
+	if not healthBar or not powerBar then
+		return nil
+	end
+	return {
+		healthBar = healthBar,
+		powerBar = powerBar,
+		width = 186,
+		height = 44,
+		powerHeight = 13,
+		art = {
+			container.PlayerPortrait,
+			container.FrameTexture,
+			container.VehicleFrameTexture,
+			container.AlternatePowerFrameTexture,
+			container.FrameFlash,
+			main.StatusTexture,
+			contextual and contextual.PlayerPortraitCornerIcon,
+			contextual and contextual.PVPIcon,
+			contextual and contextual.PrestigePortrait,
+			contextual and contextual.PrestigeBadge,
+			contextual and contextual.PlayerRestLoop,
+			contextual and contextual.PlayerPlayTime,
+			main.HitIndicator,
+			main.HitIndicator and main.HitIndicator.HitText,
+		},
+		reparentRegions = {
+			contextual and contextual.RoleIcon,
+			main.HitIndicator,
+		},
+		extraRegions = {
+			healthContainer.PlayerFrameHealthBarAnimatedLoss,
+			healthContainer.PlayerFrameHealthBarAnimatedLoss
+				and healthContainer.PlayerFrameHealthBarAnimatedLoss:GetStatusBarTexture(),
+			healthContainer.PlayerFrameTempMaxHealthLoss,
+			healthContainer.PlayerFrameTempMaxHealthLoss
+				and healthContainer.PlayerFrameTempMaxHealthLoss:GetStatusBarTexture(),
+			healthContainer.TempMaxHealthLossDivider,
+			healthContainer.TempMaxHealthLossDivider and healthContainer.TempMaxHealthLossDivider.TempHPLossDivider,
+			healthContainer.TempMaxHealthLossDivider
+				and healthContainer.TempMaxHealthLossDivider.TempHPLossDividerShadow,
+		},
+		texts = {
+			{ _G.PlayerName, "name" },
+			{ _G.PlayerLevelText, "level" },
+			{ healthContainer.HealthBarText, "healthCenter" },
+			{ healthContainer.LeftText, "healthLeft" },
+			{ healthContainer.RightText, "healthRight" },
+			{ healthBar.__BUI_HPCenter, "healthCenter" },
+			{ healthBar.__BUI_HPLeft, "healthLeft" },
+			{ healthBar.__BUI_HPRight, "healthRight" },
+			{ powerBar.ManaBarText, "powerCenter" },
+			{ powerBar.LeftText, "powerLeft" },
+			{ powerBar.RightText, "powerRight" },
+		},
+		indicators = {
+			{
+				source = contextual and contextual.LeaderIcon,
+				atlas = "UI-HUD-UnitFrame-Player-Group-LeaderIcon",
+				point = "BOTTOMLEFT",
+				relativePoint = "TOPLEFT",
+				x = 5,
+				y = 2,
+			},
+			{
+				source = contextual and contextual.AttackIcon,
+				kind = "combat",
+				atlas = "UI-HUD-UnitFrame-Player-CombatIcon",
+				point = "TOPLEFT",
+				relativePoint = "BOTTOMLEFT",
+				x = 5,
+				y = -2,
+			},
+		},
+	}
+end
+
+local function GetSmallSpec(frame, isPet)
+	if not frame then
+		return nil
+	end
+	local healthBar = isPet and _G.PetFrameHealthBar or frame.HealthBar
+	local powerBar = isPet and _G.PetFrameManaBar or frame.ManaBar
+	if not healthBar or not powerBar then
+		return nil
+	end
+	local healthContainer = isPet and nil or healthBar
+	return {
+		healthBar = healthBar,
+		powerBar = powerBar,
+		unit = frame.unit,
+		width = isPet and 106 or 86,
+		height = isPet and 34 or 28,
+		powerHeight = isPet and 10 or 8,
+		art = isPet and {
+			frame.Portrait,
+			_G.PetFrameTexture,
+			_G.PetFrameFlash,
+			_G.PetAttackModeTexture,
+			_G.PetHitIndicator,
+		} or {
+			frame.Portrait,
+			frame.FrameTexture,
+		},
+		texts = isPet and {
+			{ _G.PetName, "name" },
+			{ _G.PetFrameHealthBarText, "healthCenter" },
+			{ _G.PetFrameHealthBarTextLeft, "healthLeft" },
+			{ _G.PetFrameHealthBarTextRight, "healthRight" },
+			{ _G.PetFrameManaBarText, "powerCenter" },
+			{ _G.PetFrameManaBarTextLeft, "powerLeft" },
+			{ _G.PetFrameManaBarTextRight, "powerRight" },
+		} or {
+			{ frame.Name, "name" },
+			{ healthContainer and healthContainer.DeadText, "healthCenter" },
+			{ healthContainer and healthContainer.UnconsciousText, "healthCenter" },
+		},
+		reparentRegions = isPet and { frame.Portrait, _G.PetHitIndicator } or { frame.Portrait },
+	}
+end
+
+local function GetPartySpec(frame)
+	local healthContainer = frame and frame.HealthBarContainer
+	local healthBar = healthContainer and healthContainer.HealthBar
+	local powerBar = frame and frame.ManaBar
+	if not healthBar or not powerBar then
+		return nil
+	end
+	return {
+		healthBar = healthBar,
+		powerBar = powerBar,
+		width = 114,
+		height = 42,
+		powerHeight = 10,
+		art = { frame.Portrait, frame.Texture, frame.VehicleTexture, frame.Flash },
+		extraRegions = {
+			healthContainer.TempMaxHealthLoss,
+			healthContainer.TempMaxHealthLoss and healthContainer.TempMaxHealthLoss:GetStatusBarTexture(),
+		},
+		texts = {
+			{ frame.Name, "name" },
+			{ healthContainer.CenterText, "healthCenter" },
+			{ healthContainer.LeftText, "healthLeft" },
+			{ healthContainer.RightText, "healthRight" },
+			{ powerBar.CenterText, "powerCenter" },
+			{ powerBar.LeftText, "powerLeft" },
+			{ powerBar.RightText, "powerRight" },
+		},
+		indicators = {
+			{
+				source = frame.PartyMemberOverlay and frame.PartyMemberOverlay.LeaderIcon,
+				atlas = "UI-HUD-UnitFrame-Player-Group-LeaderIcon",
+				point = "BOTTOMLEFT",
+				relativePoint = "TOPLEFT",
+				x = 5,
+				y = 2,
+			},
+		},
+	}
+end
+
+local function SyncCastBarText(state)
+	if not Feature._enabled or not state.active then
+		return
+	end
+	local source = state.sourceText
+	local target = state.text
+	if not source or not target then
+		return
+	end
+	target:SetText(source:GetText())
+	target:SetTextColor(1, 1, 1, 1)
+	target:SetAlphaFromBoolean(source:IsShown())
+end
+
+local function LayoutCastBarBorder(bar, state)
+	local pixel = GetPixelSize(bar)
+	local size = CAST_BORDER_PIXELS * pixel
+	local top, bottom, left, right = unpack(state.edges)
+	top:ClearAllPoints()
+	top:SetPoint("TOPLEFT", bar, "TOPLEFT", -pixel, pixel)
+	top:SetPoint("TOPRIGHT", bar, "TOPRIGHT", pixel, pixel)
+	top:SetHeight(size)
+	bottom:ClearAllPoints()
+	bottom:SetPoint("BOTTOMLEFT", bar, "BOTTOMLEFT", -pixel, -pixel)
+	bottom:SetPoint("BOTTOMRIGHT", bar, "BOTTOMRIGHT", pixel, -pixel)
+	bottom:SetHeight(size)
+	left:ClearAllPoints()
+	left:SetPoint("TOPLEFT", bar, "TOPLEFT", -pixel, pixel)
+	left:SetPoint("BOTTOMLEFT", bar, "BOTTOMLEFT", -pixel, -pixel)
+	left:SetWidth(size)
+	right:ClearAllPoints()
+	right:SetPoint("TOPRIGHT", bar, "TOPRIGHT", pixel, pixel)
+	right:SetPoint("BOTTOMRIGHT", bar, "BOTTOMRIGHT", pixel, -pixel)
+	right:SetWidth(size)
+end
+
+local function ApplyCastBarFill(bar, state)
+	if state.isCompact and IsEditModeActive() then
+		return
+	end
+	local colorKey = state.castKind
+	if not colorKey then
+		if state.nativeFillAtlas then
+			bar:SetStatusBarTexture(state.nativeFillAtlas)
+		elseif state.nativeFillTexture then
+			bar:SetStatusBarTexture(state.nativeFillTexture)
+		end
+		bar:SetStatusBarColor(unpack(state.nativeFillColor or CAST_COLORS.cast))
+		return
+	end
+	local color = CAST_COLORS[colorKey] or CAST_COLORS.cast
+	bar:SetStatusBarTexture(CAST_FILL_TEXTURE)
+	bar:SetStatusBarColor(unpack(color))
+	local texture = bar:GetStatusBarTexture()
+	if texture and texture.SetVertexColorFromBoolean then
+		local flag = state.nonInterruptible
+		if state.castKind == "interrupted" then
+			flag = false
+		end
+		texture:SetVertexColorFromBoolean(
+			flag,
+			CAST_COLOR_OBJECTS.nonInterruptible,
+			CAST_COLOR_OBJECTS[colorKey] or CAST_COLOR_OBJECTS.cast
+		)
+	end
+end
+
+local function CastInterruptibilityFlag(value)
+	-- Preserve secret booleans for the renderer; normalize only public nils.
+	if issecretvalue and issecretvalue(value) then
+		return value
+	end
+	return value == true
+end
+
+local function CaptureCastBarFill(bar, state)
+	local texture = bar:GetStatusBarTexture()
+	state.nativeFillAtlas = texture and texture:GetAtlas()
+	state.nativeFillTexture = texture and texture:GetTexture()
+	state.nativeFillColor = { bar:GetStatusBarColor() }
+end
+
+local function SyncCastBarIcon(state)
+	if not Feature._enabled or not state.active or not state.icon then
+		return
+	end
+	state.icon:SetTexture(state.sourceIcon:GetTexture())
+	state.icon:SetAlphaFromBoolean(state.sourceIcon:IsShown())
+end
+
+local function StyleUnitFrameCastBar(bar, isCompact)
+	if not bar then
+		return
+	end
+	if InCombatLockdown() then
+		Feature._pendingApply = true
+		return
+	end
+	local state = castBarStates[bar]
+	if not state then
+		local nativeFill = bar:GetStatusBarTexture()
+		local background = bar:CreateTexture(nil, "BACKGROUND", nil, -7)
+		background:SetAllPoints(bar)
+		background:SetColorTexture(unpack(BACKGROUND_COLOR))
+		local edges = {}
+		for index = 1, 4 do
+			local edge = bar:CreateTexture(nil, "OVERLAY", nil, 7)
+			edge:SetColorTexture(0, 0, 0, 1)
+			edges[index] = edge
+		end
+		local text = bar:CreateFontString(nil, "OVERLAY")
+		text:SetPoint("TOPLEFT", bar, "TOPLEFT", 4, 0)
+		text:SetPoint("BOTTOMRIGHT", bar, "BOTTOMRIGHT", -4, 0)
+		text:SetJustifyH("CENTER")
+		text:SetJustifyV("MIDDLE")
+		SetBetterUIFont(text, bar.Text)
+		state = {
+			background = background,
+			isCompact = isCompact,
+			edges = edges,
+			text = text,
+			sourceText = bar.Text,
+			nativeFillAtlas = nativeFill and nativeFill:GetAtlas(),
+			nativeFillTexture = nativeFill and nativeFill:GetTexture(),
+			nativeFillColor = { bar:GetStatusBarColor() },
+			castKind = nil,
+			nonInterruptible = false,
+			nativeHeight = Scrub(bar:GetHeight()),
+			nativeScale = Scrub(bar:GetScale()),
+		}
+		castBarStates[bar] = state
+		hooksecurefunc(bar, "SetHeight", function(_, height)
+			if state.active and not state.settingSize then
+				state.nativeHeight = Scrub(height) or state.nativeHeight
+			end
+		end)
+		hooksecurefunc(bar, "SetScale", function(_, scale)
+			if state.active and not state.settingSize then
+				state.nativeScale = Scrub(scale) or state.nativeScale
+			end
+		end)
+		if bar.Icon then
+			state.sourceIcon = bar.Icon
+			state.icon = bar:CreateTexture(nil, "ARTWORK")
+			state.icon:SetPoint("RIGHT", bar, "LEFT", -4, 0)
+			hooksecurefunc(bar.Icon, "SetTexture", function()
+				SyncCastBarIcon(state)
+			end)
+			for _, method in ipairs({ "Show", "Hide", "SetShown" }) do
+				hooksecurefunc(bar.Icon, method, function()
+					SyncCastBarIcon(state)
+				end)
+			end
+		end
+		hooksecurefunc(bar, "UpdateBarFillTexture", function(self)
+			if Feature._enabled then
+				CaptureCastBarFill(self, state)
+				if state.active then
+					ApplyCastBarFill(self, state)
+				end
+			end
+		end)
+		hooksecurefunc(bar, "HandleCastStart", function(self, event)
+			if not Feature._enabled or (issecretvalue and issecretvalue(event)) then
+				return
+			end
+			state.castKind = event == "UNIT_SPELLCAST_CHANNEL_START" and "channel" or "cast"
+			local notInterruptible
+			if event == "UNIT_SPELLCAST_CHANNEL_START" or event == "UNIT_SPELLCAST_EMPOWER_START" then
+				notInterruptible = select(7, UnitChannelInfo(self.unit))
+			else
+				notInterruptible = select(8, UnitCastingInfo(self.unit))
+			end
+			state.nonInterruptible = CastInterruptibilityFlag(notInterruptible)
+			if Feature._enabled and state.active then
+				ApplyCastBarFill(self, state)
+			end
+		end)
+		-- This method only runs after Blizzard accepts the interruption.
+		hooksecurefunc(bar, "PlayInterruptAnims", function(self)
+			state.castKind = "interrupted"
+			state.nonInterruptible = false
+			if Feature._enabled and state.active then
+				ApplyCastBarFill(self, state)
+			end
+		end)
+		hooksecurefunc(bar, "UpdateInterruptibleState", function(self, notInterruptible)
+			if not Feature._enabled then
+				return
+			end
+			state.nonInterruptible = CastInterruptibilityFlag(notInterruptible)
+			if Feature._enabled and state.active then
+				ApplyCastBarFill(self, state)
+			end
+		end)
+		if bar.Text then
+			hooksecurefunc(bar.Text, "SetText", function()
+				if Feature._enabled then
+					SyncCastBarText(state)
+				end
+			end)
+			hooksecurefunc(bar.Text, "SetTextColor", function()
+				if Feature._enabled then
+					SyncCastBarText(state)
+				end
+			end)
+			hooksecurefunc(bar.Text, "Show", function()
+				SyncCastBarText(state)
+			end)
+			hooksecurefunc(bar.Text, "Hide", function()
+				SyncCastBarText(state)
+			end)
+			hooksecurefunc(bar.Text, "SetShown", function()
+				SyncCastBarText(state)
+			end)
+		end
+	elseif not state.active then
+		CaptureCastBarFill(bar, state)
+		state.nativeHeight = Scrub(bar:GetHeight()) or state.nativeHeight
+		state.nativeScale = Scrub(bar:GetScale()) or state.nativeScale
+		state.castKind = nil
+		state.nonInterruptible = false
+	end
+	state.settingSize = true
+	if state.nativeScale then
+		bar:SetScale(state.nativeScale * CAST_BAR_SCALE)
+	end
+	local pixel = GetPixelSize(bar)
+	if state.nativeHeight then
+		local height = state.nativeHeight + 2 * pixel
+		bar:SetHeight(height)
+		if state.icon then
+			state.icon:SetSize(height * 2, height * 2)
+		end
+	elseif state.icon then
+		state.icon:SetSize(24, 24)
+	end
+	state.settingSize = false
+	state.active = true
+	ApplyCastBarFill(bar, state)
+	state.background:Show()
+	state.text:Show()
+	for _, edge in ipairs(state.edges) do
+		edge:Show()
+	end
+	for _, region in ipairs({
+		bar.Background,
+		bar.Border,
+		bar.BorderShield,
+		bar.Flash,
+		bar.Icon,
+		bar.Spark,
+		bar.Text,
+		bar.TextBorder,
+	}) do
+		HideNativeRegion(region, state.isCompact)
+	end
+	for _, key in ipairs({
+		"BaseGlow",
+		"ChannelShadow",
+		"CraftGlow",
+		"EnergyGlow",
+		"InterruptGlow",
+		"Shine",
+		"StandardGlow",
+		"WispGlow",
+	}) do
+		HideNativeRegion(bar[key], state.isCompact)
+	end
+	HideNativeRegion(bar.CastTimeText, state.isCompact)
+	SyncCastBarText(state)
+	if state.icon then
+		state.icon:Show()
+		SyncCastBarIcon(state)
+	end
+	LayoutCastBarBorder(bar, state)
+end
+
+local function StyleLegacyFrames()
+	StyleLegacyFrame(_G.PlayerFrame, GetPlayerSpec())
+	StyleLegacyFrame(_G.TargetFrame, GetTargetSpec(_G.TargetFrame))
+	StyleLegacyFrame(_G.FocusFrame, GetTargetSpec(_G.FocusFrame))
+	StyleLegacyFrame(_G.PetFrame, GetSmallSpec(_G.PetFrame, true))
+	if _G.TargetFrame and _G.TargetFrame.totFrame then
+		StyleLegacyFrame(_G.TargetFrame.totFrame, GetSmallSpec(_G.TargetFrame.totFrame, false))
+	end
+	if _G.FocusFrame and _G.FocusFrame.totFrame then
+		StyleLegacyFrame(_G.FocusFrame.totFrame, GetSmallSpec(_G.FocusFrame.totFrame, false))
+	end
+	for index = 1, 5 do
+		local frame = _G["Boss" .. index .. "TargetFrame"]
+		StyleLegacyFrame(frame, GetTargetSpec(frame))
+		StyleUnitFrameCastBar(frame and frame.spellbar)
+	end
+	local pool = _G.PartyFrame and _G.PartyFrame.PartyMemberFramePool
+	if pool and pool.EnumerateActive then
+		for frame in pool:EnumerateActive() do
+			StyleLegacyFrame(frame, GetPartySpec(frame))
+		end
+	end
+	StyleUnitFrameCastBar(_G.TargetFrame and _G.TargetFrame.spellbar)
+	StyleUnitFrameCastBar(_G.FocusFrame and _G.FocusFrame.spellbar)
+	StyleUnitFrameCastBar(_G.PetCastingBarFrame)
+end
+
+local function CaptureTexture(texture)
+	if not texture then
+		return nil
+	end
+	return {
+		atlas = texture:GetAtlas(),
+		texture = texture:GetTexture(),
+		texCoords = { texture:GetTexCoord() },
+	}
+end
+
+local function RestoreTexture(texture, state)
+	if not texture or not state then
+		return
+	end
+	if state.atlas then
+		texture:SetAtlas(state.atlas, false, state.hWrapMode, state.vWrapMode)
+	elseif state.texture then
+		texture:SetTexture(state.texture)
+	end
+	if state.texCoords then
+		texture:SetTexCoord(unpack(state.texCoords))
+	end
+end
+
+local function StyleCompactAbsorbTexture(texture, color, state)
+	if not texture then
+		return
+	end
+	if not state.absorbTextures[texture] then
+		local saved = CaptureTexture(texture)
+		saved.color = { texture:GetVertexColor() }
+		-- Native compact absorb atlases are configured with wrapping on both
+		-- axes. Restore that along with the artwork, color, and current UVs.
+		if saved.atlas == "raidframe-shield-fill" or saved.atlas == "raidframe-absorb-fill" then
+			saved.hWrapMode, saved.vWrapMode = "REPEAT", "REPEAT"
+		end
+		state.absorbTextures[texture] = saved
+	end
+	texture:SetTexture(CAST_FILL_TEXTURE)
+	texture:SetVertexColor(unpack(color))
+end
+
+local function StyleCompactAbsorbs(frame, state)
+	state.absorbTextures = state.absorbTextures or {}
+	StyleCompactAbsorbTexture(frame.totalAbsorb, ABSORB_COLOR, state)
+	StyleCompactAbsorbTexture(frame.myHealAbsorb, HEAL_ABSORB_COLOR, state)
+	for _, key in ipairs({
+		"totalAbsorbOverlay", "TotalAbsorbLeftShadow",
+		"myHealAbsorbOverlay", "myHealAbsorbLeftShadow", "myHealAbsorbRightShadow",
+	}) do
+		HideNativeRegion(frame[key], true)
+	end
+
+	state.absorbIndicators = state.absorbIndicators or {}
+	local pixel = GetPixelSize(frame)
+	local inset = BORDER_PIXELS * pixel
+	for _, definition in ipairs({
+		{ frame.overAbsorbGlow, "RIGHT", ABSORB_COLOR },
+		{ frame.overHealAbsorbGlow, "LEFT", HEAL_ABSORB_COLOR },
+	}) do
+		local source, side, color = unpack(definition)
+		if source then
+			local indicator = state.absorbIndicators[source]
+			if not indicator then
+				indicator = frame:CreateTexture(nil, "ARTWORK", nil, -7)
+				indicator:SetColorTexture(color[1], color[2], color[3], 0.9)
+				state.absorbIndicators[source] = indicator
+				MirrorRegionVisibility(source, indicator)
+			end
+			local offset = side == "RIGHT" and -inset or inset
+			indicator:ClearAllPoints()
+			indicator:SetPoint("TOP" .. side, frame.healthBar, "TOP" .. side, offset, -pixel)
+			indicator:SetPoint("BOTTOM" .. side, frame.healthBar, "BOTTOM" .. side, offset, pixel)
+			indicator:SetWidth(2 * pixel)
+			indicator:Show()
+			indicator:SetAlphaFromBoolean(source:IsShown())
+			HideNativeRegion(source, true)
+		end
+	end
+end
+
+local function EnsureCompactBorder(frame, state)
+	if state.edges then
+		return
+	end
+	state.edges = {}
+	for index = 1, 4 do
+		local edge = frame:CreateTexture(nil, "OVERLAY", nil, 7)
+		edge:SetColorTexture(0, 0, 0, 1)
+		state.edges[index] = edge
+	end
+end
+
+local function IsSupportedCompactFrame(frame)
+	if not frame or frame.namePlateFrame then
+		return false
+	end
+	local name = frame.GetName and frame:GetName()
+	if not name then
+		return false
+	end
+	return name:find("^CompactPartyFrame")
+		or name:find("^CompactRaidFrame")
+		or name:find("^CompactRaidGroup")
+		or name:find("^CompactArenaFrame")
+end
+
+local function LayoutCompactBorder(frame, state)
+	EnsureCompactBorder(frame, state)
+	local pixel = GetPixelSize(frame)
+	local size = BORDER_PIXELS * pixel
+	local top, bottom, left, right = unpack(state.edges)
+	top:ClearAllPoints()
+	top:SetPoint("TOPLEFT", frame, "TOPLEFT", -pixel, pixel)
+	top:SetPoint("TOPRIGHT", frame, "TOPRIGHT", pixel, pixel)
+	top:SetHeight(size)
+	bottom:ClearAllPoints()
+	bottom:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", -pixel, -pixel)
+	bottom:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", pixel, -pixel)
+	bottom:SetHeight(size)
+	left:ClearAllPoints()
+	left:SetPoint("TOPLEFT", frame, "TOPLEFT", -pixel, pixel)
+	left:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", -pixel, -pixel)
+	left:SetWidth(size)
+	right:ClearAllPoints()
+	right:SetPoint("TOPRIGHT", frame, "TOPRIGHT", pixel, pixel)
+	right:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", pixel, -pixel)
+	right:SetWidth(size)
+end
+
+local function StyleCompactFrame(frame)
+	if not IsSupportedCompactFrame(frame) or not frame.healthBar or not frame.powerBar then
+		return
+	end
+	-- Edit Mode rebuilds these protected frames as player-backed preview units.
+	-- Leave native setup, colors, range, and prediction execution untouched.
+	if IsEditModeActive() then
+		return
+	end
+	if InCombatLockdown() then
+		Feature._pendingApply = true
+		return
+	end
+	StyleUnitFrameCastBar(frame.CastingBarFrame, true)
+
+	local healthTexture = frame.healthBar:GetStatusBarTexture()
+	local powerTexture = frame.powerBar:GetStatusBarTexture()
+	local state = compactStates[frame]
+	if not state then
+		state = {
+			healthTexture = CaptureTexture(healthTexture),
+			powerTexture = CaptureTexture(powerTexture),
+		}
+		state.background = frame:CreateTexture(nil, "BACKGROUND", nil, -7)
+		state.background:SetAllPoints(frame)
+		state.background:SetColorTexture(unpack(BACKGROUND_COLOR))
+		state.powerBackground = frame.powerBar:CreateTexture(nil, "BACKGROUND", nil, -7)
+		state.powerBackground:SetAllPoints(frame.powerBar)
+		state.powerBackground:SetColorTexture(unpack(BACKGROUND_COLOR))
+		compactStates[frame] = state
+	end
+
+	healthTexture:SetTexture(BAR_TEXTURE)
+	healthTexture:SetTexCoord(0, 1, 0, 1)
+	powerTexture:SetTexture(BAR_TEXTURE)
+	powerTexture:SetTexCoord(0, 1, 0, 1)
+	HideNativeRegion(frame.background, true)
+	HideNativeRegion(frame.powerBar.background, true)
+	state.background:Show()
+	state.powerBackground:Show()
+	StyleCompactAbsorbs(frame, state)
+	if frame.name then
+		StyleNativeText(frame.name)
+		if not state.nameLayer then
+			state.nameLayer = { frame.name:GetDrawLayer() }
+			state.nameRegion = frame.name
+		end
+		-- FontStrings render above textures in the same layer regardless of
+		-- sublevel. BORDER keeps names above health/shield fills but beneath
+		-- the native dispel overlays in ARTWORK.
+		frame.name:SetDrawLayer("BORDER", 7)
+	end
+	if frame.statusText then
+		StyleNativeText(frame.statusText)
+	end
+	LayoutCompactBorder(frame, state)
+	for _, edge in ipairs(state.edges) do
+		edge:Show()
+	end
+end
+
+local function StyleCompactFrames()
+	for frame in pairs(pendingCompactFrames) do
+		pendingCompactFrames[frame] = nil
+	end
+	for index = 1, 5 do
+		StyleCompactFrame(_G["CompactPartyFrameMember" .. index])
+		StyleCompactFrame(_G["CompactPartyFramePet" .. index])
+		StyleCompactFrame(_G["CompactArenaFrameMember" .. index])
+		StyleCompactFrame(_G["CompactArenaFramePet" .. index])
+	end
+	for group = 1, 8 do
+		for member = 1, 5 do
+			StyleCompactFrame(_G[("CompactRaidGroup%dMember%d"):format(group, member)])
+		end
+	end
+	local container = _G.CompactRaidFrameContainer
+	if container and container.ApplyToFrames then
+		container:ApplyToFrames("normal", StyleCompactFrame)
+		container:ApplyToFrames("mini", StyleCompactFrame)
+	end
+end
+
+local function QueueCompactFrame(frame)
+	if not Feature._enabled or not IsSupportedCompactFrame(frame) then
+		return
+	end
+	-- Blizzard's continuously-updated raid target helpers call UpdateAll every
+	-- frame. They are not player/party/raid member frames and must not create a
+	-- matching addon refresh loop.
+	if frame.onUpdateFrame then
+		return
+	end
+	if InCombatLockdown() then
+		Feature._pendingApply = true
+		return
+	end
+	pendingCompactFrames[frame] = true
+	if Feature._compactApplyQueued then
+		return
+	end
+	Feature._compactApplyQueued = true
+	C_Timer.After(0, function()
+		Feature._compactApplyQueued = false
+		if not Feature._enabled or InCombatLockdown() or IsEditModeActive() then
+			Feature._pendingApply = Feature._enabled and InCombatLockdown() or Feature._pendingApply
+			return
+		end
+		for pending in pairs(pendingCompactFrames) do
+			pendingCompactFrames[pending] = nil
+			StyleCompactFrame(pending)
+		end
+	end)
+end
+
+local function RestoreCompactFrames()
+	for region, state in pairs(nativeTextStates) do
+		state.active = false
+		if state.fontObject then
+			region:SetFontObject(state.fontObject)
+			if state.size then
+				region:SetFontHeight(state.size)
+			end
+		elseif state.file and state.size then
+			region:SetFont(state.file, state.size, state.flags or "")
+		end
+		region:SetTextColor(unpack(state.color))
+		region:SetShadowOffset(unpack(state.shadowOffset))
+	end
+	for frame, state in pairs(compactStates) do
+		RestoreTexture(frame.healthBar and frame.healthBar:GetStatusBarTexture(), state.healthTexture)
+		RestoreTexture(frame.powerBar and frame.powerBar:GetStatusBarTexture(), state.powerTexture)
+		for texture, saved in pairs(state.absorbTextures or {}) do
+			RestoreTexture(texture, saved)
+			texture:SetVertexColor(unpack(saved.color))
+		end
+		for _, indicator in pairs(state.absorbIndicators or {}) do
+			indicator:Hide()
+		end
+		if state.nameRegion then
+			state.nameRegion:SetDrawLayer(unpack(state.nameLayer))
+		end
+		state.background:Hide()
+		state.powerBackground:Hide()
+		for _, edge in ipairs(state.edges or {}) do
+			edge:Hide()
+		end
+	end
+end
+
+local function RestoreCastBars()
+	for bar, state in pairs(castBarStates) do
+		state.active = false
+		state.settingSize = true
+		if state.nativeScale then
+			bar:SetScale(state.nativeScale)
+		end
+		if state.nativeHeight then
+			bar:SetHeight(state.nativeHeight)
+		end
+		state.settingSize = false
+		if state.icon then
+			state.icon:Hide()
+		end
+		if state.nativeFillAtlas then
+			bar:SetStatusBarTexture(state.nativeFillAtlas)
+		elseif state.nativeFillTexture then
+			bar:SetStatusBarTexture(state.nativeFillTexture)
+		end
+		if state.nativeFillColor then
+			bar:SetStatusBarColor(unpack(state.nativeFillColor))
+		end
+		state.background:Hide()
+		state.text:Hide()
+		for _, edge in ipairs(state.edges) do
+			edge:Hide()
+		end
+	end
+end
+
+local function RefreshLegacyHealthColor(frame, unit)
+	if not Feature._enabled then
+		return
+	end
+	local state = frame and legacyStates[frame]
+	if state and state.sourceHealthBar then
+		ApplyHealthColor(state.sourceHealthBar, state.healthBar, unit)
+		for _, mirror in ipairs(state.indicators) do
+			SyncIndicator(mirror)
+		end
+	end
+end
+
+local function QueueSecondaryHealthColors()
+	if not Feature._enabled or Feature._secondaryColorsQueued then
+		return
+	end
+	Feature._secondaryColorsQueued = true
+	C_Timer.After(0, function()
+		Feature._secondaryColorsQueued = false
+		if not Feature._enabled then
+			return
+		end
+		RefreshLegacyHealthColor(_G.TargetFrame and TargetFrame.totFrame, "targettarget")
+		RefreshLegacyHealthColor(_G.FocusFrame and FocusFrame.totFrame, "focustarget")
+	end)
+end
+
+local function QueueApply()
+	if not Feature._enabled or Feature._applyQueued then
+		return
+	end
+	Feature._applyQueued = true
+	C_Timer.After(0, function()
+		Feature._applyQueued = false
+		if not Feature._enabled then
+			return
+		end
+		if InCombatLockdown() then
+			Feature._pendingApply = true
+			return
+		end
+		Feature._pendingApply = false
+		StyleLegacyFrames()
+		StyleCompactFrames()
+	end)
+end
+
+local function InstallHooks()
+	if not Feature._spellbarCreationHooked and TargetFrameMixin and TargetFrameMixin.CreateSpellbar then
+		Feature._spellbarCreationHooked = true
+		hooksecurefunc(TargetFrameMixin, "CreateSpellbar", function(frame)
+			if Feature._enabled then
+				StyleUnitFrameCastBar(frame.spellbar)
+			end
+		end)
+	end
+	if not Feature._playerArtHooked and _G.PlayerFrame_UpdateArt then
+		Feature._playerArtHooked = true
+		hooksecurefunc("PlayerFrame_UpdateArt", QueueApply)
+	end
+	if not Feature._powerTypeHooked and _G.UnitFrameManaBar_UpdateType then
+		Feature._powerTypeHooked = true
+		hooksecurefunc("UnitFrameManaBar_UpdateType", function(source)
+			local target = powerMirrors[source]
+			if Feature._enabled and target then
+				ApplyPowerColor(source, target)
+			end
+		end)
+	end
+	if not Feature._focusSizeHooked and FocusFrameMixin and FocusFrameMixin.SetSmallSize then
+		Feature._focusSizeHooked = true
+		hooksecurefunc(FocusFrameMixin, "SetSmallSize", QueueApply)
+	end
+	if not Feature._partyArtHooked and PartyMemberFrameMixin then
+		Feature._partyArtHooked = true
+		if PartyMemberFrameMixin.ToPlayerArt then
+			hooksecurefunc(PartyMemberFrameMixin, "ToPlayerArt", QueueApply)
+		end
+		if PartyMemberFrameMixin.ToVehicleArt then
+			hooksecurefunc(PartyMemberFrameMixin, "ToVehicleArt", QueueApply)
+		end
+	end
+	if not Feature._compactSetupHooked and _G.CompactUnitFrame_SetUpFrame then
+		Feature._compactSetupHooked = true
+		hooksecurefunc("CompactUnitFrame_SetUpFrame", function(frame)
+			if Feature._enabled and IsSupportedCompactFrame(frame) then
+				-- Do not run cosmetic setters inside Blizzard's frame setup stack.
+				QueueApply()
+			end
+		end)
+	end
+	if not Feature._compactUpdateHooked and _G.CompactUnitFrame_UpdateAll then
+		Feature._compactUpdateHooked = true
+		hooksecurefunc("CompactUnitFrame_UpdateAll", function(frame)
+			QueueCompactFrame(frame)
+		end)
+	end
+end
+
+function Feature:Refresh()
+	QueueApply()
+end
+
+function Feature:Enable()
+	self._pendingDisable = false
+	if self._enabled then
+		QueueApply()
+		return
+	end
+	self._enabled = true
+	InstallHooks()
+	QueueApply()
+end
+
+function Feature:Disable()
+	if not self._enabled then
+		return
+	end
+	if InCombatLockdown() then
+		self._pendingDisable = true
+		return
+	end
+
+	self._enabled = false
+	self._pendingDisable = false
+	self._pendingApply = false
+	for _, state in pairs(legacyStates) do
+		state.holder:Hide()
+		if state.raidMarker and state.raidMarkerPoint then
+			state.raidMarker:ClearAllPoints()
+			state.raidMarker:SetPoint(unpack(state.raidMarkerPoint))
+		end
+	end
+	RestoreNativeRegions()
+	RestoreCompactFrames()
+	RestoreCastBars()
+end
+
+EventRegistry:RegisterCallback("EditMode.Exit", QueueApply, eventFrame)
+EventRegistry:RegisterCallback("EditMode.SavedLayouts", QueueApply, eventFrame)
+
+eventFrame:RegisterEvent("ADDON_LOADED")
+eventFrame:RegisterEvent("EDIT_MODE_LAYOUTS_UPDATED")
+eventFrame:RegisterEvent("PLAYER_ENTERING_WORLD")
+eventFrame:RegisterEvent("PLAYER_REGEN_ENABLED")
+eventFrame:RegisterEvent("PLAYER_SPECIALIZATION_CHANGED")
+eventFrame:RegisterEvent("GROUP_ROSTER_UPDATE")
+eventFrame:RegisterEvent("PLAYER_REGEN_DISABLED")
+eventFrame:RegisterUnitEvent("UNIT_FLAGS", "player")
+eventFrame:RegisterEvent("PLAYER_LEVEL_UP")
+eventFrame:RegisterEvent("PLAYER_TARGET_CHANGED")
+eventFrame:RegisterEvent("PLAYER_FOCUS_CHANGED")
+eventFrame:RegisterUnitEvent("UNIT_TARGET", "target", "focus")
+eventFrame:RegisterUnitEvent("UNIT_FACTION", "targettarget", "focustarget")
+eventFrame:RegisterEvent("UI_SCALE_CHANGED")
+eventFrame:RegisterEvent("DISPLAY_SIZE_CHANGED")
+eventFrame:SetScript("OnEvent", function(_, event, addonName)
+	if event == "ADDON_LOADED" then
+		if addonName == ADDON_NAME or addonName == "Blizzard_UnitFrame" or addonName == "Blizzard_CompactRaidFrames" then
+			InstallHooks()
+			QueueApply()
+		end
+		return
+	end
+	if event == "PLAYER_REGEN_ENABLED" and Feature._pendingDisable then
+		Feature:Disable()
+		return
+	end
+	if event == "GROUP_ROSTER_UPDATE" or event == "PLAYER_REGEN_DISABLED" or event == "UNIT_FLAGS" then
+		RefreshIndicators()
+		return
+	end
+	if event == "PLAYER_REGEN_ENABLED" then
+		RefreshIndicators()
+	end
+	if event == "PLAYER_TARGET_CHANGED" then
+		RefreshLegacyHealthColor(_G.TargetFrame, "target")
+		QueueSecondaryHealthColors()
+		return
+	elseif event == "PLAYER_FOCUS_CHANGED" then
+		RefreshLegacyHealthColor(_G.FocusFrame, "focus")
+		QueueSecondaryHealthColors()
+		return
+	elseif event == "UNIT_TARGET" or event == "UNIT_FACTION" then
+		QueueSecondaryHealthColors()
+		return
+	end
+	QueueApply()
+end)

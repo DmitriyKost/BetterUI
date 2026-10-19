@@ -4,6 +4,8 @@ NS.Features = NS.Features or {}
 NS.ADDON_NAME = ADDON_NAME
 NS.ADDON_PREFIX = "BUI_Utils"
 NS.BUTTON_PREFIX = NS.ADDON_PREFIX .. "_TotemButton"
+-- Bloodlust lockouts, including pet/drum variants, plus queue Deserter penalties.
+NS.DefaultPlayerAuraBlacklist = "57723, 57724, 80354, 95809, 160455, 264689, 390435, 26013, 71041"
 
 NS._listeners = NS._listeners or {}
 function NS.OnSettingChanged(fn)
@@ -29,6 +31,15 @@ local defaults = {
 	comboPointBarHeight = 14,
 	comboPointBarSpacing = 2,
 	enableHealthBar = true,
+	enableUnitFrames = true,
+	enablePlayerAuraBlacklist = true,
+	playerAuraBlacklistBuffs = true,
+	playerAuraBlacklistDebuffs = true,
+	playerAuraBlacklist = NS.DefaultPlayerAuraBlacklist,
+	playerAuraBuffBlacklist = "",
+	unitFramesHidePlayerName = false,
+	unitFramesHidePlayerLevel = false,
+	unitFramesHideHighLevels = false,
 	enableStatueKill = true,
 	enableRoguePoisonReminder = true,
 	roguePoisonUsePvPSuggestions = false,
@@ -154,6 +165,8 @@ function NS.ApplySettings()
 	ApplyFeature("ChiBar", db.enableChiBar)
 	ApplyFeature("ComboPointBar", db.enableComboPointBar)
 	ApplyFeature("HealthBar", db.enableHealthBar)
+	ApplyFeature("UnitFrames", db.enableUnitFrames)
+	ApplyFeature("PlayerAuraBlacklist", db.enablePlayerAuraBlacklist)
 	ApplyFeature("StatueKill", db.enableStatueKill)
 	ApplyFeature("RoguePoisonReminder", db.enableRoguePoisonReminder)
 	ApplyFeature("Performance", db.enablePerformanceMonitor)
