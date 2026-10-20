@@ -500,7 +500,21 @@ end
 
 local function AnchorMirror(target, role, healthBar, powerBar, holder)
 	target:ClearAllPoints()
-	if role == "name" then
+	local isPet = holder:GetParent() == _G.PetFrame
+	if isPet and role == "name" then
+		target:SetPoint("TOPLEFT", healthBar, "TOPLEFT", 5, -2)
+		target:SetPoint("TOPRIGHT", healthBar, "TOPRIGHT", -5, -2)
+		target:SetJustifyH("LEFT")
+	elseif isPet and role == "healthCenter" then
+		target:SetPoint("BOTTOM", healthBar, "BOTTOM", 0, 2)
+		target:SetJustifyH("CENTER")
+	elseif isPet and role == "healthLeft" then
+		target:SetPoint("BOTTOMLEFT", healthBar, "BOTTOMLEFT", 5, 2)
+		target:SetJustifyH("LEFT")
+	elseif isPet and role == "healthRight" then
+		target:SetPoint("BOTTOMRIGHT", healthBar, "BOTTOMRIGHT", -5, 2)
+		target:SetJustifyH("RIGHT")
+	elseif role == "name" then
 		target:SetPoint("TOPLEFT", healthBar, "TOPLEFT", 5, -4)
 		target:SetPoint("RIGHT", healthBar, "CENTER", -2, 0)
 		target:SetJustifyH("LEFT")
@@ -914,6 +928,9 @@ local function StyleLegacyFrame(root, spec)
 	ApplyHealthColor(spec.healthBar, state.healthBar, spec.unit)
 	ApplyPowerColor(spec.powerBar, state.powerBar)
 	for _, mirror in ipairs(state.mirrors) do
+		if root == _G.PetFrame then
+			AnchorMirror(mirror.target, mirror.role, state.healthBar, state.powerBar, state.holder)
+		end
 		SyncText(mirror)
 		HideNativeRegion(mirror.source)
 	end
@@ -1108,7 +1125,7 @@ local function GetSmallSpec(frame, isPet)
 		powerBar = powerBar,
 		unit = frame.unit,
 		width = isPet and 106 or 86,
-		height = isPet and 34 or 28,
+		height = isPet and 42 or 28,
 		powerHeight = isPet and 10 or 8,
 		art = isPet and {
 			frame.Portrait,

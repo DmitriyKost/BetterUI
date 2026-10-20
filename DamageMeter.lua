@@ -49,9 +49,14 @@ local function ApplyFont(fontString, state)
 		return
 	end
 	local fontObject = _G.SystemFont_NamePlateCastBar or _G.GameFontHighlightSmall
-	local file = fontObject and fontObject:GetFont()
-	if file then
-		fontString:SetFont(file, state.size, "OUTLINE")
+	if fontObject then
+		-- Preserve Blizzard's alphabet-specific font family members. Copying only
+		-- GetFont()'s current file drops Cyrillic and other language fallbacks.
+		local justifyH, justifyV = fontString:GetJustifyH(), fontString:GetJustifyV()
+		fontString:SetFontObject(fontObject)
+		fontString:SetTextHeight(state.size)
+		fontString:SetJustifyH(justifyH)
+		fontString:SetJustifyV(justifyV)
 		fontString:SetShadowOffset(0, 0)
 		fontString:SetTextColor(1, 1, 1, 1)
 	end
