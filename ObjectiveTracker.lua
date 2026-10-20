@@ -41,6 +41,7 @@ local hookedRewardFrames = setmetatable({}, { __mode = "k" })
 local challengeState
 local countdownEnd, countdownDuration, countdownFrame, countdownBlock
 local countdownObjectives, countdownObjectivesAlpha
+local countdownClock, countdownClockAlpha
 local nativeTimerGeometry, pendingTimerGeometry
 local RefreshTrackerStyle
 local StyleModule, InstallModuleHooks, InstallBlockHooks
@@ -379,6 +380,10 @@ local function HideCountdown()
 		countdownObjectives:SetAlpha(countdownObjectivesAlpha)
 		countdownObjectives, countdownObjectivesAlpha = nil, nil
 	end
+	if countdownClock then
+		countdownClock:SetAlpha(countdownClockAlpha)
+		countdownClock, countdownClockAlpha = nil, nil
+	end
 end
 
 local function UpdateCountdownValue(frame)
@@ -440,15 +445,18 @@ end
 local function RefreshCountdown()
 	local tracker = _G.ScenarioObjectiveTracker
 	if not Feature._enabled or not countdownEnd or GetTime() >= countdownEnd
-		or not tracker or Scrub(tracker.ChallengeModeBlock.timerID) ~= nil then
+		or not tracker then
 		HideCountdown()
 		return
 	end
 	local objectives = tracker.ObjectivesBlock
-	local height = objectives and Scrub(objectives:GetHeight())
+	local clock = tracker.ChallengeModeBlock
+	local clockActive = clock and Scrub(clock.timerID) ~= nil
+	local slot = clockActive and clock or objectives
+	local height = slot and Scrub(slot:GetHeight())
 	-- Use only space the native tracker already allocated. Until criteria are
 	-- available, or when collapsed/truncated, leave Blizzard's countdown alone.
-	if not objectives or Scrub(objectives:IsShown()) ~= true
+	if not objectives or not slot or (not clockActive and Scrub(slot:IsShown()) ~= true)
 		or type(height) ~= "number" or height < COUNTDOWN_BLOCK_HEIGHT then
 		HideCountdown()
 		return
@@ -459,6 +467,14 @@ local function RefreshCountdown()
 		countdownObjectives, countdownObjectivesAlpha = objectives, objectives:GetAlpha()
 	end
 	objectives:SetAlpha(0)
+	if clockActive then
+		-- The elapsed timer may activate before the preparation deadline. Keep
+		-- its allocated row, but reveal its visuals only after our countdown ends.
+		if not countdownClock then
+			countdownClock, countdownClockAlpha = clock, clock:GetAlpha()
+		end
+		clock:SetAlpha(0)
+	end
 	local level = C_ChallengeMode and C_ChallengeMode.GetActiveKeystoneInfo
 		and Scrub(C_ChallengeMode.GetActiveKeystoneInfo())
 	if type(level) == "number" then
@@ -1267,9 +1283,12 @@ local function InstallHooks()
 	if not block or Feature._hooksInstalled then return end
 	Feature._hooksInstalled = true
 	hooksecurefunc(block, "Activate", function()
-		countdownEnd, countdownDuration = nil, nil
-		HideCountdown()
+		if not countdownEnd or GetTime() >= countdownEnd then
+			countdownEnd, countdownDuration = nil, nil
+			HideCountdown()
+		end
 		if ShouldStyleModule(tracker) then StyleChallengeBlock() end
+		if Feature._enabled then RefreshCountdown() end
 	end)
 	if _G.ScenarioTimerFrame then
 		hooksecurefunc(ScenarioTimerFrame, "StopTimer", function()
