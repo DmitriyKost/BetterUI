@@ -36,6 +36,7 @@ local EMPTY_SOCKET_TEXTURES = {
 local DEFAULT_EMPTY_SOCKET_TEXTURE = "Interface\\ItemSocketingFrame\\UI-EmptySocket-Prismatic"
 
 local EventFrame = CreateFrame("Frame")
+EventFrame:Hide()
 
 local function SafeCall(func, ...)
 	if type(func) ~= "function" then
@@ -550,6 +551,7 @@ end
 
 function Feature:Enable()
 	self._enabled = true
+	EventFrame:Show()
 	self._pendingDisable = false
 	self._characterFrameShown = CharacterFrame and CharacterFrame:IsShown() or false
 	self._inspectFrameShown = InspectFrame and InspectFrame:IsShown() or false
@@ -568,6 +570,7 @@ function Feature:Disable()
 	end
 
 	self._enabled = false
+	EventFrame:Hide()
 	self._pendingDisable = false
 	self._pendingRefresh = false
 	self._characterFrameShown = false

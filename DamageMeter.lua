@@ -487,9 +487,6 @@ local function StyleSourceWindow(sourceWindow)
 	SetFlatTexture(background, WINDOW_BACKGROUND)
 	background:SetAlpha(sourceWindow.GetBackgroundAlpha and sourceWindow:GetBackgroundAlpha() or 1)
 	HookScrollBox(sourceWindow.ScrollBox)
-	if sourceWindow.ScrollBox and sourceWindow.ScrollBox.ForEachFrame then
-		sourceWindow.ScrollBox:ForEachFrame(TrackEntry)
-	end
 end
 
 local function StyleSessionWindow(window)

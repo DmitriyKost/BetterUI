@@ -1183,8 +1183,10 @@ end
 
 local function StyleContainers()
 	local manager = _G.ObjectiveTrackerManager
+	local styled = {}
 	local function StyleContainer(container)
-		if not IsAccessible(container) then return end
+		if not IsAccessible(container) or styled[container] then return end
+		styled[container] = true
 		if not hookedContainers[container] and type(container.Update) == "function" then
 			hookedContainers[container] = true
 			hooksecurefunc(container, "Update", function()
