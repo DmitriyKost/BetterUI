@@ -88,6 +88,7 @@ local SCAN_RETRY_DELAYS = {
 	0.2,
 	1.0,
 }
+local IMMEDIATE_SCAN_DELAYS = { 0 }
 
 local Feature = NS.Features[FEATURE_NAME] or {}
 NS.Features[FEATURE_NAME] = Feature
@@ -1999,19 +2000,25 @@ local function ScanCooldownManager()
 	end
 end
 
-local function QueueScan()
-	if not Feature._enabled or Feature._scanQueued then
+local function QueueScan(retryInitialization)
+	if not Feature._enabled then return end
+	if Feature._scanQueued then
+		if retryInitialization then Feature._scanRetryRequested = true end
 		return
 	end
 
 	Feature._scanQueued = true
+	Feature._scanRetryRequested = nil
 	Feature._scanGeneration = (Feature._scanGeneration or 0) + 1
 
 	local generation = Feature._scanGeneration
-	local lastIndex = #SCAN_RETRY_DELAYS
+	-- Data-change callbacks and color edits already have live pooled frames.
+	-- Keep delayed recovery for loading, specialization, and world transitions.
+	local delays = retryInitialization and SCAN_RETRY_DELAYS or IMMEDIATE_SCAN_DELAYS
+	local lastIndex = #delays
 
 	for i = 1, lastIndex do
-		local delay = SCAN_RETRY_DELAYS[i]
+		local delay = delays[i]
 		local isLast = i == lastIndex
 
 		C_Timer.After(delay, function()
@@ -2021,6 +2028,11 @@ local function QueueScan()
 
 			if isLast and Feature._scanGeneration == generation then
 				Feature._scanQueued = false
+				if not retryInitialization and Feature._scanRetryRequested then
+					QueueScan(true)
+				else
+					Feature._scanRetryRequested = nil
+				end
 			end
 		end)
 	end
@@ -2147,12 +2159,12 @@ end)
 
 function Feature:Enable()
 	if self._enabled then
-		QueueScan()
+		QueueScan(true)
 		return
 	end
 
 	self._enabled = true
-	QueueScan()
+	QueueScan(true)
 end
 
 function Feature:Disable()
@@ -2162,6 +2174,7 @@ function Feature:Disable()
 
 	self._enabled = false
 	self._scanQueued = false
+	self._scanRetryRequested = nil
 	self._glowRefreshQueued = false
 	self._scanGeneration = (self._scanGeneration or 0) + 1
 	self._editModeRefreshUntil = nil
@@ -2242,5 +2255,5 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1)
 		return
 	end
 
-	QueueScan()
+	QueueScan(true)
 end)
