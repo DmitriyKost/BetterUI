@@ -1,6 +1,8 @@
 # Better UI
 
-Lightweight addon that provides small quality-of-life improvements for the default Blizzard UI.
+Better UI provides quality-of-life improvements and lightweight reskins for selected parts of the default Blizzard UI.
+
+**Version 2.0:** Better UI is no longer limited to small default-UI tweaks. It now also reskins selected interface elements while preserving Blizzard's underlying behavior, positioning systems, and update logic.
 
 The addon is modular, so individual features can be enabled or disabled from the in-game settings panel.
 
