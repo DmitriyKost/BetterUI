@@ -1219,12 +1219,8 @@ local function ApplyCastBarFill(bar, state)
 	end
 	local colorKey = state.castKind
 	if not colorKey then
-		if state.nativeFillAtlas then
-			bar:SetStatusBarTexture(state.nativeFillAtlas)
-		elseif state.nativeFillTexture then
-			bar:SetStatusBarTexture(state.nativeFillTexture)
-		end
-		bar:SetStatusBarColor(unpack(state.nativeFillColor or CAST_COLORS.cast))
+		-- Blizzard has already installed the correct fill. Its asset can be
+		-- secret, so an unknown cast must leave it untouched, not round-trip it.
 		return
 	end
 	local color = CAST_COLORS[colorKey] or CAST_COLORS.cast
@@ -1254,8 +1250,8 @@ end
 
 local function CaptureCastBarFill(bar, state)
 	local texture = bar:GetStatusBarTexture()
-	state.nativeFillAtlas = texture and texture:GetAtlas()
-	state.nativeFillTexture = texture and texture:GetTexture()
+	state.nativeFillAtlas = texture and Scrub(texture:GetAtlas())
+	state.nativeFillTexture = texture and Scrub(texture:GetTexture())
 	state.nativeFillColor = { bar:GetStatusBarColor() }
 end
 
@@ -1299,8 +1295,8 @@ local function StyleUnitFrameCastBar(bar, isCompact)
 			edges = edges,
 			text = text,
 			sourceText = bar.Text,
-			nativeFillAtlas = nativeFill and nativeFill:GetAtlas(),
-			nativeFillTexture = nativeFill and nativeFill:GetTexture(),
+			nativeFillAtlas = nativeFill and Scrub(nativeFill:GetAtlas()),
+			nativeFillTexture = nativeFill and Scrub(nativeFill:GetTexture()),
 			nativeFillColor = { bar:GetStatusBarColor() },
 			castKind = nil,
 			nonInterruptible = false,
@@ -1777,14 +1773,15 @@ local function RestoreCastBars()
 		if state.icon then
 			state.icon:Hide()
 		end
-		if state.nativeFillAtlas then
-			bar:SetStatusBarTexture(state.nativeFillAtlas)
-		elseif state.nativeFillTexture then
-			bar:SetStatusBarTexture(state.nativeFillTexture)
+		local atlas, texture = Scrub(state.nativeFillAtlas), Scrub(state.nativeFillTexture)
+		if atlas or texture then
+			bar:SetStatusBarTexture(atlas or texture)
+			if state.nativeFillColor then
+				bar:SetStatusBarColor(unpack(state.nativeFillColor))
+			end
 		end
-		if state.nativeFillColor then
-			bar:SetStatusBarColor(unpack(state.nativeFillColor))
-		end
+		-- Restricted assets cannot be restored by addon code. Blizzard's next
+		-- native fill update restores its artwork once the feature is disabled.
 		state.background:Hide()
 		state.text:Hide()
 		for _, edge in ipairs(state.edges) do
