@@ -249,7 +249,7 @@ local LEGACY_SECTION_KEYS = {
 local SETTINGS_GROUPS = {
 	{
 		title = "Frames & Visuals",
-		sections = { "unitFrames", "playerCastBar", "bossAbilities", "totemFrame", "actionBars", "social" },
+		sections = { "unitFrames", "playerCastBar", "bossAbilities", "objectiveTracker", "totemFrame", "actionBars", "social" },
 	},
 	{
 		title = "Combat & Tracking",
@@ -1706,9 +1706,18 @@ local function BuildPanelUI(panel)
 		local content = section.Content
 		local y = -4
 
+		panel._buiChecks[#panel._buiChecks + 1] = CreateCheckbox(
+			content,
+			"Enable Mythic+ timer enhancements",
+			"Styles the Mythic+ timer, shows enemy forces with two decimal places, and adds a pre-run countdown preview. The Objective Tracker setting applies the same visual style to all tracked content.",
+			"enableMythicPlusTimer",
+			y
+		)
+		y = y - 30
+
 		panel._buiMythicPlusEnable = CreateCheckbox(
 			content,
-			"Enable Mythic+ tweaks",
+			"Enable Mythic+ Group Finder tweaks",
 			"Enhances Mythic+ dungeon icons with earned portals and optional run and keystone details.",
 			"enableMythicPlusTweaks",
 			y
@@ -2157,6 +2166,18 @@ local function BuildPanelUI(panel)
 	end
 
 		section:SetContentHeight(-y + 4)
+	end
+
+	do
+		local section = CreateCollapsibleSection(panel, root, "objectiveTracker", "Objective Tracker")
+		panel._buiChecks[#panel._buiChecks + 1] = CreateCheckbox(
+			section.Content,
+			"Reskin the entire Objective Tracker",
+			"Applies outlined text, minimalist headers and objective markers, flat progress and timer bars, and two-pixel borders to quests, achievements, scenarios, delves, and other tracked objectives.",
+			"enableObjectiveTracker",
+			-4
+		)
+		section:SetContentHeight(38)
 	end
 
 	BuildSettingsLayout(panel, root)

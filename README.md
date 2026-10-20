@@ -177,8 +177,23 @@ All merchant actions are disabled by default.
 
 ---
 
+## Objective Tracker
+
+- Applies the same minimalist reskin to quest and campaign headers, objective lists, achievements, bonus objectives, scenarios/delves, and tracked progress and timer bars.
+- Uses outlined text, white active labels, muted completed objectives, square markers, flat fills, charcoal backgrounds, and two-pixel black borders.
+- Separates tracker sections with subtle charcoal header strips and fine separators.
+- Follows Blizzard Edit Mode's text-size and background-opacity controls, and inherits the tracker's native positioning, height, and scale.
+- Preserves native quest interactions, links, item actions, widget colors, and timer warnings. Changes only rendered regions, with no native layout/dirty calls or addon polling.
+- Enabled by default under **Frames & Visuals → Objective Tracker**. Mythic+ timer enhancements remain independently configurable under **Combat & Tracking → Mythic+**.
+
+---
+
 ## Mythic+ Tweaks
 
+- Restyles the active Mythic+ objective tracker with flat timer and enemy-forces bars, two-pixel borders, and outlined BetterUI fonts.
+- Gives boss objectives and the enemy-forces list compact white text, simple square markers, and muted completed rows with green markers.
+- Shows the initial countdown below the dungeon heading, temporarily using the objectives' existing space during prep. Restores the objectives when Blizzard's dungeon timer starts, without changing tracker layout state.
+- Displays enemy-forces progress in `XX.XX%` format while leaving Blizzard's challenge timing and criteria calculations unchanged.
 - Cast earned dungeon portals directly from Mythic+ dungeon icons; unearned portals are gray and not clickable.
 - Shows season-best level, clear time, and dungeon score on each icon.
 - Highlights the owned keystone dungeon and adds its level to the tooltip.

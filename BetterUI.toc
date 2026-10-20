@@ -29,5 +29,6 @@ CharacterEquipmentAudit.lua
 ActionBarClickThrough.lua
 MerchantAssistant.lua
 MythicPlusTweaks.lua
+ObjectiveTracker.lua
 CooldownManager.lua
 BetterBlizzPlatesCompat.lua

@@ -90,6 +90,8 @@ local defaults = {
 	merchantAutoRepair = false,
 	merchantUseGuildRepair = true,
 	enableMythicPlusTweaks = true,
+	enableMythicPlusTimer = true,
+	enableObjectiveTracker = true,
 	mythicPlusShowRunStats = true,
 	mythicPlusHighlightOwnedKeystone = true,
 
@@ -184,4 +186,6 @@ function NS.ApplySettings()
 	ApplyFeature("CharacterEquipmentAudit", db.enableCharacterEquipmentAudit)
 	ApplyFeature("MerchantAssistant", true)
 	ApplyFeature("MythicPlusTweaks", db.enableMythicPlusTweaks)
+	ApplyFeature("MythicPlusTimer", db.enableMythicPlusTimer)
+	ApplyFeature("ObjectiveTracker", db.enableObjectiveTracker)
 end
