@@ -249,7 +249,7 @@ local LEGACY_SECTION_KEYS = {
 local SETTINGS_GROUPS = {
 	{
 		title = "Frames & Visuals",
-		sections = { "unitFrames", "playerCastBar", "bossAbilities", "objectiveTracker", "totemFrame", "actionBars", "social" },
+		sections = { "unitFrames", "playerCastBar", "bossAbilities", "damageMeter", "objectiveTracker", "totemFrame", "actionBars", "social" },
 	},
 	{
 		title = "Combat & Tracking",
@@ -1179,6 +1179,23 @@ local function BuildPanelUI(panel)
 		panel._buiBossAbilitiesEnable:HookScript("OnClick", panel._buiRefreshBossAbilitiesEnabledState)
 		panel._buiRefreshBossAbilitiesEnabledState()
 		y = y - 30
+		section:SetContentHeight(-y + 4)
+	end
+
+	do
+		local section = CreateCollapsibleSection(panel, root, "damageMeter", "Damage Meter")
+		local content = section.Content
+		local y = -4
+
+		panel._buiDamageMeterEnable = CreateCheckbox(
+			content,
+			"Enable Damage Meter styling",
+			"Applies smooth fills, outlined text, minimalist headers, and two-pixel bar borders to every Blizzard Damage Meter window. Secondary windows follow the primary Edit Mode size while retaining independent positions.",
+			"enableDamageMeter",
+			y
+		)
+		panel._buiChecks[#panel._buiChecks + 1] = panel._buiDamageMeterEnable
+		y = y - 34
 		section:SetContentHeight(-y + 4)
 	end
 

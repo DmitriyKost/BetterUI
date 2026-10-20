@@ -124,6 +124,14 @@ Optional flat styling for the Boss Abilities Bars view. The fill color is custom
 
 ---
 
+## Damage Meter
+
+Optional lightweight styling for every Blizzard Damage Meter window, including secondary meters and spell-detail windows. Bars use smooth textured class/source-color fills, exact-bounds charcoal row backgrounds, outlined text, and two-pixel black borders. Headers use the Objective Tracker's subtle charcoal-strip treatment, while the full-window background follows Blizzard Edit Mode's background setting. Blizzard Edit Mode continues to control default, bordered, and thin layouts; frame and bar sizes; spacing; opacity; number formats; icons; class colors; and visibility.
+
+Secondary meter windows automatically inherit the primary Edit Mode frame's width and height when created and whenever the primary size changes. Their positions, tracked categories, sessions, lock state, and visibility remain independent.
+
+---
+
 ## Totem Frame
 
 Keeps Blizzard's native circular totem display intact while providing an independently movable position that persists across reloads. Unlock mode shows a draggable preview made from native-style totem icons. Position changes are deferred during combat.
