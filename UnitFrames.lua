@@ -1688,24 +1688,32 @@ local function StyleCompactFrame(frame)
 end
 
 local function StyleCompactFrames()
+	local styled = {}
+	local function StyleOnce(frame)
+		if frame and not styled[frame] then
+			styled[frame] = true
+			StyleCompactFrame(frame)
+		end
+	end
 	for frame in pairs(pendingCompactFrames) do
 		pendingCompactFrames[frame] = nil
+		StyleOnce(frame)
 	end
 	for index = 1, 5 do
-		StyleCompactFrame(_G["CompactPartyFrameMember" .. index])
-		StyleCompactFrame(_G["CompactPartyFramePet" .. index])
-		StyleCompactFrame(_G["CompactArenaFrameMember" .. index])
-		StyleCompactFrame(_G["CompactArenaFramePet" .. index])
+		StyleOnce(_G["CompactPartyFrameMember" .. index])
+		StyleOnce(_G["CompactPartyFramePet" .. index])
+		StyleOnce(_G["CompactArenaFrameMember" .. index])
+		StyleOnce(_G["CompactArenaFramePet" .. index])
 	end
 	for group = 1, 8 do
 		for member = 1, 5 do
-			StyleCompactFrame(_G[("CompactRaidGroup%dMember%d"):format(group, member)])
+			StyleOnce(_G[("CompactRaidGroup%dMember%d"):format(group, member)])
 		end
 	end
 	local container = _G.CompactRaidFrameContainer
 	if container and container.ApplyToFrames then
-		container:ApplyToFrames("normal", StyleCompactFrame)
-		container:ApplyToFrames("mini", StyleCompactFrame)
+		container:ApplyToFrames("normal", StyleOnce)
+		container:ApplyToFrames("mini", StyleOnce)
 	end
 end
 
@@ -1724,12 +1732,14 @@ local function QueueCompactFrame(frame)
 		return
 	end
 	pendingCompactFrames[frame] = true
-	if Feature._compactApplyQueued then
+	if Feature._compactApplyQueued or Feature._applyQueued then
 		return
 	end
 	Feature._compactApplyQueued = true
 	C_Timer.After(0, function()
 		Feature._compactApplyQueued = false
+		-- The pending full pass consumes this set and deduplicates its frames.
+		if Feature._applyQueued then return end
 		if not Feature._enabled or InCombatLockdown() or IsEditModeActive() then
 			Feature._pendingApply = Feature._enabled and InCombatLockdown() or Feature._pendingApply
 			return
@@ -1890,17 +1900,10 @@ local function InstallHooks()
 			hooksecurefunc(PartyMemberFrameMixin, "ToVehicleArt", QueueApply)
 		end
 	end
-	if not Feature._compactSetupHooked and _G.CompactUnitFrame_SetUpFrame then
-		Feature._compactSetupHooked = true
-		hooksecurefunc("CompactUnitFrame_SetUpFrame", function(frame)
-			if Feature._enabled and IsSupportedCompactFrame(frame) then
-				-- Do not run cosmetic setters inside Blizzard's frame setup stack.
-				QueueApply()
-			end
-		end)
-	end
 	if not Feature._compactUpdateHooked and _G.CompactUnitFrame_UpdateAll then
 		Feature._compactUpdateHooked = true
+		-- SetUpFrame already calls UpdateAll. Observe that one exit point so a
+		-- local setup refresh never schedules a full legacy/compact traversal.
 		hooksecurefunc("CompactUnitFrame_UpdateAll", function(frame)
 			QueueCompactFrame(frame)
 		end)
