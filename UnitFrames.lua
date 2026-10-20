@@ -8,6 +8,12 @@ local HEAL_ABSORB_COLOR = { 0.70, 0.18, 0.16, 0.65 }
 local BORDER_PIXELS = 4
 local CAST_BORDER_PIXELS = 2
 local CAST_BAR_SCALE = 1
+local TARGET_FOCUS_CAST_HEIGHT = 18
+local TARGET_FOCUS_ICON_SIZE = 24
+local TARGET_FOCUS_BORDER_PIXELS = 3
+local NATIVE_UNIT_CAST_WIDTH = 150
+local NATIVE_UNIT_CAST_HEIGHT = 10
+local TARGET_FOCUS_CAST_GAP = 8
 local CAST_FILL_TEXTURE = "Interface\\Buttons\\WHITE8X8"
 local CAST_COLORS = {
 	cast = { 0.75, 0.65, 0.12, 1 },
@@ -501,7 +507,13 @@ end
 local function AnchorMirror(target, role, healthBar, powerBar, holder)
 	target:ClearAllPoints()
 	local isPet = holder:GetParent() == _G.PetFrame
-	if isPet and role == "name" then
+	local root = holder:GetParent()
+	local isSecondary = (_G.TargetFrame and root == TargetFrame.totFrame) or (_G.FocusFrame and root == FocusFrame.totFrame)
+	if isSecondary and role == "name" then
+		target:SetPoint("TOPLEFT", healthBar, "TOPLEFT", 4, 0)
+		target:SetPoint("BOTTOMRIGHT", healthBar, "BOTTOMRIGHT", -4, 0)
+		target:SetJustifyH("CENTER")
+	elseif isPet and role == "name" then
 		target:SetPoint("TOPLEFT", healthBar, "TOPLEFT", 5, -2)
 		target:SetPoint("TOPRIGHT", healthBar, "TOPRIGHT", -5, -2)
 		target:SetJustifyH("LEFT")
@@ -606,21 +618,23 @@ local function ApplyPowerColor(source, target)
 	end
 end
 
-local function InstallStatusBarHooks(source, target, barType, unitOverride)
+local function InstallStatusBarHooks(source, target, barType, unitOverride, nameOnly)
 	local isPowerBar = barType == "power"
 	if isPowerBar then
 		powerMirrors[source] = target
 	end
-	hooksecurefunc(source, "SetMinMaxValues", function(_, minimum, maximum)
-		if Feature._enabled then
-			target:SetMinMaxValues(minimum, maximum)
-		end
-	end)
-	hooksecurefunc(source, "SetValue", function(_, value, interpolation)
-		if Feature._enabled then
-			target:SetValue(value, interpolation)
-		end
-	end)
+	if not nameOnly then
+		hooksecurefunc(source, "SetMinMaxValues", function(_, minimum, maximum)
+			if Feature._enabled then
+				target:SetMinMaxValues(minimum, maximum)
+			end
+		end)
+		hooksecurefunc(source, "SetValue", function(_, value, interpolation)
+			if Feature._enabled then
+				target:SetValue(value, interpolation)
+			end
+		end)
+	end
 	hooksecurefunc(source, "SetStatusBarColor", function(_, ...)
 		if Feature._enabled then
 			if isPowerBar then
@@ -632,6 +646,7 @@ local function InstallStatusBarHooks(source, target, barType, unitOverride)
 			end
 		end
 	end)
+	if nameOnly then return end
 	hooksecurefunc(source, "Show", function()
 		if Feature._enabled then
 			target:SetAlpha(1)
@@ -842,6 +857,8 @@ local function CreateLegacyState(root, spec)
 	local state = {
 		root = root,
 		holder = holder,
+		width = spec.width,
+		nameOnly = spec.nameOnly,
 		holderBackground = holderBackground,
 		healthBar = healthBar,
 		powerBar = powerBar,
@@ -858,13 +875,17 @@ local function CreateLegacyState(root, spec)
 	}
 	legacyStates[root] = state
 
-	InstallStatusBarHooks(spec.healthBar, healthBar, "health", spec.unit)
-	InstallStatusBarHooks(spec.powerBar, powerBar, "power")
-	SyncStatusBar(spec.healthBar, healthBar)
-	SyncStatusBar(spec.powerBar, powerBar)
+	InstallStatusBarHooks(spec.healthBar, healthBar, "health", spec.unit, spec.nameOnly)
+	if not spec.nameOnly then
+		InstallStatusBarHooks(spec.powerBar, powerBar, "power")
+		SyncStatusBar(spec.healthBar, healthBar)
+		SyncStatusBar(spec.powerBar, powerBar)
+	end
 	ApplyHealthColor(spec.healthBar, healthBar, spec.unit)
-	ApplyPowerColor(spec.powerBar, powerBar)
-	CreateAbsorbMirror(state, spec)
+	if not spec.nameOnly then
+		ApplyPowerColor(spec.powerBar, powerBar)
+		CreateAbsorbMirror(state, spec)
+	end
 
 	for _, definition in ipairs(spec.texts or {}) do
 		CreateTextMirror(state, definition[1], definition[2])
@@ -877,6 +898,41 @@ local function CreateLegacyState(root, spec)
 	return state
 end
 
+local function LayoutSecondaryNameFrame(root, state, spec)
+	local parent = root:GetParent()
+	local parentState = legacyStates[parent]
+	if not parentState then return end
+	if not state.nativeSmallGeometry then
+		local count = Scrub(root:GetNumPoints())
+		local width, height = Scrub(root:GetWidth()), Scrub(root:GetHeight())
+		local scale = Scrub(root:GetScale())
+		if type(count) ~= "number" or type(width) ~= "number" or type(height) ~= "number" or type(scale) ~= "number" then return end
+		local points = {}
+		for i = 1, count do
+			local point = { root:GetPoint(i) }
+			for n = 1, 5 do if issecretvalue and issecretvalue(point[n]) then return end end
+			points[i] = point
+		end
+		state.nativeSmallGeometry = { width = width, height = height, scale = scale, points = points }
+	end
+	state.settingSmallGeometry = true
+	root:SetScale(1)
+	root:SetSize(spec.width, spec.height)
+	root:ClearAllPoints()
+	root:SetPoint("LEFT", parentState.holder, "RIGHT", 10, 0)
+	state.settingSmallGeometry = false
+	if not state.smallGeometryHooked then
+		state.smallGeometryHooked = true
+		local function KeepSidePosition()
+			if not Feature._enabled or state.settingSmallGeometry then return end
+			if InCombatLockdown() then Feature._pendingApply = true; return end
+			LayoutSecondaryNameFrame(root, state, spec)
+		end
+		hooksecurefunc(root, "SetPoint", KeepSidePosition)
+		hooksecurefunc(root, "SetScale", KeepSidePosition)
+	end
+end
+
 local function StyleLegacyFrame(root, spec)
 	if not root or not spec or not spec.healthBar or not spec.powerBar then
 		return
@@ -887,8 +943,10 @@ local function StyleLegacyFrame(root, spec)
 	end
 
 	local state = legacyStates[root] or CreateLegacyState(root, spec)
+	state.width = spec.width
 	state.sourceHealthBar = spec.healthBar
 	state.unit = spec.unit
+	if spec.nameOnly then LayoutSecondaryNameFrame(root, state, spec) end
 	if spec.raidMarker then
 		if not state.raidMarkerPoint then
 			local point = { spec.raidMarker:GetPoint(1) }
@@ -910,6 +968,14 @@ local function StyleLegacyFrame(root, spec)
 		end
 	end
 	LayoutLegacyHolder(state.holder, spec)
+	if spec.nameOnly then
+		state.powerBar:Hide()
+		state.healthBar:ClearAllPoints()
+		state.healthBar:SetAllPoints(state.holder)
+		state.healthBar:SetMinMaxValues(0, 1)
+		state.healthBar:SetValue(1)
+		state.healthBar:SetAlpha(1)
+	end
 	if state.absorbMirror then
 		state.absorbMirror.bar:SetWidth(spec.width)
 		SyncAbsorbMirror(state)
@@ -923,10 +989,12 @@ local function StyleLegacyFrame(root, spec)
 	state.holder:Show()
 	state.borderFrame:Show()
 	state.textFrame:Show()
-	SyncStatusBar(spec.healthBar, state.healthBar)
-	SyncStatusBar(spec.powerBar, state.powerBar)
+	if not spec.nameOnly then
+		SyncStatusBar(spec.healthBar, state.healthBar)
+		SyncStatusBar(spec.powerBar, state.powerBar)
+	end
 	ApplyHealthColor(spec.healthBar, state.healthBar, spec.unit)
-	ApplyPowerColor(spec.powerBar, state.powerBar)
+	if not spec.nameOnly then ApplyPowerColor(spec.powerBar, state.powerBar) end
 	for _, mirror in ipairs(state.mirrors) do
 		if root == _G.PetFrame then
 			AnchorMirror(mirror.target, mirror.role, state.healthBar, state.powerBar, state.holder)
@@ -956,6 +1024,7 @@ local function StyleLegacyFrame(root, spec)
 		HideNativeRegion(region)
 	end
 	LayoutLegacyBorder(state)
+	if spec.nameOnly then state.edges[5]:Hide() end
 end
 
 local function GetTargetSpec(frame)
@@ -1119,13 +1188,13 @@ local function GetSmallSpec(frame, isPet)
 	if not healthBar or not powerBar then
 		return nil
 	end
-	local healthContainer = isPet and nil or healthBar
 	return {
 		healthBar = healthBar,
 		powerBar = powerBar,
 		unit = frame.unit,
 		width = isPet and 106 or 86,
-		height = isPet and 42 or 28,
+		height = isPet and 42 or 20,
+		nameOnly = not isPet,
 		powerHeight = isPet and 10 or 8,
 		art = isPet and {
 			frame.Portrait,
@@ -1147,8 +1216,6 @@ local function GetSmallSpec(frame, isPet)
 			{ _G.PetFrameManaBarTextRight, "powerRight" },
 		} or {
 			{ frame.Name, "name" },
-			{ healthContainer and healthContainer.DeadText, "healthCenter" },
-			{ healthContainer and healthContainer.UnconsciousText, "healthCenter" },
 		},
 		reparentRegions = isPet and { frame.Portrait, _G.PetHitIndicator } or { frame.Portrait },
 	}
@@ -1210,23 +1277,26 @@ end
 
 local function LayoutCastBarBorder(bar, state)
 	local pixel = GetPixelSize(bar)
-	local size = CAST_BORDER_PIXELS * pixel
+	local parent = bar:GetParent()
+	local isTargetFocus = parent == _G.TargetFrame or parent == _G.FocusFrame
+	local size = (isTargetFocus and TARGET_FOCUS_BORDER_PIXELS or CAST_BORDER_PIXELS) * pixel
+	local inset = isTargetFocus and 0 or pixel
 	local top, bottom, left, right = unpack(state.edges)
 	top:ClearAllPoints()
-	top:SetPoint("TOPLEFT", bar, "TOPLEFT", -pixel, pixel)
-	top:SetPoint("TOPRIGHT", bar, "TOPRIGHT", pixel, pixel)
+	top:SetPoint("TOPLEFT", bar, "TOPLEFT", -inset, inset)
+	top:SetPoint("TOPRIGHT", bar, "TOPRIGHT", inset, inset)
 	top:SetHeight(size)
 	bottom:ClearAllPoints()
-	bottom:SetPoint("BOTTOMLEFT", bar, "BOTTOMLEFT", -pixel, -pixel)
-	bottom:SetPoint("BOTTOMRIGHT", bar, "BOTTOMRIGHT", pixel, -pixel)
+	bottom:SetPoint("BOTTOMLEFT", bar, "BOTTOMLEFT", -inset, -inset)
+	bottom:SetPoint("BOTTOMRIGHT", bar, "BOTTOMRIGHT", inset, -inset)
 	bottom:SetHeight(size)
 	left:ClearAllPoints()
-	left:SetPoint("TOPLEFT", bar, "TOPLEFT", -pixel, pixel)
-	left:SetPoint("BOTTOMLEFT", bar, "BOTTOMLEFT", -pixel, -pixel)
+	left:SetPoint("TOPLEFT", bar, "TOPLEFT", -inset, inset)
+	left:SetPoint("BOTTOMLEFT", bar, "BOTTOMLEFT", -inset, -inset)
 	left:SetWidth(size)
 	right:ClearAllPoints()
-	right:SetPoint("TOPRIGHT", bar, "TOPRIGHT", pixel, pixel)
-	right:SetPoint("BOTTOMRIGHT", bar, "BOTTOMRIGHT", pixel, -pixel)
+	right:SetPoint("TOPRIGHT", bar, "TOPRIGHT", inset, inset)
+	right:SetPoint("BOTTOMRIGHT", bar, "BOTTOMRIGHT", inset, -inset)
 	right:SetWidth(size)
 end
 
@@ -1280,6 +1350,49 @@ local function SyncCastBarIcon(state)
 	state.icon:SetAlphaFromBoolean(state.sourceIcon:IsShown())
 end
 
+local function PublicAnchor(point, relativeTo, relativePoint, x, y)
+	if type(Scrub(point)) == "string" and type(Scrub(relativePoint)) == "string"
+		and not (issecretvalue and issecretvalue(relativeTo))
+		and type(Scrub(x)) == "number" and type(Scrub(y)) == "number" then
+		return { point, relativeTo, relativePoint, x, y }
+	end
+end
+
+local function AlignTargetCastBar(bar, state, nativeAnchor)
+	local parent = bar:GetParent()
+	if parent ~= _G.TargetFrame and parent ~= _G.FocusFrame then return end
+	local unitState = legacyStates[parent]
+	if not unitState or not state.active then return end
+	if type(state.nativeWidth) ~= "number" or state.nativeWidth <= 0 then return end
+	if InCombatLockdown() and bar.IsProtected and Scrub(bar:IsProtected()) ~= false then
+		Feature._pendingApply = true
+		return
+	end
+	if bar.IsAnchoringRestricted and Scrub(bar:IsAnchoringRestricted()) ~= false then return end
+	local holder = unitState.holder
+	local barScale, holderScale = Scrub(bar:GetEffectiveScale()), Scrub(parent:GetEffectiveScale())
+	local holderWidth = unitState.width
+	if type(barScale) ~= "number" or type(holderScale) ~= "number" or type(holderWidth) ~= "number"
+		or barScale <= 0 or holderScale <= 0 or holderWidth <= 0 then return end
+	local iconSpace = state.icon and (TARGET_FOCUS_ICON_SIZE + 4) or 0
+	local width = holderWidth * holderScale / barScale - iconSpace
+	if width <= 0 then return end
+	if type(nativeAnchor) == "table" then
+		state.nativeAnchor = nativeAnchor
+	elseif not state.nativeAnchor then
+		state.nativeAnchor = PublicAnchor(bar:GetPoint(1))
+	end
+	-- The side nameplates free this row. Anchor directly to our known holder,
+	-- independent of private aura-row geometry and native ToT spacing.
+	local iconOverhang = state.icon and math.max(0, (TARGET_FOCUS_ICON_SIZE - TARGET_FOCUS_CAST_HEIGHT) / 2) or 0
+	state.settingAlignment = true
+	bar:ClearAllPoints()
+	bar:SetPoint("TOPLEFT", holder, "BOTTOMLEFT", iconSpace, -TARGET_FOCUS_CAST_GAP * holderScale / barScale - iconOverhang)
+	state.settingAlignment = false
+	bar:SetWidth(width)
+	state.alignedToUnitFrame = true
+end
+
 local function StyleUnitFrameCastBar(bar, isCompact)
 	if not bar then
 		return
@@ -1318,9 +1431,22 @@ local function StyleUnitFrameCastBar(bar, isCompact)
 			castKind = nil,
 			nonInterruptible = false,
 			nativeHeight = Scrub(bar:GetHeight()),
+			nativeWidth = Scrub(bar:GetWidth()),
 			nativeScale = Scrub(bar:GetScale()),
 		}
 		castBarStates[bar] = state
+		local castParent = bar:GetParent()
+		if castParent == _G.TargetFrame or castParent == _G.FocusFrame then
+			-- UNITFRAME dimensions are explicit in Blizzard's SetLook. Restricted
+			-- rectangle reads must not prevent initial styling/restoration.
+			state.nativeWidth = state.nativeWidth or NATIVE_UNIT_CAST_WIDTH
+			state.nativeHeight = state.nativeHeight or NATIVE_UNIT_CAST_HEIGHT
+			hooksecurefunc(bar, "SetPoint", function(self, ...)
+				if Feature._enabled and state.active and not state.settingAlignment then
+					AlignTargetCastBar(self, state, PublicAnchor(...))
+				end
+			end)
+		end
 		hooksecurefunc(bar, "SetHeight", function(_, height)
 			if state.active and not state.settingSize then
 				state.nativeHeight = Scrub(height) or state.nativeHeight
@@ -1409,6 +1535,8 @@ local function StyleUnitFrameCastBar(bar, isCompact)
 	elseif not state.active then
 		CaptureCastBarFill(bar, state)
 		state.nativeHeight = Scrub(bar:GetHeight()) or state.nativeHeight
+		state.nativeWidth = Scrub(bar:GetWidth()) or state.nativeWidth
+		state.nativeAnchor = nil
 		state.nativeScale = Scrub(bar:GetScale()) or state.nativeScale
 		state.castKind = nil
 		state.nonInterruptible = false
@@ -1419,16 +1547,20 @@ local function StyleUnitFrameCastBar(bar, isCompact)
 	end
 	local pixel = GetPixelSize(bar)
 	if state.nativeHeight then
-		local height = state.nativeHeight + 2 * pixel
+		local parent = bar:GetParent()
+		local isTargetFocus = parent == _G.TargetFrame or parent == _G.FocusFrame
+		local height = isTargetFocus and TARGET_FOCUS_CAST_HEIGHT or (state.nativeHeight + 2 * pixel)
 		bar:SetHeight(height)
 		if state.icon then
-			state.icon:SetSize(height * 2, height * 2)
+			local iconSize = isTargetFocus and TARGET_FOCUS_ICON_SIZE or height * 2
+			state.icon:SetSize(iconSize, iconSize)
 		end
 	elseif state.icon then
 		state.icon:SetSize(24, 24)
 	end
 	state.settingSize = false
 	state.active = true
+	AlignTargetCastBar(bar, state)
 	ApplyCastBarFill(bar, state)
 	state.background:Show()
 	state.text:Show()
@@ -1796,6 +1928,16 @@ local function RestoreCastBars()
 		if state.nativeHeight then
 			bar:SetHeight(state.nativeHeight)
 		end
+		if state.alignedToUnitFrame then
+			if state.nativeWidth then bar:SetWidth(state.nativeWidth) end
+			local relativeTo = state.nativeAnchor and state.nativeAnchor[2]
+			if state.nativeAnchor and not (relativeTo and relativeTo.IsForbidden and relativeTo:IsForbidden())
+				and (not bar.IsAnchoringRestricted or Scrub(bar:IsAnchoringRestricted()) == false) then
+				bar:ClearAllPoints()
+				bar:SetPoint(unpack(state.nativeAnchor))
+			end
+			state.alignedToUnitFrame = false
+		end
 		state.settingSize = false
 		if state.icon then
 			state.icon:Hide()
@@ -1939,6 +2081,14 @@ function Feature:Disable()
 	self._pendingApply = false
 	for _, state in pairs(legacyStates) do
 		state.holder:Hide()
+		if state.nativeSmallGeometry then
+			local saved = state.nativeSmallGeometry
+			state.root:SetScale(saved.scale)
+			state.root:SetSize(saved.width, saved.height)
+			state.root:ClearAllPoints()
+			for _, point in ipairs(saved.points) do state.root:SetPoint(unpack(point)) end
+			state.nativeSmallGeometry = nil
+		end
 		if state.raidMarker and state.raidMarkerPoint then
 			state.raidMarker:ClearAllPoints()
 			state.raidMarker:SetPoint(unpack(state.raidMarkerPoint))
