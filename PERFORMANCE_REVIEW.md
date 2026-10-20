@@ -72,7 +72,8 @@ in this baseline; they do not trigger full CDM scans. No change was needed there
 could repeatedly run the same overlay queries, abbreviation, suppression and
 three text assignments. They now request one next-tick `Update`. All event
 responsibilities remain; unit events are registered for the player rather than
-receiving and rejecting every unit's events in Lua.
+receiving and rejecting every unit's events in Lua. The final handler relies on
+that native filter instead of comparing a potentially restricted unit token.
 
 Disabled events now return instead of repeatedly restoring native HP text.
 One bounded attachment ticker replaces a new ticker per failed event. Success
@@ -251,10 +252,13 @@ CPU savings. The equipment-driver change only saves disabled-feature callbacks.
 * `e596b4b` — relevant-power filtering and public Stagger-sample deduplication.
 * `96e310f` — targeted portal cooldown and batched bag updates.
 * `2f14933` — duplicate visual traversals and disabled equipment driver.
+* `30de187` — retain original action-bar combat cosmetic timing during final review.
+* `5c9289b` — reproducible development-only regression checks and this report.
+* `d1b3d65` — rely on native player-event filtering rather than re-testing unit tokens.
 
 The final review additionally preserves action-bar combat cosmetic timing rather
 than imposing a new post-combat deferral.
 
 `09ff86c` is the separate pre-existing feature baseline, not a performance claim.
-The subsequent test/report commit contains development-only artifacts excluded
-from addon packaging.
+The test/report artifacts are excluded from addon packaging. Later documentation
+updates only clarify the completed review and verification.
