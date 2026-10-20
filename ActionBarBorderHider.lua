@@ -146,8 +146,6 @@ local function HideBarButtons(bar, saved, wanted)
 end
 
 function Feature:Apply()
-	if InCombatLockdown() then self._pendingApply = true; return end
-	self._pendingApply = false
 	if self._enabled == false then RestoreAll(self._saved); return end
 	local db = _G.BetterUIDB or NS.DB or {}
 	local ids = ParseIDs(db.hideActionBarBorders)
@@ -188,15 +186,13 @@ f:RegisterEvent("PLAYER_ENTERING_WORLD")
 f:RegisterEvent("EDIT_MODE_LAYOUTS_UPDATED")
 f:RegisterEvent("UI_SCALE_CHANGED")
 f:RegisterEvent("ACTIONBAR_SLOT_CHANGED")
-f:RegisterEvent("PLAYER_REGEN_ENABLED")
 f:SetScript("OnEvent", function(_, event)
-	if Feature._enabled == false and not Feature._pendingApply then return end
-	if event == "PLAYER_REGEN_ENABLED" and not Feature._pendingApply then return end
+	if Feature._enabled == false then return end
 	if Feature._applyQueued then return end
 	Feature._applyQueued = true
 	C_Timer.After(0.3, function()
 		Feature._applyQueued = false
-		if Feature._enabled == false and not Feature._pendingApply then return end
+		if Feature._enabled == false then return end
 		if Feature and Feature.Apply then
 			Feature:Apply()
 		end
