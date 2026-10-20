@@ -392,6 +392,16 @@ function Portals:UpdateVisibleIcons()
 	self.pendingUpdate = nil
 end
 
+function Portals:UpdatePortalCooldowns()
+	if InCombatLockdown() then self.pendingUpdate = true; return end
+	if not ChallengesFrame or not ChallengesFrame.DungeonIcons then return end
+	local enabled = IsEnabled()
+	for _, icon in ipairs(ChallengesFrame.DungeonIcons) do
+		local spellID = self:GetPortalSpell(icon)
+		self:UpdatePortalCooldown(icon, spellID, enabled and spellID and IsPlayerSpell(spellID))
+	end
+end
+
 function Portals:InstallHook()
 	if self.hooked or not ChallengesDungeonIconMixin then
 		return
@@ -427,9 +437,11 @@ function Portals:OnEvent(event, addonName)
 		self:InstallHook()
 	elseif event == "PLAYER_REGEN_ENABLED" and self.pendingUpdate then
 		self:UpdateVisibleIcons()
-	elseif event == "SPELLS_CHANGED" or event == "SPELL_UPDATE_COOLDOWN" or event == "CHALLENGE_MODE_MAPS_UPDATE" then
+	elseif event == "SPELL_UPDATE_COOLDOWN" then
+		self:UpdatePortalCooldowns()
+	elseif event == "SPELLS_CHANGED" or event == "CHALLENGE_MODE_MAPS_UPDATE" then
 		self:UpdateVisibleIcons()
-	elseif event == "BAG_UPDATE" then
+	elseif event == "BAG_UPDATE_DELAYED" then
 		self:UpdateVisibleIcons()
 	end
 end
@@ -442,7 +454,7 @@ function Portals:Enable()
 		self.eventFrame:RegisterEvent("SPELLS_CHANGED")
 		self.eventFrame:RegisterEvent("SPELL_UPDATE_COOLDOWN")
 		self.eventFrame:RegisterEvent("CHALLENGE_MODE_MAPS_UPDATE")
-		self.eventFrame:RegisterEvent("BAG_UPDATE")
+		self.eventFrame:RegisterEvent("BAG_UPDATE_DELAYED")
 		self.eventFrame:SetScript("OnEvent", function(_, event, ...)
 			self:OnEvent(event, ...)
 		end)
