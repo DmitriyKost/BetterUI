@@ -240,6 +240,69 @@ end
 local SECTION_HEADER_HEIGHT = 24
 local SECTION_CONTENT_OFFSET = 28
 local SECTION_SPACING = 8
+local GROUP_HEADER_HEIGHT = 18
+local LEGACY_SECTION_KEYS = {
+	characterWindow = "general",
+	social = "general",
+}
+
+local SETTINGS_GROUPS = {
+	{
+		title = "Frames & Visuals",
+		sections = { "unitFrames", "playerCastBar", "bossAbilities", "totemFrame", "actionBars", "social" },
+	},
+	{
+		title = "Combat & Tracking",
+		sections = { "playerAuras", "cooldownManager", "spellHistory", "mythicPlus" },
+	},
+	{
+		title = "Class Tools",
+		sections = { "brewmaster", "windwalker", "rogue", "comboPoints" },
+	},
+	{
+		title = "Character & Utility",
+		sections = { "characterWindow", "equipmentAudit", "merchantAssistant", "performance" },
+	},
+}
+
+local function CreateSettingsGroupHeader(root, title)
+	local header = CreateFrame("Frame", nil, root)
+	header:SetHeight(GROUP_HEADER_HEIGHT)
+
+	local label = header:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+	label:SetPoint("LEFT", header, "LEFT", 12, 0)
+	label:SetText(title)
+
+	local line = header:CreateTexture(nil, "ARTWORK")
+	line:SetPoint("LEFT", label, "RIGHT", 10, 0)
+	line:SetPoint("RIGHT", header, "RIGHT", -12, 0)
+	line:SetHeight(1)
+	line:SetColorTexture(1, 0.82, 0, 0.18)
+
+	return header
+end
+
+local function BuildSettingsLayout(panel, root)
+	local sectionsByKey = {}
+	for _, section in ipairs(panel._buiSections) do
+		sectionsByKey[section.key] = section
+	end
+
+	local entries = {}
+	for groupIndex, definition in ipairs(SETTINGS_GROUPS) do
+		local header = CreateSettingsGroupHeader(root, definition.title)
+		header._buiSpacingBefore = groupIndex == 1 and 0 or 18
+		entries[#entries + 1] = header
+		for _, key in ipairs(definition.sections) do
+			local section = sectionsByKey[key]
+			if section then
+				section._buiSpacingBefore = 4
+				entries[#entries + 1] = section
+			end
+		end
+	end
+	panel._buiLayoutEntries = entries
+end
 
 local function CreateCollapsibleSection(panel, root, key, title)
 	local section = CreateFrame("Frame", nil, root)
@@ -315,7 +378,12 @@ local function CreateCollapsibleSection(panel, root, key, title)
 
 	function section:RefreshCollapsedState()
 		local collapsed = (_G.BetterUIDB or {}).settingsCollapsedSections
-		self:SetCollapsed(type(collapsed) ~= "table" or collapsed[self.key] ~= false, false)
+		local state = type(collapsed) == "table" and collapsed[self.key] or nil
+		local legacyKey = LEGACY_SECTION_KEYS[self.key]
+		if state == nil and legacyKey and type(collapsed) == "table" then
+			state = collapsed[legacyKey]
+		end
+		self:SetCollapsed(state ~= false, false)
 	end
 
 	header:SetScript("OnClick", function()
@@ -336,18 +404,28 @@ local function BuildPanelUI(panel)
 
 	local sub = root:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
 	sub:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -8)
-	sub:SetText("Quality-of-life tools and small UI enhancements.")
+	sub:SetText("Quality-of-life tools and lightweight UI reskins.")
 
 	panel._buiChecks = {}
 	panel._buiActionBarChecks = {}
 	panel._buiSections = {}
 	panel._buiRefreshSectionLayout = function()
 		local height = 76
-		for i = 1, #panel._buiSections do
-			height = height + panel._buiSections[i]:GetHeight()
-			if i < #panel._buiSections then
-				height = height + SECTION_SPACING
+		local entries = panel._buiLayoutEntries or panel._buiSections
+		local previous
+		for i, entry in ipairs(entries) do
+			entry:ClearAllPoints()
+			entry:SetPoint("LEFT", root, "LEFT")
+			entry:SetPoint("RIGHT", root, "RIGHT")
+			if previous then
+				local spacing = entry._buiSpacingBefore or SECTION_SPACING
+				entry:SetPoint("TOP", previous, "BOTTOM", 0, -spacing)
+				height = height + spacing
+			else
+				entry:SetPoint("TOP", root, "TOP", 0, -60)
 			end
+			height = height + entry:GetHeight()
+			previous = entry
 		end
 		root:SetHeight(height)
 
@@ -604,7 +682,7 @@ local function BuildPanelUI(panel)
 	end
 
 	do
-		local section = CreateCollapsibleSection(panel, root, "general", "General")
+		local section = CreateCollapsibleSection(panel, root, "characterWindow", "Character Window")
 		local content = section.Content
 		local y = -4
 
@@ -616,6 +694,14 @@ local function BuildPanelUI(panel)
 			y
 		)
 		y = y - 30
+		section:SetContentHeight(-y + 4)
+	end
+
+	do
+		local section = CreateCollapsibleSection(panel, root, "social", "Social Window")
+		local content = section.Content
+		local y = -4
+
 		panel._buiChecks[#panel._buiChecks + 1] = CreateCheckbox(
 			content,
 			"Class-color friend character names",
@@ -2072,6 +2158,9 @@ local function BuildPanelUI(panel)
 
 		section:SetContentHeight(-y + 4)
 	end
+
+	BuildSettingsLayout(panel, root)
+	panel._buiRefreshSectionLayout()
 
 	panel:SetScript("OnShow", function(self)
 		_G.BetterUIDB = _G.BetterUIDB or {}
