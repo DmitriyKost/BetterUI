@@ -402,11 +402,16 @@ local function UpdateDisplay()
 	end
 
 	if safeStagger == nil or safeMaxHealth == nil or safeMaxHealth <= 0 then
+		state.lastStagger, state.lastMaxHealth = nil, nil
 		state.leftText:SetText("")
 		state.rightText:SetText("")
 		display:SetValue(0)
 		return
 	end
+	-- PRD calls SetValue every rendered frame, while UnitStagger is server-
+	-- confirmed data. Only compare values after the existing secrecy gate.
+	if state.lastStagger == safeStagger and state.lastMaxHealth == safeMaxHealth then return end
+	state.lastStagger, state.lastMaxHealth = safeStagger, safeMaxHealth
 
 	state.rightText:SetText(FormatStagger(safeStagger))
 
@@ -431,6 +436,7 @@ local function InstallUpdateHook(target)
 end
 
 local function RestoreFrames()
+	state.lastStagger, state.lastMaxHealth = nil, nil
 	if state.leftText then
 		state.leftText:Hide()
 		state.leftText:SetText("")

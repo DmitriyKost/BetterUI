@@ -388,13 +388,15 @@ driver:RegisterUnitEvent("UNIT_POWER_FREQUENT", "player")
 driver:RegisterUnitEvent("UNIT_MAXPOWER", "player")
 driver:RegisterUnitEvent("UNIT_DISPLAYPOWER", "player")
 driver:RegisterUnitEvent("UNIT_POWER_POINT_CHARGE", "player")
-driver:SetScript("OnEvent", function(_, event)
+driver:SetScript("OnEvent", function(_, event, _, powerType)
 	if
 		event == "UNIT_POWER_UPDATE"
 		or event == "UNIT_POWER_FREQUENT"
 		or event == "UNIT_MAXPOWER"
 		or event == "UNIT_POWER_POINT_CHARGE"
 	then
+		if event ~= "UNIT_POWER_POINT_CHARGE" and not (issecretvalue and issecretvalue(powerType))
+			and powerType ~= nil and powerType ~= "COMBO_POINTS" then return end
 		UpdateDisplay()
 		return
 	end

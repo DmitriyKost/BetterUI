@@ -374,8 +374,9 @@ driver:RegisterEvent("PLAYER_REGEN_ENABLED")
 driver:RegisterEvent("ADDON_LOADED")
 driver:RegisterUnitEvent("UNIT_POWER_UPDATE", "player")
 driver:RegisterUnitEvent("UNIT_MAXPOWER", "player")
-driver:SetScript("OnEvent", function(_, event)
+driver:SetScript("OnEvent", function(_, event, _, powerType)
 	if event == "UNIT_POWER_UPDATE" or event == "UNIT_MAXPOWER" then
+		if not (issecretvalue and issecretvalue(powerType)) and powerType ~= nil and powerType ~= "CHI" then return end
 		UpdateDisplay()
 		return
 	end
