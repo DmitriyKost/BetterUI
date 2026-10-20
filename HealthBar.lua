@@ -269,18 +269,9 @@ driver:RegisterUnitEvent("UNIT_MAXHEALTH", "player")
 driver:RegisterUnitEvent("UNIT_AURA", "player")
 driver:RegisterUnitEvent("UNIT_ABSORB_AMOUNT_CHANGED", "player")
 
-driver:SetScript("OnEvent", function(_, event, unit)
-	if
-		event == "UNIT_HEALTH"
-		or event == "UNIT_MAXHEALTH"
-		or event == "UNIT_AURA"
-		or event == "UNIT_ABSORB_AMOUNT_CHANGED"
-	then
-		if unit ~= "player" then
-			return
-		end
-	end
-
+driver:SetScript("OnEvent", function()
+	-- RegisterUnitEvent has already selected the player. Do not re-test an
+	-- event unit token that may be restricted during combat.
 	if not Feature:IsEnabled() then return end
 
 	if not TryAttach() then

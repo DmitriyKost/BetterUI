@@ -193,7 +193,9 @@ local function healthFixture(source, missing, checkDisabled)
 	local callbacks, timers, reads = {}, {}, 0
 	local methods = {}
 	function methods:RegisterEvent() end
-	function methods:RegisterUnitEvent() end
+	function methods:RegisterUnitEvent(event, unit)
+		self.unitEvents = self.unitEvents or {}; self.unitEvents[event] = unit
+	end
 	function methods:SetScript(name, callback) self[name] = callback end
 	function methods:SetPoint() end
 	function methods:SetJustifyH() end
@@ -232,6 +234,11 @@ local function healthFixture(source, missing, checkDisabled)
 	local loader = assert(loadstring(source)); setfenv(loader, env)
 	local ns = { Features = {} }; loader('BetterUI', ns)
 	local feature = ns.Features.HealthBar
+	if checkDisabled then
+		for _, event in ipairs({ 'UNIT_HEALTH', 'UNIT_MAXHEALTH', 'UNIT_AURA', 'UNIT_ABSORB_AMOUNT_CHANGED' }) do
+			assert(driver.unitEvents[event] == 'player', 'Native player-event filtering was lost')
+		end
+	end
 	feature:Enable()
 	reads = 0
 	if missing then
