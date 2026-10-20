@@ -16,6 +16,7 @@ RoguePoisonReminder.lua
 HealthBar.lua
 UnitFrames.lua
 PlayerAuraBlacklist.lua
+SocialFriends.lua
 Performance.lua
 SpellHistory.lua
 PlayerCastBar.lua

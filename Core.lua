@@ -33,6 +33,7 @@ local defaults = {
 	enableHealthBar = true,
 	enableUnitFrames = true,
 	enablePlayerAuraBlacklist = true,
+	enableSocialFriendClassColors = true,
 	playerAuraBlacklistBuffs = true,
 	playerAuraBlacklistDebuffs = true,
 	playerAuraBlacklist = NS.DefaultPlayerAuraBlacklist,
@@ -167,6 +168,7 @@ function NS.ApplySettings()
 	ApplyFeature("HealthBar", db.enableHealthBar)
 	ApplyFeature("UnitFrames", db.enableUnitFrames)
 	ApplyFeature("PlayerAuraBlacklist", db.enablePlayerAuraBlacklist)
+	ApplyFeature("SocialFriends", db.enableSocialFriendClassColors)
 	ApplyFeature("StatueKill", db.enableStatueKill)
 	ApplyFeature("RoguePoisonReminder", db.enableRoguePoisonReminder)
 	ApplyFeature("Performance", db.enablePerformanceMonitor)

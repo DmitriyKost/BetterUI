@@ -19,6 +19,12 @@ The addon is modular, so individual features can be enabled or disabled from the
 
 ---
 
+## Social Window
+
+Class-colors online WoW character names in Blizzard's Friends and Social windows. BattleTags, offline entries, and characters without reliable class data retain Blizzard's native colors. Both legacy and newer Social UI layouts are supported.
+
+---
+
 ## Brewmaster Monk Tools
 
 ### Personal Stagger Display

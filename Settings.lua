@@ -616,6 +616,14 @@ local function BuildPanelUI(panel)
 			y
 		)
 		y = y - 30
+		panel._buiChecks[#panel._buiChecks + 1] = CreateCheckbox(
+			content,
+			"Class-color friend character names",
+			"Colors online WoW character names by class in Blizzard's Friends and Social windows. BattleTags and entries without reliable class data keep Blizzard's colors.",
+			"enableSocialFriendClassColors",
+			y
+		)
+		y = y - 30
 		section:SetContentHeight(-y + 4)
 	end
 
