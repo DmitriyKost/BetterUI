@@ -211,6 +211,24 @@ end
 
 local driver = CreateFrame("Frame")
 local attached = false
+local updateQueued = false
+local retryTicker
+
+local function QueueUpdate()
+	if not Feature:IsEnabled() or updateQueued then return end
+	updateQueued = true
+	C_Timer.After(0, function()
+		updateQueued = false
+		if Feature:IsEnabled() then Update() end
+	end)
+end
+
+local function CancelAttachRetry()
+	if retryTicker then
+		retryTicker:Cancel()
+		retryTicker = nil
+	end
+end
 
 local function TryAttach()
 	local hb = GetHealthBar()
@@ -225,14 +243,10 @@ local function TryAttach()
 	EnsureOverlays(hb)
 
 	if type(hb.SetValue) == "function" then
-		hooksecurefunc(hb, "SetValue", function()
-			Update()
-		end)
+		hooksecurefunc(hb, "SetValue", QueueUpdate)
 	end
 	if type(hb.SetMinMaxValues) == "function" then
-		hooksecurefunc(hb, "SetMinMaxValues", function()
-			Update()
-		end)
+		hooksecurefunc(hb, "SetMinMaxValues", QueueUpdate)
 	end
 
 	local ref = hb.TextString or hb.LeftText or hb.RightText
@@ -250,10 +264,10 @@ end
 
 driver:RegisterEvent("PLAYER_ENTERING_WORLD")
 driver:RegisterEvent("PLAYER_SPECIALIZATION_CHANGED")
-driver:RegisterEvent("UNIT_HEALTH")
-driver:RegisterEvent("UNIT_MAXHEALTH")
-driver:RegisterEvent("UNIT_AURA")
-driver:RegisterEvent("UNIT_ABSORB_AMOUNT_CHANGED")
+driver:RegisterUnitEvent("UNIT_HEALTH", "player")
+driver:RegisterUnitEvent("UNIT_MAXHEALTH", "player")
+driver:RegisterUnitEvent("UNIT_AURA", "player")
+driver:RegisterUnitEvent("UNIT_ABSORB_AMOUNT_CHANGED", "player")
 
 driver:SetScript("OnEvent", function(_, event, unit)
 	if
@@ -267,28 +281,27 @@ driver:SetScript("OnEvent", function(_, event, unit)
 		end
 	end
 
-	if not Feature:IsEnabled() then
-		local hb = GetHealthBar()
-		if hb then
-			ShowOverlays(hb, false)
-			RestoreBlizzHPText(hb)
+	if not Feature:IsEnabled() then return end
+
+	if not TryAttach() then
+		if not retryTicker then
+			local tries = 0
+			retryTicker = C_Timer.NewTicker(0.25, function()
+				if not Feature:IsEnabled() then CancelAttachRetry(); return end
+				tries = tries + 1
+				if TryAttach() then
+					CancelAttachRetry()
+					QueueUpdate()
+				elseif tries >= 40 then
+					CancelAttachRetry()
+				end
+			end)
 		end
 		return
 	end
 
-	if not TryAttach() then
-		local tries = 0
-		local ticker
-		ticker = C_Timer.NewTicker(0.25, function()
-			tries = tries + 1
-			if TryAttach() or tries >= 40 then
-				ticker:Cancel()
-			end
-		end)
-		return
-	end
-
-	Update()
+	CancelAttachRetry()
+	QueueUpdate()
 end)
 
 function Feature:Enable()
@@ -298,6 +311,7 @@ function Feature:Enable()
 	self._enabled = true
 
 	if TryAttach() then
+		CancelAttachRetry()
 		local hb = GetHealthBar()
 		if hb then
 			ShowOverlays(hb, true)
@@ -311,6 +325,7 @@ function Feature:Disable()
 		return
 	end
 	self._enabled = false
+	CancelAttachRetry()
 
 	local hb = GetHealthBar()
 	if hb then
