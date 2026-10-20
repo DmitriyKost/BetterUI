@@ -49,7 +49,6 @@ local BLOODLUST_LOCKOUT_AURA_IDS = {
 	390435, -- Exhaustion (Fury of the Aspects)
 }
 local BLOODLUST_DEFAULT_SIZE = 40
-local BLOODLUST_GAP = 4
 local BLOODLUST_BUFF_DURATION = 40
 local TRACKER_COOLDOWN_INSET = 2
 local CDM_SWIPE_TEXTURE = "Interface\\HUD\\UI-HUD-CoolDownManager-Icon-Swipe"
@@ -62,7 +61,6 @@ local TRACKED_BAR_DEFAULT_FONT_SIZE = 10
 -- Shared group battle resurrection charges are exposed through Rebirth.
 local BATTLE_RES_SPELL_ID = 20484
 local BATTLE_RES_DEFAULT_SIZE = 40
-local BATTLE_RES_GAP = 4
 local BATTLE_RES_RAID_DIFFICULTIES = {
 	[14] = true, -- Normal
 	[15] = true, -- Heroic
@@ -93,6 +91,8 @@ local SCAN_RETRY_DELAYS = {
 
 local Feature = NS.Features[FEATURE_NAME] or {}
 NS.Features[FEATURE_NAME] = Feature
+local GeneralUtility = NS.Features.GeneralUtility or {}
+NS.Features.GeneralUtility = GeneralUtility
 
 local eventFrame = CreateFrame("Frame")
 local editModeRefreshDriver = CreateFrame("Frame")
@@ -106,6 +106,7 @@ local hitComboTracker
 local powerInfusionTracker
 local bloodlustTracker
 local battleResTracker
+local generalUtilityLayout
 local hitComboApplicationFormatter
 local originalCountdownThresholds = setmetatable({}, { __mode = "k" })
 local originalGlowStates = setmetatable({}, { __mode = "k" })
@@ -838,6 +839,109 @@ local function ConfigureTrackerCooldown(cooldown, parent, inset)
 	ConfigureTrackerFont(cooldown.GetCountdownFontString and cooldown:GetCountdownFontString())
 end
 
+local function GetUtilityIconSize()
+	return math.max(24, math.min(64, math.floor((tonumber(GetDB().generalUtilityIconSize) or 40) + 0.5)))
+end
+
+local function GetUtilitySpacing()
+	return math.max(0, math.min(16, math.floor((tonumber(GetDB().generalUtilitySpacing) or 4) + 0.5)))
+end
+
+local function UpdateUtilityPreviews()
+	local layout = generalUtilityLayout
+	if not layout then return end
+	local unlocked = GeneralUtility._enabled and not GetDB().generalUtilityLocked
+	layout.handle:SetShown(unlocked)
+	for key, slot in pairs(layout.slots) do
+		local tracker
+		if key == "bloodlust" then tracker = bloodlustTracker else tracker = battleResTracker end
+		local active = tracker and tracker.host:IsShown()
+		slot.preview:SetShown(unlocked and slot.enabled and not active)
+	end
+end
+
+local function RestoreUtilityPosition()
+	local layout = generalUtilityLayout
+	if not layout then return end
+	local position = GetDB().generalUtilityPosition
+	local x = type(position) == "table" and tonumber(position.x) or 0
+	local y = type(position) == "table" and tonumber(position.y) or -180
+	layout.frame:ClearAllPoints()
+	layout.frame:SetPoint("CENTER", UIParent, "CENTER", x or 0, y or -180)
+end
+
+local function CreateGeneralUtilityLayout()
+	if generalUtilityLayout then return generalUtilityLayout end
+	local frame = CreateFrame("Frame", nil, UIParent)
+	frame:SetClampedToScreen(true)
+	frame:SetMovable(true)
+	frame:Hide()
+	local handle = CreateFrame("Frame", nil, frame)
+	handle:SetPoint("BOTTOMLEFT", frame, "TOPLEFT", 0, 2)
+	handle:SetPoint("BOTTOMRIGHT", frame, "TOPRIGHT", 0, 2)
+	handle:SetHeight(18)
+	handle:EnableMouse(true)
+	handle:RegisterForDrag("LeftButton")
+	local label = handle:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+	label:SetPoint("LEFT", handle, "LEFT", 0, 0)
+	label:SetText("GENERAL UTILITY")
+	handle:SetScript("OnDragStart", function()
+		if GeneralUtility._enabled and not GetDB().generalUtilityLocked then frame:StartMoving() end
+	end)
+	handle:SetScript("OnDragStop", function()
+		frame:StopMovingOrSizing()
+		local x, y = frame:GetCenter()
+		local parentX, parentY = UIParent:GetCenter()
+		if x and y and parentX and parentY then
+			local db = GetDB()
+			db.generalUtilityPosition = { x = x - parentX, y = y - parentY }
+			_G.BetterUIDB, NS.DB = db, db
+			RestoreUtilityPosition()
+		end
+	end)
+	local layout = { frame = frame, handle = handle, slots = {} }
+	generalUtilityLayout = layout
+	for _, definition in ipairs({ { "battleRes", BATTLE_RES_SPELL_ID }, { "bloodlust", BLOODLUST_READY_SPELL_ID } }) do
+		local slot = CreateFrame("Frame", nil, frame)
+		local preview = CreateFrame("Frame", nil, slot)
+		preview:SetAllPoints(slot)
+		local icon = preview:CreateTexture(nil, "ARTWORK")
+		icon:SetAllPoints(preview)
+		icon:SetTexture(GetSpellTexture(definition[2]))
+		icon:SetDesaturated(true)
+		icon:SetAlpha(0.5)
+		AddCooldownManagerIconArt(preview, icon, false)
+		preview:Hide()
+		layout.slots[definition[1]] = { frame = slot, preview = preview }
+	end
+	RestoreUtilityPosition()
+	return layout
+end
+
+local function LayoutGeneralUtility()
+	local hasBloodlust, hasBattleRes = BloodlustTrackerEnabled(), BattleResTrackerEnabled()
+	if not GeneralUtility._enabled or (not hasBloodlust and not hasBattleRes) then
+		if generalUtilityLayout then generalUtilityLayout.frame:Hide() end
+		return nil
+	end
+	local layout = CreateGeneralUtilityLayout()
+	local size, spacing = GetUtilityIconSize(), GetUtilitySpacing()
+	local count = 0
+	for _, key in ipairs({ "battleRes", "bloodlust" }) do
+		local slot = layout.slots[key]
+		slot.enabled = key == "battleRes" and hasBattleRes or key == "bloodlust" and hasBloodlust
+		slot.frame:SetSize(size, size)
+		slot.frame:ClearAllPoints()
+		slot.frame:SetPoint("TOPLEFT", layout.frame, "TOPLEFT", count * (size + spacing), 0)
+		slot.frame:SetShown(slot.enabled)
+		if slot.enabled then count = count + 1 end
+	end
+	layout.frame:SetSize(count * size + (count - 1) * spacing, size)
+	layout.frame:Show()
+	UpdateUtilityPreviews()
+	return layout
+end
+
 local function GetHitComboApplicationFormatter()
 	if hitComboApplicationFormatter then
 		return hitComboApplicationFormatter
@@ -1125,14 +1229,14 @@ local function AttachPowerInfusionTracker(viewer)
 	end
 end
 
-local function CreateBloodlustTracker(viewer)
-	if not viewer then
+local function CreateBloodlustTracker(parent)
+	if not parent then
 		return nil
 	end
 
-	local host = CreateFrame("Frame", nil, viewer)
+	local host = CreateFrame("Frame", nil, parent)
 	host:SetSize(BLOODLUST_DEFAULT_SIZE, BLOODLUST_DEFAULT_SIZE)
-	host:SetFrameLevel(viewer:GetFrameLevel() + 20)
+	host:SetFrameLevel(parent:GetFrameLevel() + 20)
 	host:Hide()
 
 	local icon = host:CreateTexture(nil, "ARTWORK")
@@ -1151,6 +1255,8 @@ local function CreateBloodlustTracker(viewer)
 		initialized = true,
 	}
 	bloodlustTracker = state
+	host:HookScript("OnShow", UpdateUtilityPreviews)
+	host:HookScript("OnHide", UpdateUtilityPreviews)
 	return state
 end
 
@@ -1252,7 +1358,7 @@ end
 RefreshBloodlustTracker = function()
 	local state = bloodlustTracker
 
-	if not Feature._enabled or not state or not BloodlustTrackerEnabled() then
+	if not GeneralUtility._enabled or not state or not BloodlustTrackerEnabled() then
 		return
 	end
 
@@ -1311,11 +1417,11 @@ RefreshBloodlustTracker = function()
 	ApplyBloodlustAura(state, lockoutAura, lockoutSpellID, true)
 end
 
-local function AttachBloodlustTracker(viewer)
+local function AttachBloodlustTracker(anchor)
 	local state = bloodlustTracker
 
 	if not state then
-		state = CreateBloodlustTracker(viewer)
+		state = CreateBloodlustTracker(anchor)
 
 		if not state then
 			return
@@ -1324,23 +1430,22 @@ local function AttachBloodlustTracker(viewer)
 		return
 	end
 
-	local width, height, scale = GetViewerIconSize(viewer, BLOODLUST_DEFAULT_SIZE)
-	state.host:SetSize(width, height)
-	state.host:SetScale(scale)
+	local size = GetUtilityIconSize()
+	state.host:SetSize(size, size)
 	state.host:ClearAllPoints()
-	state.host:SetPoint("LEFT", viewer, "RIGHT", BLOODLUST_GAP, 0)
+	state.host:SetPoint("TOPLEFT", anchor, "TOPLEFT", 0, 0)
 
 	RefreshBloodlustTracker()
 end
 
-local function CreateBattleResTracker(viewer)
-	if not viewer then
+local function CreateBattleResTracker(parent)
+	if not parent then
 		return nil
 	end
 
-	local host = CreateFrame("Frame", nil, viewer)
+	local host = CreateFrame("Frame", nil, parent)
 	host:SetSize(BATTLE_RES_DEFAULT_SIZE, BATTLE_RES_DEFAULT_SIZE)
-	host:SetFrameLevel(viewer:GetFrameLevel() + 20)
+	host:SetFrameLevel(parent:GetFrameLevel() + 20)
 	host:Hide()
 
 	local icon = host:CreateTexture(nil, "ARTWORK")
@@ -1365,6 +1470,8 @@ local function CreateBattleResTracker(viewer)
 		initialized = true,
 	}
 	battleResTracker = state
+	host:HookScript("OnShow", UpdateUtilityPreviews)
+	host:HookScript("OnHide", UpdateUtilityPreviews)
 
 	return state
 end
@@ -1399,7 +1506,7 @@ end
 RefreshBattleResTracker = function()
 	local state = battleResTracker
 
-	if not state or not Feature._enabled or not BattleResTrackerEnabled() then
+	if not state or not GeneralUtility._enabled or not BattleResTrackerEnabled() then
 		return
 	end
 
@@ -1476,11 +1583,11 @@ local function DetachBattleResTracker(state)
 	state.host:Hide()
 end
 
-local function AttachBattleResTracker(viewer)
+local function AttachBattleResTracker(anchor)
 	local state = battleResTracker
 
 	if not state then
-		state = CreateBattleResTracker(viewer)
+		state = CreateBattleResTracker(anchor)
 
 		if not state then
 			return
@@ -1489,12 +1596,53 @@ local function AttachBattleResTracker(viewer)
 		return
 	end
 
-	local width, height, scale = GetViewerIconSize(viewer, BATTLE_RES_DEFAULT_SIZE)
-	state.host:SetSize(width, height)
-	state.host:SetScale(scale)
+	local size = GetUtilityIconSize()
+	state.host:SetSize(size, size)
 	state.host:ClearAllPoints()
-	state.host:SetPoint("RIGHT", viewer, "LEFT", -BATTLE_RES_GAP, 0)
+	state.host:SetPoint("TOPLEFT", anchor, "TOPLEFT", 0, 0)
 	RefreshBattleResTracker()
+end
+
+local function RefreshGeneralUtility()
+	if not BloodlustTrackerEnabled() then
+		if bloodlustTracker then CancelBloodlustWindowRefresh(bloodlustTracker) end
+		DetachAuraTracker(bloodlustTracker)
+	end
+	if not BattleResTrackerEnabled() then DetachBattleResTracker(battleResTracker) end
+	local layout = LayoutGeneralUtility()
+	if not layout then return end
+	if BloodlustTrackerEnabled() then AttachBloodlustTracker(layout.slots.bloodlust.frame) end
+	if BattleResTrackerEnabled() then AttachBattleResTracker(layout.slots.battleRes.frame) end
+	UpdateUtilityPreviews()
+end
+
+if NS.OnSettingChanged then
+	NS.OnSettingChanged(function()
+		if GeneralUtility._enabled then RefreshGeneralUtility() end
+	end)
+end
+
+function GeneralUtility:Enable()
+	self._enabled = true
+	RefreshGeneralUtility()
+end
+
+function GeneralUtility:Disable()
+	self._enabled = false
+	if bloodlustTracker then CancelBloodlustWindowRefresh(bloodlustTracker) end
+	DetachAuraTracker(bloodlustTracker)
+	DetachBattleResTracker(battleResTracker)
+	if generalUtilityLayout then
+		generalUtilityLayout.frame:StopMovingOrSizing()
+		generalUtilityLayout.frame:Hide()
+	end
+end
+
+function GeneralUtility:ResetPosition()
+	local db = GetDB()
+	db.generalUtilityPosition = nil
+	_G.BetterUIDB, NS.DB = db, db
+	RestoreUtilityPosition()
 end
 
 local function PositionCountdownText(cooldown, yOffset)
@@ -1771,8 +1919,6 @@ local function ScanCooldownManager()
 	local windwalkerTweaksEnabled = WindwalkerTweaksEnabled()
 	local hitComboTrackerEnabled = HitComboTrackerEnabled()
 	local powerInfusionTrackerEnabled = PowerInfusionTrackerEnabled()
-	local bloodlustTrackerEnabled = BloodlustTrackerEnabled()
-	local battleResTrackerEnabled = BattleResTrackerEnabled()
 
 	if not decimalTimersEnabled then
 		RestoreCountdownThresholds()
@@ -1800,14 +1946,6 @@ local function ScanCooldownManager()
 		DetachAuraTracker(powerInfusionTracker)
 	end
 
-	if not bloodlustTrackerEnabled then
-		DetachAuraTracker(bloodlustTracker)
-	end
-
-	if not battleResTrackerEnabled then
-		DetachBattleResTracker(battleResTracker)
-	end
-
 	if reducedGlowEnabled then
 		RefreshReducedGlows()
 	end
@@ -1820,14 +1958,6 @@ local function ScanCooldownManager()
 
 	if powerInfusionTrackerEnabled then
 		AttachPowerInfusionTracker(viewer)
-	end
-
-	if bloodlustTrackerEnabled then
-		AttachBloodlustTracker(_G.UtilityCooldownViewer)
-	end
-
-	if battleResTrackerEnabled then
-		AttachBattleResTracker(_G.UtilityCooldownViewer)
 	end
 
 	local pool = viewer and viewer.itemFramePool
@@ -1987,8 +2117,6 @@ editModeRefreshDriver:SetScript("OnUpdate", function(self, elapsed)
 		and not WindwalkerTweaksEnabled()
 		and not HitComboTrackerEnabled()
 		and not PowerInfusionTrackerEnabled()
-		and not BloodlustTrackerEnabled()
-		and not BattleResTrackerEnabled()
 	then
 		self:Hide()
 		return
@@ -2043,14 +2171,9 @@ function Feature:Disable()
 	RestoreCountdownThresholds()
 	RestoreReducedGlows()
 	RestoreTrackedBarStyles()
-	if bloodlustTracker then
-		CancelBloodlustWindowRefresh(bloodlustTracker)
-	end
 	DetachHotJSOverlay(hotjsOverlay)
 	DetachAuraTracker(hitComboTracker)
 	DetachAuraTracker(powerInfusionTracker)
-	DetachAuraTracker(bloodlustTracker)
-	DetachBattleResTracker(battleResTracker)
 end
 
 eventFrame:RegisterEvent("ADDON_LOADED")
@@ -2079,28 +2202,25 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1)
 		end
 	end
 
-	if not Feature._enabled then
-		return
-	end
-
 	if event == "UNIT_AURA" then
-		RefreshBloodlustTracker()
+		if GeneralUtility._enabled then RefreshBloodlustTracker() end
 		return
 	end
 
 	if event == "SPELL_UPDATE_CHARGES" or event == "SPELL_UPDATE_COOLDOWN" then
-		RefreshBattleResTracker()
+		if GeneralUtility._enabled then RefreshBattleResTracker() end
 		return
 	end
-
-	if
-		event == "ENCOUNTER_START"
-		or event == "ENCOUNTER_END"
-		or event == "CHALLENGE_MODE_START"
-		or event == "CHALLENGE_MODE_COMPLETED"
-	then
-		RefreshBattleResTracker()
+	if GeneralUtility._enabled then
+		if event == "ENCOUNTER_START" or event == "ENCOUNTER_END"
+			or event == "CHALLENGE_MODE_START" or event == "CHALLENGE_MODE_COMPLETED" then
+			RefreshBattleResTracker()
+		elseif event == "PLAYER_ENTERING_WORLD" or event == "PLAYER_REGEN_ENABLED" or event == "ADDON_LOADED" then
+			RefreshGeneralUtility()
+		end
 	end
+
+	if not Feature._enabled then return end
 
 	if event == "PLAYER_SPECIALIZATION_CHANGED" and arg1 and arg1 ~= "player" then
 		return

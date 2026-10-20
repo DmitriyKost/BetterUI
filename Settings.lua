@@ -253,7 +253,7 @@ local SETTINGS_GROUPS = {
 	},
 	{
 		title = "Combat & Tracking",
-		sections = { "playerAuras", "cooldownManager", "spellHistory", "mythicPlus" },
+		sections = { "playerAuras", "cooldownManager", "generalUtility", "spellHistory", "mythicPlus" },
 	},
 	{
 		title = "Class Tools",
@@ -1333,28 +1333,6 @@ local function BuildPanelUI(panel)
 		panel._buiChecks[#panel._buiChecks + 1] = panel._buiCooldownManagerPowerInfusion
 		y = y - 30
 
-		panel._buiCooldownManagerBloodlust = CreateCheckbox(
-			content,
-			"Track Bloodlust readiness",
-			"Shows Bloodlust beside the Utility Cooldown Manager: the active buff duration first, then the lockout duration, and finally a ready icon.",
-			"cooldownManagerBloodlustLockout",
-			y,
-			32
-		)
-		panel._buiChecks[#panel._buiChecks + 1] = panel._buiCooldownManagerBloodlust
-		y = y - 30
-
-		panel._buiCooldownManagerBattleRes = CreateCheckbox(
-			content,
-			"Track battle resurrection charges",
-			"Shows the shared group battle resurrection tracker on the left of the Utility Cooldown Manager in raids and active Mythic+ runs, including available charges and recharge time.",
-			"cooldownManagerBattleRes",
-			y,
-			32
-		)
-		panel._buiChecks[#panel._buiChecks + 1] = panel._buiCooldownManagerBattleRes
-		y = y - 30
-
 		panel._buiCooldownManagerWindwalker = CreateCheckbox(
 			content,
 			"Windwalker: fix Heart of the Jade Serpent timers",
@@ -1559,8 +1537,6 @@ local function BuildPanelUI(panel)
 			SetCheckboxEnabled(panel._buiCooldownManagerStyleTrackedBars, enabled)
 			SetSliderEnabled(panel._buiCooldownManagerTrackedBarFontSize, trackedBarStylingEnabled)
 			SetCheckboxEnabled(panel._buiCooldownManagerPowerInfusion, enabled)
-			SetCheckboxEnabled(panel._buiCooldownManagerBloodlust, enabled)
-			SetCheckboxEnabled(panel._buiCooldownManagerBattleRes, enabled)
 			SetCheckboxEnabled(panel._buiCooldownManagerWindwalker, enabled)
 			SetCheckboxEnabled(panel._buiCooldownManagerHitCombo, enabled)
 			panel._buiRefreshTrackedBarColors()
@@ -1570,6 +1546,80 @@ local function BuildPanelUI(panel)
 		panel._buiRefreshCooldownManagerEnabledState()
 		EventRegistry:RegisterCallback("BetterUI.TrackedBarListChanged", panel._buiRefreshTrackedBarColors, panel)
 		panel._buiRefreshTrackedBarColors()
+	end
+
+	do
+		local section = CreateCollapsibleSection(panel, root, "generalUtility", "General Utility")
+		local content = section.Content
+		local y = -4
+		panel._buiGeneralUtilityEnable = CreateCheckbox(content, "Enable general utility row",
+			"Shows Bloodlust and combat resurrection in a separate movable row, independently of Blizzard's Cooldown Manager viewers.",
+			"enableGeneralUtility", y)
+		panel._buiChecks[#panel._buiChecks + 1] = panel._buiGeneralUtilityEnable
+		y = y - 30
+		panel._buiGeneralUtilityLocked = CreateCheckbox(content, "Lock utility row position",
+			"Unlock to show the drag handle and preview icons for positioning.", "generalUtilityLocked", y, 32)
+		panel._buiChecks[#panel._buiChecks + 1] = panel._buiGeneralUtilityLocked
+		y = y - 30
+		panel._buiGeneralUtilityBloodlust = CreateCheckbox(content, "Track Bloodlust readiness",
+			"Shows the active Bloodlust duration, then the lockout duration, and finally a ready icon.",
+			"cooldownManagerBloodlustLockout", y, 32)
+		panel._buiChecks[#panel._buiChecks + 1] = panel._buiGeneralUtilityBloodlust
+		y = y - 30
+		panel._buiGeneralUtilityBattleRes = CreateCheckbox(content, "Track combat resurrection charges",
+			"Shows shared combat resurrection charges and recharge time in raids and active Mythic+ runs.",
+			"cooldownManagerBattleRes", y, 32)
+		panel._buiChecks[#panel._buiChecks + 1] = panel._buiGeneralUtilityBattleRes
+		y = y - 50
+		panel._buiGeneralUtilitySliders = {}
+		for _, option in ipairs({
+			{ "generalUtilityIconSize", "Icon size", 24, 64, 40 },
+			{ "generalUtilitySpacing", "Icon spacing", 0, 16, 4 },
+		}) do
+			local key, label, minimum, maximum, default = unpack(option)
+			local slider = CreateFrame("Slider", nil, content, "OptionsSliderTemplate")
+			slider:SetPoint("TOPLEFT", 32, y)
+			slider:SetMinMaxValues(minimum, maximum)
+			slider:SetValueStep(1)
+			slider:SetObeyStepOnDrag(true)
+			slider:SetWidth(240)
+			slider.Low:SetText(tostring(minimum))
+			slider.High:SetText(tostring(maximum))
+			slider._key, slider._defaultValue = key, default
+			slider:SetScript("OnValueChanged", function(self, value)
+				value = math.floor((tonumber(value) or default) + 0.5)
+				_G.BetterUIDB = _G.BetterUIDB or {}
+				_G.BetterUIDB[key] = value
+				NS.DB = _G.BetterUIDB
+				self.Text:SetText(("%s: %d"):format(label, value))
+				if NS.FireSettingChanged then NS.FireSettingChanged() end
+			end)
+			slider:SetValue(tonumber((_G.BetterUIDB or {})[key]) or default)
+			slider.Text:SetText(("%s: %d"):format(label, tonumber((_G.BetterUIDB or {})[key]) or default))
+			AttachSliderValueBox(slider, content, minimum, maximum, 0)
+			panel._buiGeneralUtilitySliders[#panel._buiGeneralUtilitySliders + 1] = slider
+			y = y - 50
+		end
+		local reset = CreateFrame("Button", nil, content, "UIPanelButtonTemplate")
+		reset:SetPoint("TOPLEFT", 32, y)
+		reset:SetSize(140, 22)
+		reset:SetText("Reset position")
+		reset:SetScript("OnClick", function()
+			local feature = NS.Features and NS.Features.GeneralUtility
+			if feature then feature:ResetPosition() end
+		end)
+		y = y - 40
+		panel._buiRefreshGeneralUtilityEnabledState = function()
+			local enabled = (_G.BetterUIDB or {}).enableGeneralUtility and true or false
+			SetCheckboxEnabled(panel._buiGeneralUtilityLocked, enabled)
+			SetCheckboxEnabled(panel._buiGeneralUtilityBloodlust, enabled)
+			SetCheckboxEnabled(panel._buiGeneralUtilityBattleRes, enabled)
+			for _, slider in ipairs(panel._buiGeneralUtilitySliders) do SetSliderEnabled(slider, enabled) end
+			reset:SetEnabled(enabled)
+		end
+		panel._buiGeneralUtilityEnable:HookScript("OnClick", panel._buiRefreshGeneralUtilityEnabledState)
+		panel._buiRefreshGeneralUtilityEnabledState()
+		section:SetContentHeight(-y + 4)
 	end
 
 	do
@@ -2229,6 +2279,9 @@ local function BuildPanelUI(panel)
 			self._buiSpellHistoryIconSize:SetValue(value)
 			self._buiSpellHistorySetIconSizeLabel(value)
 		end
+		for _, slider in ipairs(self._buiGeneralUtilitySliders or {}) do
+			slider:SetValue(tonumber(_G.BetterUIDB[slider._key]) or slider._defaultValue)
+		end
 		if self._buiSpellHistoryQueueSize then
 			local value = tonumber(_G.BetterUIDB[self._buiSpellHistoryQueueSize._key]) or 6
 			self._buiSpellHistoryQueueSize:SetValue(value)
@@ -2272,6 +2325,9 @@ local function BuildPanelUI(panel)
 		end
 		if self._buiRefreshCooldownManagerEnabledState then
 			self._buiRefreshCooldownManagerEnabledState()
+		end
+		if self._buiRefreshGeneralUtilityEnabledState then
+			self._buiRefreshGeneralUtilityEnabledState()
 		end
 		if self._buiRefreshMerchantEnabledState then
 			self._buiRefreshMerchantEnabledState()

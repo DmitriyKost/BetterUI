@@ -153,6 +153,17 @@ Whirling Dragon Punch and Unity Within Heart of the Jade Serpent procs are not a
 
 ---
 
+## General Utility
+
+Independent, movable utility row for shared group cooldowns:
+
+* **Combat resurrection:** available shared charges and recharge time in raids and active Mythic+ runs.
+* **Bloodlust:** active buff duration, then the lockout cooldown, then a ready icon.
+
+Configure it under **Combat & Tracking → General Utility**. Unlock the row to show its drag handle and dim previews, then lock it after positioning. Icon size and spacing are adjustable, with a saved position and reset button. Enabled trackers keep stable slots as their visibility changes. The row works independently of the Cooldown Manager tweaks and Blizzard's Utility viewer position, visibility, and scale.
+
+---
+
 ## Performance Monitor
 
 Optional movable on-screen performance text showing:

@@ -66,6 +66,10 @@ local defaults = {
 	cooldownManagerPowerInfusion = true,
 	cooldownManagerBloodlustLockout = true,
 	cooldownManagerBattleRes = true,
+	enableGeneralUtility = true,
+	generalUtilityLocked = true,
+	generalUtilityIconSize = 40,
+	generalUtilitySpacing = 4,
 	enableSpellHistory = false,
 	spellHistoryLocked = false,
 	spellHistoryIconSize = 38,
@@ -181,6 +185,7 @@ function NS.ApplySettings()
 	ApplyFeature("DamageMeter", db.enableDamageMeter)
 	ApplyFeature("TotemFrame", db.enableTotemFrame)
 	ApplyFeature("CooldownManager", db.enableCooldownManager)
+	ApplyFeature("GeneralUtility", db.enableGeneralUtility)
 	ApplyFeature("ActionBarBorders", true)
 	ApplyFeature("ActionBarMacroText", true)
 	ApplyFeature("ActionBarClickThrough", true)
