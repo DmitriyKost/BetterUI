@@ -43,6 +43,7 @@ local countdownEnd, countdownDuration, countdownFrame, countdownBlock
 local countdownObjectives, countdownObjectivesAlpha
 local countdownClock, countdownClockAlpha
 local nativeTimerGeometry, pendingTimerGeometry
+local editModeShownTracker
 local RefreshTrackerStyle
 local StyleModule, InstallModuleHooks, InstallBlockHooks
 local SuppressDecor, RestoreDecor
@@ -68,6 +69,41 @@ local function IsAccessible(frame)
 	frame = Scrub(frame)
 	local kind = type(frame)
 	return (kind == "table" or kind == "userdata") and (not frame.IsForbidden or not frame:IsForbidden())
+end
+
+local function RestoreEditModeTrackerVisibility()
+	local tracker = editModeShownTracker
+	if not IsAccessible(tracker) then
+		editModeShownTracker = nil
+		return
+	end
+	-- Native Edit Mode exit normally updates visibility first. If objectives
+	-- appeared while editing, retain their now-populated tracker.
+	for _, module in ipairs(tracker.modules or {}) do
+		local height = Scrub(module:GetContentsHeight())
+		if type(height) ~= "number" or height > 0 then
+			editModeShownTracker = nil
+			return
+		end
+	end
+	if InCombatLockdown() and tracker.IsProtected and tracker:IsProtected() then return end
+	editModeShownTracker = nil
+	tracker:Hide()
+end
+
+local function RefreshEditModeTrackerVisibility()
+	local manager = _G.EditModeManagerFrame
+	if not TrackerFeature._enabled or not manager or not manager:IsEditModeActive() then
+		RestoreEditModeTrackerVisibility()
+		return
+	end
+	local tracker = _G.ObjectiveTrackerFrame
+	if not IsAccessible(tracker) or Scrub(tracker:IsShown()) ~= false or InCombatLockdown() then return end
+	if tracker.ShouldShowHeader and Scrub(tracker:ShouldShowHeader()) ~= true then return end
+	-- Entering Edit Mode highlights Selection, but does not refresh a hidden
+	-- empty container. Show only the existing frame; never run native layout.
+	editModeShownTracker = tracker
+	tracker:Show()
 end
 
 local function GetTrackerFontHeight(requested)
@@ -1176,6 +1212,7 @@ local function StyleContainers()
 	for container in pairs(manager and manager.containers or {}) do
 		StyleContainer(container)
 	end
+	RefreshEditModeTrackerVisibility()
 end
 
 RefreshTrackerStyle = function()
@@ -1327,11 +1364,14 @@ end
 function TrackerFeature:Disable()
 	if not self._enabled then return end
 	self._enabled = false
+	RestoreEditModeTrackerVisibility()
 	ResetPresentation()
 	RefreshTrackerStyle()
 end
 
 local eventFrame = CreateFrame("Frame")
+EventRegistry:RegisterCallback("EditMode.Enter", RefreshEditModeTrackerVisibility, eventFrame)
+EventRegistry:RegisterCallback("EditMode.Exit", RestoreEditModeTrackerVisibility, eventFrame)
 eventFrame:RegisterEvent("ADDON_LOADED")
 eventFrame:RegisterEvent("PLAYER_ENTERING_WORLD")
 eventFrame:RegisterEvent("PLAYER_REGEN_ENABLED")
@@ -1350,10 +1390,13 @@ eventFrame:SetScript("OnEvent", function(_, event, ...)
 				end
 			end)
 		end
-	elseif event == "PLAYER_REGEN_ENABLED" and pendingTimerGeometry then
-		pendingTimerGeometry = nil
-		RestoreTimerGeometry()
-		if Feature._enabled or TrackerFeature._enabled then RefreshTrackerStyle() end
+	elseif event == "PLAYER_REGEN_ENABLED" then
+		if pendingTimerGeometry then
+			pendingTimerGeometry = nil
+			RestoreTimerGeometry()
+			if Feature._enabled or TrackerFeature._enabled then RefreshTrackerStyle() end
+		end
+		RefreshEditModeTrackerVisibility()
 	elseif event == "PLAYER_ENTERING_WORLD" then
 		if Feature._enabled or TrackerFeature._enabled then
 			InstallHooks()
