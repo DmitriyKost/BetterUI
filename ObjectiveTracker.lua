@@ -24,6 +24,7 @@ local hookedFontColors = setmetatable({}, { __mode = "k" })
 local progressStates = setmetatable({}, { __mode = "k" })
 local hookedProgressBars = setmetatable({}, { __mode = "k" })
 local activeProgressBars = setmetatable({}, { __mode = "k" })
+local progressCriteriaIndices = setmetatable({}, { __mode = "k" })
 local styledLines = setmetatable({}, { __mode = "k" })
 local hookedModules = setmetatable({}, { __mode = "k" })
 local hookedBlocks = setmetatable({}, { __mode = "k" })
@@ -715,7 +716,20 @@ local function StyleProgressBar(progressBar)
 	state.styled = true
 end
 
+local function GetExactWeightedProgress(progressBar)
+	local criteriaIndex = Scrub(progressCriteriaIndices[progressBar])
+	if type(criteriaIndex) ~= "number" or not C_ScenarioInfo or not C_ScenarioInfo.GetCriteriaInfo then return nil end
+	local info = C_ScenarioInfo.GetCriteriaInfo(criteriaIndex)
+	if not info or (issecretvalue and issecretvalue(info)) or Scrub(info.isWeightedProgress) ~= true then return nil end
+	local quantityString = Scrub(info.quantityString)
+	if type(quantityString) ~= "string" then return nil end
+	local numericText = quantityString:match("%d+[.,]?%d*")
+	if not numericText then return nil end
+	return tonumber((numericText:gsub(",", ".")))
+end
+
 local function FormatProgressLabel(progressBar, percentage)
+	percentage = GetExactWeightedProgress(progressBar) or percentage
 	percentage = Scrub(percentage)
 	if type(percentage) ~= "number" then
 		return
@@ -1160,11 +1174,15 @@ InstallModuleHooks = function(module)
 	for _, definition in ipairs({ { "GetProgressBar", "usedProgressBars" }, { "GetTimerBar", "usedTimerBars" } }) do
 		local method, field = unpack(definition)
 		if type(module[method]) == "function" then
-			hooksecurefunc(module, method, function(self, key)
+			hooksecurefunc(module, method, function(self, key, ...)
 				key = Scrub(key)
 				if ShouldStyleModule(self) and key ~= nil then
 					local bar = self[field] and self[field][key]
 					if bar then
+						if method == "GetProgressBar" and self == _G.ScenarioObjectiveTracker then
+							local criteriaIndex = Scrub((...))
+							if type(criteriaIndex) == "number" then progressCriteriaIndices[bar] = criteriaIndex end
+						end
 						TrackProgressBar(bar, self)
 					end
 				end

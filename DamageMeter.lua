@@ -20,8 +20,13 @@ local headerSeparators = setmetatable({}, { __mode = "k" })
 local hookedEntries = setmetatable({}, { __mode = "k" })
 local hookedWindows = setmetatable({}, { __mode = "k" })
 local hookedScrollBoxes = setmetatable({}, { __mode = "k" })
+local entryNameOwners = setmetatable({}, { __mode = "k" })
+local entryNameStates = setmetatable({}, { __mode = "k" })
+local ownerNameMaps = setmetatable({}, { __mode = "k" })
+local entryNameTooltipHooks = setmetatable({}, { __mode = "k" })
 local ownerHooked = false
 local syncingWindowSizes = false
+local damageMeterFontProbe
 
 local function CaptureFont(fontString)
 	if not fontString then
@@ -44,7 +49,7 @@ local function CaptureFont(fontString)
 	}
 end
 
-local function ApplyFont(fontString, state)
+local function ApplyFont(fontString, state, heightScale)
 	if not fontString or not state or not state.size then
 		return
 	end
@@ -54,7 +59,7 @@ local function ApplyFont(fontString, state)
 		-- GetFont()'s current file drops Cyrillic and other language fallbacks.
 		local justifyH, justifyV = fontString:GetJustifyH(), fontString:GetJustifyV()
 		fontString:SetFontObject(fontObject)
-		fontString:SetTextHeight(state.size)
+		fontString:SetTextHeight(state.size * (heightScale or 1))
 		fontString:SetJustifyH(justifyH)
 		fontString:SetJustifyV(justifyV)
 		fontString:SetShadowOffset(0, 0)
@@ -294,6 +299,243 @@ local function EnsureEntryRegions(entry)
 	return regions
 end
 
+local function GetPublicPlayerIdentity(source)
+	local fullName = source and source.sourceName
+	if issecretvalue and issecretvalue(fullName) then return nil end
+	if fullName == nil then
+		fullName = source and source.name
+	end
+	local classFilename = source and source.classFilename
+	local isCreature = source and source.isCreature
+	if type(fullName) ~= "string" or (issecretvalue and issecretvalue(fullName))
+		or type(classFilename) ~= "string" or (issecretvalue and issecretvalue(classFilename))
+		or classFilename == "" or (issecretvalue and issecretvalue(isCreature)) or isCreature then
+		return nil
+	end
+	return fullName, classFilename
+end
+
+local function GetShortPlayerName(source)
+	local fullName = GetPublicPlayerIdentity(source)
+	if not fullName then return nil end
+	local shortName = Ambiguate and Ambiguate(fullName, "short") or fullName:match("^([^-]+)-") or fullName
+	if type(shortName) ~= "string" or (issecretvalue and issecretvalue(shortName)) then
+		return nil
+	end
+	return shortName, fullName
+end
+
+local function HasCyrillic(text)
+	return type(text) == "string" and text:find("[\208\209][\128-\191]") ~= nil
+end
+
+local function ApplyEntryNameFont(entry, force)
+	local visualState = entryStates[entry]
+	local fontState = visualState and (visualState.valueFont or visualState.nameFont)
+	local name = entry and entry.StatusBar and entry.StatusBar.Name
+	if not fontState or not name then return end
+	local nameState = entryNameStates[entry] or {}
+	entryNameStates[entry] = nameState
+	if force or not nameState.fontApplied then
+		ApplyFont(name, fontState)
+		nameState.fontApplied = true
+		nameState.fontDirty = true
+	end
+end
+
+local function NormalizeEntryNameHeight(entry, displayName)
+	local visualState = entryStates[entry]
+	local fontState = visualState and (visualState.valueFont or visualState.nameFont)
+	local name = entry and entry.StatusBar and entry.StatusBar.Name
+	if not fontState or not fontState.size or not name or not UIParent then return end
+	if not HasCyrillic(displayName) then
+		name:SetTextHeight(fontState.size)
+		return
+	end
+	if not damageMeterFontProbe then
+		damageMeterFontProbe = UIParent:CreateFontString(nil, "OVERLAY")
+	end
+	ApplyFont(damageMeterFontProbe, fontState)
+	damageMeterFontProbe:SetText("3. Dancingwind")
+	local targetHeight = damageMeterFontProbe:GetStringHeight()
+	damageMeterFontProbe:SetText(displayName)
+	local actualHeight = damageMeterFontProbe:GetStringHeight()
+	if (issecretvalue and (issecretvalue(targetHeight) or issecretvalue(actualHeight)))
+		or type(targetHeight) ~= "number" or type(actualHeight) ~= "number" or actualHeight <= 0 then
+		return
+	end
+	local correction = math.max(0.85, math.min(1.25, targetHeight / actualHeight))
+	name:SetTextHeight(fontState.size * correction)
+end
+
+local function RebuildOwnerNameMap(owner)
+	if not owner then return nil, false end
+	local provider = owner and owner.GetDataProvider and owner:GetDataProvider()
+	local map = ownerNameMaps[owner]
+	if not map then
+		map = { entries = setmetatable({}, { __mode = "k" }), generation = 0 }
+		ownerNameMaps[owner] = map
+	end
+	local size = provider and provider.GetSize and provider:GetSize() or 0
+	local changed = map.provider ~= provider or map.size ~= size
+	if not changed and provider and provider.EnumerateEntireRange then
+		for index, source in provider:EnumerateEntireRange() do
+			local fullName, classFilename = GetPublicPlayerIdentity(source)
+			if map.sourceNames[index] ~= (fullName or false) or map.sourceClasses[index] ~= (classFilename or false) then
+				changed = true
+				break
+			end
+		end
+	end
+	if not changed then return map, false end
+
+	map.provider, map.size, map.names = provider, size, {}
+	map.sourceNames, map.sourceClasses = {}, {}
+	map.generation = map.generation + 1
+	if provider and provider.EnumerateEntireRange then
+		for index, source in provider:EnumerateEntireRange() do
+			local shortName, fullName = GetShortPlayerName(source)
+			local _, classFilename = GetPublicPlayerIdentity(source)
+			map.sourceNames[index] = fullName or false
+			map.sourceClasses[index] = classFilename or false
+			if shortName then
+				local names = map.names[shortName]
+				if not names then
+					names = {}
+					map.names[shortName] = names
+				end
+				names[fullName] = true
+			end
+		end
+	end
+	return map, true
+end
+
+local function HasNameCollision(map, shortName)
+	local first
+	for fullName in pairs(map.names[shortName] or {}) do
+		if first and first ~= fullName then return true end
+		first = fullName
+	end
+	return false
+end
+
+local function GetEntryLabelState(entry)
+	local index, deathRecapID = entry.index, entry.deathRecapID
+	if (issecretvalue and issecretvalue(index)) or (issecretvalue and issecretvalue(deathRecapID)) then
+		return nil
+	end
+	if type(index) ~= "number" or (deathRecapID ~= nil and type(deathRecapID) ~= "number") then return nil end
+	return index, deathRecapID or 0
+end
+
+local function GetEntryNameAtlas(entry)
+	local classification = entry.classification
+	if not (issecretvalue and issecretvalue(classification)) then
+		if classification == "elite" or classification == "worldboss" then
+			return "nameplates-icon-elite-gold"
+		elseif classification == "rare" then
+			return "UI-HUD-UnitFrame-Target-PortraitOn-Boss-Rare-Star"
+		elseif classification == "rareelite" then
+			return "nameplates-icon-elite-silver"
+		end
+	end
+	local classColor, sourceType, faction = entry.isClassColorDesired, entry.sourceDisplayType, entry.factionGroup
+	if (issecretvalue and (issecretvalue(classColor) or issecretvalue(sourceType) or issecretvalue(faction)))
+		or not classColor or not Enum or not Enum.DamageMeterSourceDisplayType
+		or sourceType ~= Enum.DamageMeterSourceDisplayType.Enemy then
+		return nil
+	end
+	if PLAYER_FACTION_GROUP and faction == PLAYER_FACTION_GROUP[0] then return "HordeSymbol" end
+	if PLAYER_FACTION_GROUP and faction == PLAYER_FACTION_GROUP[1] then return "AllianceSymbol" end
+end
+
+local function FormatEntryLabel(entry, index, deathRecapID, name)
+	if deathRecapID ~= 0 then return name end
+	local atlas = GetEntryNameAtlas(entry)
+	if atlas and CreateAtlasMarkup then name = CreateAtlasMarkup(atlas) .. " " .. name end
+	if type(DAMAGE_METER_SOURCE_NAME) == "string" then return DAMAGE_METER_SOURCE_NAME:format(index, name) end
+	return ("%d. %s"):format(index, name)
+end
+
+local function RenderEntryName(entry, map, shortName, fullName, index, deathRecapID, syncScale)
+	if not Feature._enabled or not entry or not entry.StatusBar or not entry.StatusBar.Name then
+		return
+	end
+	local names = map.names[shortName]
+	if not (names and names[fullName]) then return end
+	local hasCollision = HasNameCollision(map, shortName)
+	local replacement = shortName
+	local state = entryNameStates[entry] or {}
+	entryNameStates[entry] = state
+	local textChanged = false
+	if state.renderedSourceName ~= fullName
+		or state.renderedIndex ~= index or state.renderedDeathRecapID ~= deathRecapID
+		or state.renderedGeneration ~= map.generation then
+		entry.StatusBar.Name:SetText(FormatEntryLabel(entry, index, deathRecapID, replacement))
+		state.renderedSourceName = fullName
+		state.renderedIndex = index
+		state.renderedDeathRecapID = deathRecapID
+		state.renderedGeneration = map.generation
+		textChanged = true
+	end
+	state.hasCollision = hasCollision
+	state.nativeLabel = FormatEntryLabel(entry, index, deathRecapID, fullName)
+	if textChanged or state.fontDirty then
+		NormalizeEntryNameHeight(entry, replacement)
+		state.fontDirty = nil
+	end
+end
+
+local function EnsureEntryNameTooltip(entry)
+	if entryNameTooltipHooks[entry] or not entry or not entry.HookScript then return end
+	entryNameTooltipHooks[entry] = true
+	entry:HookScript("OnEnter", function(frame)
+		if not Feature._enabled or not GameTooltip then return end
+		local state = entryNameStates[frame]
+		if not state or not state.hasCollision or type(state.fullName) ~= "string" then return end
+		GameTooltip:SetOwner(frame, "ANCHOR_RIGHT")
+		GameTooltip:SetText(state.fullName, 1, 1, 1)
+		GameTooltip:Show()
+	end)
+	entry:HookScript("OnLeave", function(frame)
+		if GameTooltip and GameTooltip.IsOwned and GameTooltip:IsOwned(frame) then GameTooltip:Hide() end
+	end)
+end
+
+local function RemoveEntryName(entry)
+	local state = entryNameStates[entry]
+	local map = state and state.map
+	if map then map.entries[entry] = nil end
+	entryNameStates[entry] = nil
+end
+
+local function UpdateEntryName(entry, syncScale)
+	local owner = entryNameOwners[entry]
+	local shortName, fullName = GetShortPlayerName(entry)
+	local index, deathRecapID = GetEntryLabelState(entry)
+	if not owner or not shortName or not index then
+		RemoveEntryName(entry)
+		return
+	end
+	local map = ownerNameMaps[owner]
+	if not map or map.provider ~= (owner.GetDataProvider and owner:GetDataProvider()) then return end
+	ApplyEntryNameFont(entry)
+	local state = entryNameStates[entry]
+	if state and state.map == map and state.shortName == shortName and state.fullName == fullName
+		and state.index == index and state.deathRecapID == deathRecapID and state.generation == map.generation then
+		if syncScale then RenderEntryName(entry, map, shortName, fullName, index, deathRecapID, true) end
+		return
+	end
+	if state and state.map == map then RemoveEntryName(entry) else entryNameStates[entry] = nil end
+	state = entryNameStates[entry] or {}
+	state.map, state.shortName, state.fullName = map, shortName, fullName
+	state.index, state.deathRecapID, state.generation = index, deathRecapID, map.generation
+	entryNameStates[entry] = state
+	map.entries[entry] = true
+	RenderEntryName(entry, map, shortName, fullName, index, deathRecapID, syncScale)
+end
+
 local function StyleEntry(entry, refreshNativeStyle)
 	if not Feature._enabled or not entry or not entry.StatusBar then
 		return
@@ -306,6 +548,7 @@ local function StyleEntry(entry, refreshNativeStyle)
 		RefreshEntryNativeStyle(entry, state)
 	end
 	local bar = entry.StatusBar
+	EnsureEntryNameTooltip(entry)
 	local fill = bar:GetStatusBarTexture()
 	SetSmoothAsset(fill)
 	if fill.SetSnapToPixelGrid then
@@ -320,8 +563,9 @@ local function StyleEntry(entry, refreshNativeStyle)
 	if bar.BackgroundEdge then
 		bar.BackgroundEdge:SetAlpha(0)
 	end
-	ApplyFont(bar.Name, state.nameFont)
+	ApplyEntryNameFont(entry, true)
 	ApplyFont(bar.Value, state.valueFont)
+	UpdateEntryName(entry, true)
 	local regions = EnsureEntryRegions(entry)
 	regions.background:Show()
 	-- Match Objective Tracker bars: a two-pixel edge overlaps the bar by one
@@ -349,6 +593,13 @@ local function RestoreEntry(entry, state)
 	RestoreTexture(bar.BackgroundEdge, state.backgroundEdge)
 	RestoreFont(bar.Name, state.nameFont)
 	RestoreFont(bar.Value, state.valueFont)
+	local nameState = entryNameStates[entry]
+	local _, fullName = GetShortPlayerName(entry)
+	local index, deathRecapID = GetEntryLabelState(entry)
+	local nativeLabel = fullName and index and FormatEntryLabel(entry, index, deathRecapID, fullName)
+		or nameState and nameState.nativeLabel
+	if nativeLabel then bar.Name:SetText(nativeLabel) end
+	RemoveEntryName(entry)
 	local regions = entryRegions[entry]
 	if regions then
 		regions.background:Hide()
@@ -384,6 +635,13 @@ local function HookEntry(entry)
 			StyleEntry(frame, false)
 		end)
 	end
+	if type(entry.UpdateName) == "function" then
+		hooksecurefunc(entry, "UpdateName", function(frame)
+			if Feature._enabled then
+				UpdateEntryName(frame)
+			end
+		end)
+	end
 end
 
 local function TrackEntry(entry)
@@ -405,9 +663,26 @@ local function HookScrollBox(scrollBox)
 				TrackEntry(frame)
 			end
 		end)
+		if ScrollUtil.AddInitializedFrameCallback then
+			ScrollUtil.AddInitializedFrameCallback(scrollBox, function(_, frame)
+				if Feature._enabled then
+					entryNameOwners[frame] = scrollBox
+					UpdateEntryName(frame, true)
+				end
+			end)
+		end
+		if ScrollUtil.AddReleasedFrameCallback then
+			ScrollUtil.AddReleasedFrameCallback(scrollBox, function(_, frame)
+				RemoveEntryName(frame)
+				entryNameOwners[frame] = nil
+			end)
+		end
 	end
 	if scrollBox.ForEachFrame then
-		scrollBox:ForEachFrame(TrackEntry)
+		scrollBox:ForEachFrame(function(frame)
+			entryNameOwners[frame] = scrollBox
+			TrackEntry(frame)
+		end)
 	end
 end
 
@@ -510,8 +785,17 @@ local function StyleSessionWindow(window)
 	local separator = EnsureHeaderSeparator(window)
 	separator:SetHeight(GetPixel(window))
 	separator:Show()
-	HookScrollBox(window.GetScrollBox and window:GetScrollBox())
-	TrackEntry(window.GetLocalPlayerEntry and window:GetLocalPlayerEntry())
+	local scrollBox = window.GetScrollBox and window:GetScrollBox()
+	HookScrollBox(scrollBox)
+	RebuildOwnerNameMap(scrollBox)
+	for entry, owner in pairs(entryNameOwners) do
+		if owner == scrollBox then UpdateEntryName(entry, true) end
+	end
+	local localPlayerEntry = window.GetLocalPlayerEntry and window:GetLocalPlayerEntry()
+	if localPlayerEntry then
+		entryNameOwners[localPlayerEntry] = scrollBox
+		TrackEntry(localPlayerEntry)
+	end
 	StyleSourceWindow(window.GetSourceWindow and window:GetSourceWindow())
 end
 
@@ -555,6 +839,18 @@ local function HookWindow(window)
 		if type(window[method]) == "function" then
 			hooksecurefunc(window, method, Restyle)
 		end
+	end
+	if type(window.Refresh) == "function" then
+		hooksecurefunc(window, "Refresh", function(frame)
+			if not Feature._enabled then return end
+			local owner = frame.GetScrollBox and frame:GetScrollBox()
+			local _, changed = RebuildOwnerNameMap(owner)
+			if changed then
+				for entry, entryOwner in pairs(entryNameOwners) do
+					if entryOwner == owner then UpdateEntryName(entry, true) end
+				end
+			end
+		end)
 	end
 	local sourceWindow = window.GetSourceWindow and window:GetSourceWindow()
 	if sourceWindow and not hookedWindows[sourceWindow] then

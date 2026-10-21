@@ -8,6 +8,8 @@
 
 Core.lua
 Settings.lua
+TalkingHead.lua
+Cinematics.lua
 StaggerBar.lua
 ChiBar.lua
 ComboPointBar.lua

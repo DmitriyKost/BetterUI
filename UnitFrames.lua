@@ -40,6 +40,8 @@ local castBarStates = setmetatable({}, { __mode = "k" })
 local nativeTextStates = setmetatable({}, { __mode = "k" })
 local powerMirrors = setmetatable({}, { __mode = "k" })
 local pendingCompactFrames = setmetatable({}, { __mode = "k" })
+local partyPlayerVisibilityStates = setmetatable({}, { __mode = "k" })
+local QueuePartyPlayerLayout
 
 local function IsEditModeActive()
 	return EditModeManagerFrame and EditModeManagerFrame.IsEditModeActive and EditModeManagerFrame:IsEditModeActive()
@@ -693,19 +695,19 @@ local function MirrorRegionVisibility(source, target)
 	end)
 end
 
-local function SyncAbsorbMirror(state)
-	local mirror = state.absorbMirror
-	if not mirror then
-		return
-	end
+local function SyncOneAbsorbMirror(state, mirror)
+	if not mirror then return end
 	-- Treat native geometry as opaque status-bar values. In particular, never
 	-- divide the mask width or pass it to a tainted geometry setter.
 	mirror.bar:SetMinMaxValues(0, state.sourceHealthBar:GetWidth())
 	mirror.bar:SetValue(mirror.mask:GetWidth())
 	mirror.bar:SetAlphaFromBoolean(mirror.source:IsShown())
-	if mirror.glow then
-		mirror.glow:SetAlphaFromBoolean(mirror.glowSource:IsShown())
-	end
+	if mirror.glow then mirror.glow:SetAlphaFromBoolean(mirror.glowSource:IsShown()) end
+end
+
+local function SyncAbsorbMirror(state)
+	SyncOneAbsorbMirror(state, state.absorbMirror)
+	SyncOneAbsorbMirror(state, state.healAbsorbMirror)
 end
 
 local function CreateAbsorbMirror(state, spec)
@@ -737,6 +739,40 @@ local function CreateAbsorbMirror(state, spec)
 	if glowSource then
 		local glow = state.healthBar:CreateTexture(nil, "OVERLAY", nil, 7)
 		glow:SetColorTexture(ABSORB_COLOR[1], ABSORB_COLOR[2], ABSORB_COLOR[3], 0.9)
+		mirror.glow, mirror.glowSource = glow, glowSource
+		MirrorRegionVisibility(glowSource, glow)
+	end
+	SyncAbsorbMirror(state)
+end
+
+local function CreateHealAbsorbMirror(state, spec)
+	local source = spec.healthBar.HealAbsorbBar or state.root.healAbsorbBar
+	if not source or not source.FillMask then return end
+
+	local bar = CreateFrame("StatusBar", nil, state.healthBar)
+	bar:EnableMouse(false)
+	bar:SetFrameLevel(state.healthBar:GetFrameLevel() + 2)
+	local healthFill = state.healthBar:GetStatusBarTexture()
+	bar:SetPoint("TOPRIGHT", healthFill, "TOPRIGHT")
+	bar:SetPoint("BOTTOMRIGHT", healthFill, "BOTTOMRIGHT")
+	bar:SetWidth(spec.width)
+	bar:SetReverseFill(true)
+	bar:SetStatusBarTexture(CAST_FILL_TEXTURE)
+	bar:SetStatusBarColor(unpack(HEAL_ABSORB_COLOR))
+	local mirror = { source = source, mask = source.FillMask, bar = bar }
+	state.healAbsorbMirror = mirror
+	MirrorRegionVisibility(source, bar)
+	hooksecurefunc(source.FillMask, "SetWidth", function(_, width)
+		if Feature._enabled then
+			bar:SetMinMaxValues(0, state.sourceHealthBar:GetWidth())
+			bar:SetValue(width)
+		end
+	end)
+
+	local glowSource = spec.healthBar.OverHealAbsorbGlow or state.root.overHealAbsorbGlow
+	if glowSource then
+		local glow = state.healthBar:CreateTexture(nil, "OVERLAY", nil, 7)
+		glow:SetColorTexture(HEAL_ABSORB_COLOR[1], HEAL_ABSORB_COLOR[2], HEAL_ABSORB_COLOR[3], 0.9)
 		mirror.glow, mirror.glowSource = glow, glowSource
 		MirrorRegionVisibility(glowSource, glow)
 	end
@@ -779,6 +815,13 @@ local function LayoutLegacyBorder(state)
 		glow:SetPoint("TOPRIGHT", state.healthBar, "TOPRIGHT", -size, -pixel)
 		glow:SetPoint("BOTTOMRIGHT", state.healthBar, "BOTTOMRIGHT", -size, pixel)
 		glow:SetWidth(2 * pixel)
+	end
+	local healAbsorbGlow = state.healAbsorbMirror and state.healAbsorbMirror.glow
+	if healAbsorbGlow then
+		healAbsorbGlow:ClearAllPoints()
+		healAbsorbGlow:SetPoint("TOPLEFT", state.healthBar, "TOPLEFT", size, -pixel)
+		healAbsorbGlow:SetPoint("BOTTOMLEFT", state.healthBar, "BOTTOMLEFT", size, pixel)
+		healAbsorbGlow:SetWidth(2 * pixel)
 	end
 end
 
@@ -885,6 +928,7 @@ local function CreateLegacyState(root, spec)
 	if not spec.nameOnly then
 		ApplyPowerColor(spec.powerBar, powerBar)
 		CreateAbsorbMirror(state, spec)
+		if root == _G.PlayerFrame then CreateHealAbsorbMirror(state, spec) end
 	end
 
 	for _, definition in ipairs(spec.texts or {}) do
@@ -978,8 +1022,9 @@ local function StyleLegacyFrame(root, spec)
 	end
 	if state.absorbMirror then
 		state.absorbMirror.bar:SetWidth(spec.width)
-		SyncAbsorbMirror(state)
 	end
+	if state.healAbsorbMirror then state.healAbsorbMirror.bar:SetWidth(spec.width) end
+	if state.absorbMirror or state.healAbsorbMirror then SyncAbsorbMirror(state) end
 	for _, definition in ipairs(spec.texts or {}) do
 		CreateTextMirror(state, definition[1], definition[2])
 	end
@@ -1631,10 +1676,12 @@ local function CaptureTexture(texture)
 	if not texture then
 		return nil
 	end
+	local left, right, top, bottom = texture:GetTexCoord()
+	left, right, top, bottom = Scrub(left), Scrub(right), Scrub(top), Scrub(bottom)
 	return {
-		atlas = texture:GetAtlas(),
-		texture = texture:GetTexture(),
-		texCoords = { texture:GetTexCoord() },
+		atlas = Scrub(texture:GetAtlas()),
+		texture = Scrub(texture:GetTexture()),
+		texCoords = left and right and top and bottom and { left, right, top, bottom } or nil,
 	}
 end
 
@@ -1652,18 +1699,19 @@ local function RestoreTexture(texture, state)
 	end
 end
 
-local function StyleCompactAbsorbTexture(texture, color, state)
+local function StyleCompactAbsorbTexture(texture, color, state, nativeAtlas)
 	if not texture then
 		return
 	end
 	if not state.absorbTextures[texture] then
-		local saved = CaptureTexture(texture)
-		saved.color = { texture:GetVertexColor() }
-		-- Native compact absorb atlases are configured with wrapping on both
-		-- axes. Restore that along with the artwork, color, and current UVs.
-		if saved.atlas == "raidframe-shield-fill" or saved.atlas == "raidframe-absorb-fill" then
-			saved.hWrapMode, saved.vWrapMode = "REPEAT", "REPEAT"
-		end
+		local red, green, blue, alpha = texture:GetVertexColor()
+		red, green, blue, alpha = Scrub(red), Scrub(green), Scrub(blue), Scrub(alpha)
+		local saved = {
+			atlas = nativeAtlas,
+			hWrapMode = "REPEAT",
+			vWrapMode = "REPEAT",
+			color = red and green and blue and alpha and { red, green, blue, alpha } or { 1, 1, 1, 1 },
+		}
 		state.absorbTextures[texture] = saved
 	end
 	texture:SetTexture(CAST_FILL_TEXTURE)
@@ -1672,8 +1720,8 @@ end
 
 local function StyleCompactAbsorbs(frame, state)
 	state.absorbTextures = state.absorbTextures or {}
-	StyleCompactAbsorbTexture(frame.totalAbsorb, ABSORB_COLOR, state)
-	StyleCompactAbsorbTexture(frame.myHealAbsorb, HEAL_ABSORB_COLOR, state)
+	StyleCompactAbsorbTexture(frame.totalAbsorb, ABSORB_COLOR, state, "raidframe-shield-fill")
+	StyleCompactAbsorbTexture(frame.myHealAbsorb, HEAL_ABSORB_COLOR, state, "raidframe-absorb-fill")
 	for _, key in ipairs({
 		"totalAbsorbOverlay", "TotalAbsorbLeftShadow",
 		"myHealAbsorbOverlay", "myHealAbsorbLeftShadow", "myHealAbsorbRightShadow",
@@ -1735,6 +1783,113 @@ local function IsSupportedCompactFrame(frame)
 		or name:find("^CompactArenaFrame")
 end
 
+local function ShouldHidePartyPlayerFrame(frame)
+	if not (_G.BetterUIDB and BetterUIDB.unitFramesHidePlayerPartyFrame)
+		or IsInRaid() or not IsInGroup() then
+		return false
+	end
+	local name = frame and frame.GetName and frame:GetName()
+	local unit = frame and Scrub(frame.unit)
+	return type(name) == "string" and name:find("^CompactPartyFrameMember") ~= nil and unit == "player"
+end
+
+local function UpdatePartyPlayerFrameVisibility(frame)
+	local name = frame and frame.GetName and frame:GetName()
+	if type(name) ~= "string" or not name:find("^CompactPartyFrameMember") then return end
+	local state = partyPlayerVisibilityStates[frame]
+	if not state and not (_G.BetterUIDB and BetterUIDB.unitFramesHidePlayerPartyFrame) then return end
+	if not state then
+		local mouseEnabled = Scrub(frame:IsMouseEnabled())
+		state = { mouseEnabled = type(mouseEnabled) == "boolean" and mouseEnabled or true }
+		partyPlayerVisibilityStates[frame] = state
+		hooksecurefunc(frame, "SetAlpha", function(self, alpha)
+			local current = partyPlayerVisibilityStates[self]
+			if not Feature._enabled or not current or not current.hidden or current.settingAlpha then return end
+			local publicAlpha = Scrub(alpha)
+			if type(publicAlpha) == "number" then current.nativeAlpha = publicAlpha end
+			current.settingAlpha = true
+			self:SetAlpha(0)
+			current.settingAlpha = false
+		end)
+	end
+
+	local hide = ShouldHidePartyPlayerFrame(frame)
+	if hide then
+		if not state.hidden then
+			local alpha = Scrub(frame:GetAlpha())
+			state.nativeAlpha = type(alpha) == "number" and alpha or 1
+			local mouseEnabled = Scrub(frame:IsMouseEnabled())
+			state.mouseEnabled = type(mouseEnabled) == "boolean" and mouseEnabled or true
+			state.hidden = true
+			frame:EnableMouse(false)
+		end
+		state.settingAlpha = true
+		frame:SetAlpha(0)
+		state.settingAlpha = false
+	elseif state.hidden then
+		state.hidden = false
+		state.settingAlpha = true
+		frame:SetAlpha(state.nativeAlpha or 1)
+		state.settingAlpha = false
+		frame:EnableMouse(state.mouseEnabled ~= false)
+	end
+	QueuePartyPlayerLayout()
+end
+
+local function RestorePartyPlayerFrameVisibility(frame)
+	local state = partyPlayerVisibilityStates[frame]
+	if not state or not state.hidden then return end
+	state.hidden = false
+	state.settingAlpha = true
+	frame:SetAlpha(state.nativeAlpha or 1)
+	state.settingAlpha = false
+	frame:EnableMouse(state.mouseEnabled ~= false)
+end
+
+local function LayoutCompactPartyMembers(skipPlayer)
+	local container = _G.CompactPartyFrame
+	local members = container and container.memberUnitFrames
+	if not members or InCombatLockdown() then
+		Feature._pendingApply = Feature._enabled and InCombatLockdown() or Feature._pendingApply
+		return
+	end
+	local titleHeight = container.title and Scrub(container.title:GetHeight())
+	if type(titleHeight) ~= "number" then return end
+	local horizontal = EditModeManagerFrame and EditModeManagerFrame.ShouldRaidFrameUseHorizontalRaidGroups
+		and EditModeManagerFrame:ShouldRaidFrameUseHorizontalRaidGroups(container.groupType)
+	local previous
+	for _, member in ipairs(members) do
+		local unit = Scrub(member.unit)
+		if not (skipPlayer and unit == "player") then
+			member:ClearAllPoints()
+			if not previous then
+				member:SetPoint(horizontal and "TOPLEFT" or "TOP", container,
+					horizontal and "TOPLEFT" or "TOP", 0, -titleHeight)
+			else
+				member:SetPoint(horizontal and "LEFT" or "TOP", previous,
+					horizontal and "RIGHT" or "BOTTOM", 0, 0)
+			end
+			previous = member
+		end
+	end
+	Feature._partyPlayerLayoutCompacted = skipPlayer and true or false
+end
+
+QueuePartyPlayerLayout = function()
+	local configured = _G.BetterUIDB and BetterUIDB.unitFramesHidePlayerPartyFrame
+	if not Feature._enabled or Feature._partyPlayerLayoutQueued
+		or (not configured and not Feature._partyPlayerLayoutCompacted) then return end
+	Feature._partyPlayerLayoutQueued = true
+	C_Timer.After(0, function()
+		Feature._partyPlayerLayoutQueued = false
+		if not Feature._enabled then return end
+		if InCombatLockdown() then Feature._pendingApply = true; return end
+		local hide = _G.BetterUIDB and BetterUIDB.unitFramesHidePlayerPartyFrame
+			and IsInGroup() and not IsInRaid()
+		LayoutCompactPartyMembers(hide and true or false)
+	end)
+end
+
 local function LayoutCompactBorder(frame, state)
 	EnsureCompactBorder(frame, state)
 	local pixel = GetPixelSize(frame)
@@ -1789,6 +1944,7 @@ local function StyleCompactFrame(frame)
 		state.powerBackground:SetColorTexture(unpack(BACKGROUND_COLOR))
 		compactStates[frame] = state
 	end
+	UpdatePartyPlayerFrameVisibility(frame)
 
 	healthTexture:SetTexture(BAR_TEXTURE)
 	healthTexture:SetTexCoord(0, 1, 0, 1)
@@ -1898,6 +2054,7 @@ local function RestoreCompactFrames()
 		region:SetShadowOffset(unpack(state.shadowOffset))
 	end
 	for frame, state in pairs(compactStates) do
+		RestorePartyPlayerFrameVisibility(frame)
 		RestoreTexture(frame.healthBar and frame.healthBar:GetStatusBarTexture(), state.healthTexture)
 		RestoreTexture(frame.powerBar and frame.powerBar:GetStatusBarTexture(), state.powerTexture)
 		for texture, saved in pairs(state.absorbTextures or {}) do
@@ -2008,6 +2165,13 @@ local function QueueApply()
 end
 
 local function InstallHooks()
+	local party = _G.CompactPartyFrame
+	if not Feature._partyLayoutHooked and party
+		and _G.BetterUIDB and BetterUIDB.unitFramesHidePlayerPartyFrame
+		and type(party.updateLayoutFunc) == "function" then
+		Feature._partyLayoutHooked = true
+		hooksecurefunc(party, "updateLayoutFunc", QueuePartyPlayerLayout)
+	end
 	if not Feature._spellbarCreationHooked and TargetFrameMixin and TargetFrameMixin.CreateSpellbar then
 		Feature._spellbarCreationHooked = true
 		hooksecurefunc(TargetFrameMixin, "CreateSpellbar", function(frame)
@@ -2053,12 +2217,14 @@ local function InstallHooks()
 end
 
 function Feature:Refresh()
+	InstallHooks()
 	QueueApply()
 end
 
 function Feature:Enable()
 	self._pendingDisable = false
 	if self._enabled then
+		InstallHooks()
 		QueueApply()
 		return
 	end
@@ -2096,6 +2262,7 @@ function Feature:Disable()
 	end
 	RestoreNativeRegions()
 	RestoreCompactFrames()
+	if self._partyPlayerLayoutCompacted then LayoutCompactPartyMembers(false) end
 	RestoreCastBars()
 end
 

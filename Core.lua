@@ -41,6 +41,14 @@ local defaults = {
 	unitFramesHidePlayerName = false,
 	unitFramesHidePlayerLevel = false,
 	unitFramesHideHighLevels = false,
+	unitFramesHidePlayerPartyFrame = false,
+	hideTalkingHeadInWorld = false,
+	hideTalkingHeadInDungeons = false,
+	hideTalkingHeadInRaids = false,
+	hideTalkingHeadInDelves = false,
+	hideTalkingHeadInPvP = false,
+	skipDungeonCinematics = false,
+	skipRaidCinematics = false,
 	enableStatueKill = true,
 	enableRoguePoisonReminder = true,
 	roguePoisonUsePvPSuggestions = false,
@@ -195,4 +203,7 @@ function NS.ApplySettings()
 	ApplyFeature("MythicPlusTweaks", db.enableMythicPlusTweaks)
 	ApplyFeature("MythicPlusTimer", db.enableMythicPlusTimer)
 	ApplyFeature("ObjectiveTracker", db.enableObjectiveTracker)
+	ApplyFeature("TalkingHead", db.hideTalkingHeadInWorld or db.hideTalkingHeadInDungeons
+		or db.hideTalkingHeadInRaids or db.hideTalkingHeadInDelves or db.hideTalkingHeadInPvP)
+	ApplyFeature("Cinematics", db.skipDungeonCinematics or db.skipRaidCinematics)
 end

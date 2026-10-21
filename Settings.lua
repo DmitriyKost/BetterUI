@@ -261,7 +261,7 @@ local SETTINGS_GROUPS = {
 	},
 	{
 		title = "Character & Utility",
-		sections = { "characterWindow", "equipmentAudit", "merchantAssistant", "performance" },
+		sections = { "characterWindow", "equipmentAudit", "merchantAssistant", "talkingHead", "performance" },
 	},
 }
 
@@ -748,6 +748,14 @@ local function BuildPanelUI(panel)
 			"Hide levels 90 and above",
 			"Hides numeric levels 90+ on reskinned unit frames, including level 91-93 enemies. Lower levels remain visible.",
 			"unitFramesHideHighLevels",
+			y
+		)
+		y = y - 30
+		panel._buiChecks[#panel._buiChecks + 1] = CreateCheckbox(
+			content,
+			"Hide your Party frame",
+			"Hides your own compact frame while in a party and moves the remaining native frames into the open slot. Raid groups are unaffected; protected layout changes wait for combat to end.",
+			"unitFramesHidePlayerPartyFrame",
 			y
 		)
 		y = y - 30
@@ -1952,6 +1960,70 @@ local function BuildPanelUI(panel)
 		panel._buiMerchantEnable:HookScript("OnClick", panel._buiRefreshMerchantEnabledState)
 		panel._buiMerchantAutoRepair:HookScript("OnClick", panel._buiRefreshMerchantEnabledState)
 		panel._buiRefreshMerchantEnabledState()
+		y = y - 30
+		section:SetContentHeight(-y + 4)
+	end
+
+	do
+		local section = CreateCollapsibleSection(panel, root, "talkingHead", "Dialogue & Cinematics")
+		local content = section.Content
+		local y = -4
+
+		panel._buiChecks[#panel._buiChecks + 1] = CreateCheckbox(
+			content,
+			"Hide in the world",
+			"Immediately dismisses Talking Head dialogue in non-instanced outdoor content.",
+			"hideTalkingHeadInWorld",
+			y
+		)
+		y = y - 30
+		panel._buiChecks[#panel._buiChecks + 1] = CreateCheckbox(
+			content,
+			"Hide in dungeons",
+			"Immediately dismisses Talking Head dialogue in party instances.",
+			"hideTalkingHeadInDungeons",
+			y
+		)
+		y = y - 30
+		panel._buiChecks[#panel._buiChecks + 1] = CreateCheckbox(
+			content,
+			"Hide in raids",
+			"Immediately dismisses Talking Head dialogue in raid instances.",
+			"hideTalkingHeadInRaids",
+			y
+		)
+		y = y - 30
+		panel._buiChecks[#panel._buiChecks + 1] = CreateCheckbox(
+			content,
+			"Hide in delves",
+			"Immediately dismisses Talking Head dialogue while a delve is in progress. Ordinary scenarios are unchanged.",
+			"hideTalkingHeadInDelves",
+			y
+		)
+		y = y - 30
+		panel._buiChecks[#panel._buiChecks + 1] = CreateCheckbox(
+			content,
+			"Hide in PvP",
+			"Immediately dismisses Talking Head dialogue in arenas and battlegrounds. Outdoor War Mode follows the world option.",
+			"hideTalkingHeadInPvP",
+			y
+		)
+		y = y - 30
+		panel._buiChecks[#panel._buiChecks + 1] = CreateCheckbox(
+			content,
+			"Skip dungeon cinematics",
+			"Skips cancellable in-engine cinematics and pre-rendered movies in party instances. Vehicle camera scenes are unchanged.",
+			"skipDungeonCinematics",
+			y
+		)
+		y = y - 30
+		panel._buiChecks[#panel._buiChecks + 1] = CreateCheckbox(
+			content,
+			"Skip raid cinematics",
+			"Skips cancellable in-engine cinematics and pre-rendered movies in raid instances. Vehicle camera scenes are unchanged.",
+			"skipRaidCinematics",
+			y
+		)
 		y = y - 30
 		section:SetContentHeight(-y + 4)
 	end
