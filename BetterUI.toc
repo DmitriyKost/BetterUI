@@ -5,14 +5,17 @@
 ## Version: 2.0.0
 ## IconTexture: Interface\AddOns\BetterUI\Keg_Icon
 ## SavedVariables: BetterUIDB
+## SavedVariablesPerCharacter: BetterUICharDB
+## X-BetterUI-Character-Settings: 1
 
 Core.lua
 Settings.lua
 TalkingHead.lua
 Cinematics.lua
+PersonalResourceDisplay.lua
+PersonalResourceBars.lua
 StaggerBar.lua
-ChiBar.lua
-ComboPointBar.lua
+ClassResourceBars.lua
 BlackOxStatueRemoval.lua
 RoguePoisonReminder.lua
 HealthBar.lua

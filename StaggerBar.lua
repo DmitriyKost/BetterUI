@@ -373,21 +373,13 @@ local function UpdateDisplay()
 	if not Feature._enabled or not state.styled or not IsBrewmaster() then
 		return
 	end
-
-	local source = RefreshSourceBar()
 	local target = state.target
 	local display = state.display
+	local source = state.source
 
 	if not source or not target or not display then
 		return
 	end
-
-	if target:GetAlpha() ~= 0 then
-		target:SetAlpha(0)
-	end
-
-	ApplyGeometry(display)
-	display:SetShown(target:IsShown())
 
 	local stagger = UnitStagger and UnitStagger("player")
 	local maxHealth = UnitHealthMax and UnitHealthMax("player")
@@ -403,11 +395,22 @@ local function UpdateDisplay()
 
 	if safeStagger == nil or safeMaxHealth == nil or safeMaxHealth <= 0 then
 		state.lastStagger, state.lastMaxHealth = nil, nil
-		state.leftText:SetText("")
-		state.rightText:SetText("")
-		display:SetValue(0)
+		display:Hide()
+		if not state.nativeFallback then
+			state.nativeFallback = true
+			target:SetAlpha(state.targetAlpha or 1)
+			source:SetAlpha(state.sourceAlpha or 1)
+			if state.sourceArea then state.sourceArea:SetAlpha(state.sourceAreaAlpha or 1) end
+		end
 		return
 	end
+
+	state.nativeFallback = false
+	source = RefreshSourceBar()
+	if not source then return end
+	if target:GetAlpha() ~= 0 then target:SetAlpha(0) end
+	ApplyGeometry(display)
+	display:SetShown(target:IsShown())
 	-- PRD calls SetValue every rendered frame, while UnitStagger is server-
 	-- confirmed data. Only compare values after the existing secrecy gate.
 	if state.lastStagger == safeStagger and state.lastMaxHealth == safeMaxHealth then return end
@@ -437,6 +440,7 @@ end
 
 local function RestoreFrames()
 	state.lastStagger, state.lastMaxHealth = nil, nil
+	state.nativeFallback = nil
 	if state.leftText then
 		state.leftText:Hide()
 		state.leftText:SetText("")
@@ -479,6 +483,9 @@ local function RestoreFrames()
 end
 
 local function TryAttach()
+	if NS.EnsurePersonalResourceDisplay and not NS.EnsurePersonalResourceDisplay({ altPower = true }) then
+		return false
+	end
 	if not LoadPersonalResourceDisplay() then
 		return false
 	end

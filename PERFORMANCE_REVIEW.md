@@ -99,11 +99,9 @@ suppression during paging. In-game combat-toggle validation is still required.
 
 ### Resource bars
 
-* `ChiBar.lua`: ignore explicitly unrelated power tokens for power/max-power
-  events. Keep Chi, missing/secret tokens, native update hooks and spec recovery.
-* `ComboPointBar.lua`: likewise ignore unrelated Energy/Mana notifications,
-  retaining combo-point updates and all charged-point notifications. Druid
-  form/display-power and maximum-point responsibilities are preserved.
+* `ClassResourceBars.lua`: the shared Chi/Combo engine ignores explicitly
+  unrelated power tokens while retaining missing/secret tokens, native update
+  hooks, charged points, and form/spec recovery.
 * `StaggerBar.lua`: the native PRD calls SetValue every rendered frame, while
   UnitStagger publishes server-confirmed samples. After the existing secrecy
   check, equal Stagger/max-health samples skip repeated formatting, status value

@@ -39,6 +39,9 @@ local compactStates = setmetatable({}, { __mode = "k" })
 local castBarStates = setmetatable({}, { __mode = "k" })
 local nativeTextStates = setmetatable({}, { __mode = "k" })
 local powerMirrors = setmetatable({}, { __mode = "k" })
+local selectedPowerSources = setmetatable({}, { __mode = "k" })
+local UpdateElementalPlayerPower
+local QueueElementalPlayerPower
 local pendingCompactFrames = setmetatable({}, { __mode = "k" })
 local partyPlayerVisibilityStates = setmetatable({}, { __mode = "k" })
 local QueuePartyPlayerLayout
@@ -98,6 +101,7 @@ local function HideNativeRegion(region, pauseInEditMode)
 			end
 		end)
 	else
+		if not state.active then state.alpha = region:GetAlpha() end
 		state.active = true
 	end
 
@@ -363,6 +367,8 @@ local function ApplyTextVisibility(mirror)
 		local level = tonumber(text)
 		hide = level ~= nil and level >= 90
 	end
+	if mirror.powerSource and selectedPowerSources[mirror.powerTarget]
+		and selectedPowerSources[mirror.powerTarget] ~= mirror.powerSource then hide = true end
 	mirror.target:SetShown(not hide)
 end
 
@@ -581,7 +587,7 @@ local function LayoutPlayerHealthText(state)
 	end
 end
 
-local function CreateTextMirror(state, source, role)
+local function CreateTextMirror(state, source, role, powerSource)
 	if not source or state.mirroredSources[source] then
 		return
 	end
@@ -593,6 +599,10 @@ local function CreateTextMirror(state, source, role)
 	local target = visibilityFrame:CreateFontString(nil, "OVERLAY")
 	AnchorMirror(target, role, state.healthBar, state.powerBar, state.holder)
 	local mirror = { source = source, target = target, role = role, root = state.root, visibilityFrame = visibilityFrame }
+	if role == "powerLeft" or role == "powerRight" or role == "powerCenter" then
+		mirror.powerSource = powerSource or state.sourcePowerBar
+		mirror.powerTarget = state.powerBar
+	end
 	state.mirrors[#state.mirrors + 1] = mirror
 	InstallTextHooks(mirror)
 	SyncText(mirror)
@@ -603,6 +613,7 @@ local function SyncStatusBar(source, target)
 	if not source or not target then
 		return
 	end
+	if selectedPowerSources[target] and selectedPowerSources[target] ~= source then return end
 	target:SetMinMaxValues(source:GetMinMaxValues())
 	target:SetValue(source:GetValue())
 	target:SetStatusBarColor(source:GetStatusBarColor())
@@ -610,6 +621,7 @@ local function SyncStatusBar(source, target)
 end
 
 local function ApplyPowerColor(source, target)
+	if selectedPowerSources[target] and selectedPowerSources[target] ~= source then return end
 	local info = source.overrideInfo
 		or (PowerBarColor and source.powerToken and PowerBarColor[source.powerToken])
 		or (PowerBarColor and source.powerType and PowerBarColor[source.powerType])
@@ -622,23 +634,26 @@ end
 
 local function InstallStatusBarHooks(source, target, barType, unitOverride, nameOnly)
 	local isPowerBar = barType == "power"
+	local function IsSelected()
+		return not isPowerBar or not selectedPowerSources[target] or selectedPowerSources[target] == source
+	end
 	if isPowerBar then
 		powerMirrors[source] = target
 	end
 	if not nameOnly then
 		hooksecurefunc(source, "SetMinMaxValues", function(_, minimum, maximum)
-			if Feature._enabled then
+			if Feature._enabled and (not isPowerBar or IsSelected()) then
 				target:SetMinMaxValues(minimum, maximum)
 			end
 		end)
 		hooksecurefunc(source, "SetValue", function(_, value, interpolation)
-			if Feature._enabled then
+			if Feature._enabled and (not isPowerBar or IsSelected()) then
 				target:SetValue(value, interpolation)
 			end
 		end)
 	end
 	hooksecurefunc(source, "SetStatusBarColor", function(_, ...)
-		if Feature._enabled then
+		if Feature._enabled and (not isPowerBar or IsSelected()) then
 			if isPowerBar then
 				ApplyPowerColor(source, target)
 			elseif barType == "health" then
@@ -650,21 +665,21 @@ local function InstallStatusBarHooks(source, target, barType, unitOverride, name
 	end)
 	if nameOnly then return end
 	hooksecurefunc(source, "Show", function()
-		if Feature._enabled then
+		if Feature._enabled and (not isPowerBar or IsSelected()) then
 			target:SetAlpha(1)
 		end
 	end)
 	hooksecurefunc(source, "Hide", function()
-		if Feature._enabled then
+		if Feature._enabled and (not isPowerBar or IsSelected()) then
 			target:SetAlpha(0)
 		end
 	end)
 	hooksecurefunc(source, "SetShown", function(_, shown)
-		if Feature._enabled then
+		if Feature._enabled and (not isPowerBar or IsSelected()) then
 			target:SetAlphaFromBoolean(shown)
 		end
 	end)
-	target:SetAlphaFromBoolean(source:IsShown())
+	if IsSelected() then target:SetAlphaFromBoolean(source:IsShown()) end
 	if isPowerBar then
 		ApplyPowerColor(source, target)
 	end
@@ -914,6 +929,7 @@ local function CreateLegacyState(root, spec)
 		indicators = {},
 		indicatorSources = setmetatable({}, { __mode = "k" }),
 		sourceHealthBar = spec.healthBar,
+		sourcePowerBar = spec.powerBar,
 		unit = spec.unit,
 	}
 	legacyStates[root] = state
@@ -1045,7 +1061,17 @@ local function StyleLegacyFrame(root, spec)
 			AnchorMirror(mirror.target, mirror.role, state.healthBar, state.powerBar, state.holder)
 		end
 		SyncText(mirror)
-		HideNativeRegion(mirror.source)
+		if not mirror.powerSource or mirror.powerSource == state.sourcePowerBar
+			or mirror.powerSource == state.elementalManaSource then
+			HideNativeRegion(mirror.source)
+		else
+			local hidden = hiddenRegions[mirror.source]
+			if hidden and hidden.active then
+				hidden.active, hidden.settingAlpha = false, true
+				mirror.source:SetAlpha(hidden.alpha)
+				hidden.settingAlpha = false
+			end
+		end
 	end
 	LayoutPlayerHealthText(state)
 	for _, mirror in ipairs(state.indicators) do
@@ -1070,6 +1096,7 @@ local function StyleLegacyFrame(root, spec)
 	end
 	LayoutLegacyBorder(state)
 	if spec.nameOnly then state.edges[5]:Hide() end
+	if root == _G.PlayerFrame then UpdateElementalPlayerPower(state) end
 end
 
 local function GetTargetSpec(frame)
@@ -1222,6 +1249,108 @@ local function GetPlayerSpec()
 			},
 		},
 	}
+end
+
+local elementalPRDHooks = setmetatable({}, { __mode = "k" })
+
+local function RestoreElementalManaRegions(state)
+	for _, region in ipairs(state.elementalManaRegions or {}) do
+		local saved = hiddenRegions[region]
+		if saved then
+			saved.active, saved.settingAlpha = false, true
+			region:SetAlpha(saved.alpha)
+			saved.settingAlpha = false
+		end
+	end
+	state.elementalManaRegions, state.elementalManaSource = nil, nil
+end
+
+local function IsElementalPlayer()
+	if UnitClassBase("player") ~= "SHAMAN" then return false end
+	local spec = GetSpecialization()
+	return spec and GetSpecializationInfo(spec) == 262
+end
+
+local function IsBalancePlayer()
+	if UnitClassBase("player") ~= "DRUID" then return false end
+	local spec = GetSpecialization()
+	return spec and GetSpecializationInfo(spec) == 102
+end
+
+local function InstallElementalPRDHooks()
+	local prd = _G.PersonalResourceDisplayFrame
+	if not Feature._enabled or not (IsElementalPlayer() or IsBalancePlayer())
+		or not prd or elementalPRDHooks[prd] then return end
+	elementalPRDHooks[prd] = true
+	for _, method in ipairs({ "UpdateShownState", "SetHidePower", "UpdatePowerBar" }) do
+		if type(prd[method]) == "function" then hooksecurefunc(prd, method, QueueElementalPlayerPower) end
+	end
+end
+
+UpdateElementalPlayerPower = function(state)
+	if not Feature._enabled or not state or state.root ~= _G.PlayerFrame then return end
+	local primary = state.sourcePowerBar
+	local elemental = IsElementalPlayer()
+	local balance = IsBalancePlayer()
+	local source = (elemental or balance) and _G.PlayerFrame.activeAlternatePowerBar
+	if source and ((source.IsForbidden and source:IsForbidden()) or Scrub(source.powerName) ~= "MANA") then source = nil end
+	if source then
+		state.elementalManaBindings = state.elementalManaBindings or setmetatable({}, { __mode = "k" })
+		if not state.elementalManaBindings[source] then
+			if InCombatLockdown() then
+				RestoreElementalManaRegions(state)
+				selectedPowerSources[state.powerBar] = primary
+				SyncStatusBar(primary, state.powerBar)
+				ApplyPowerColor(primary, state.powerBar)
+				Feature._pendingApply = true
+				return
+			end
+			selectedPowerSources[state.powerBar] = primary
+			InstallStatusBarHooks(source, state.powerBar, "power")
+			CreateTextMirror(state, source.TextString, "powerCenter", source)
+			CreateTextMirror(state, source.LeftText, "powerLeft", source)
+			CreateTextMirror(state, source.RightText, "powerRight", source)
+			state.elementalManaBindings[source] = true
+		end
+		if state.elementalManaSource ~= source then
+			RestoreElementalManaRegions(state)
+			local regions = { source }
+			CollectBarRegions(source, regions)
+			for _, key in ipairs({ "TextString", "LeftText", "RightText" }) do
+				if source[key] then regions[#regions + 1] = source[key] end
+			end
+			state.elementalManaSource, state.elementalManaRegions = source, regions
+		end
+		for _, region in ipairs(state.elementalManaRegions) do HideNativeRegion(region) end
+		InstallElementalPRDHooks()
+	else
+		RestoreElementalManaRegions(state)
+	end
+	-- No other class, spec, frame, or PRD preference is modified by this route.
+	if not state.elementalManaBindings then return end
+	local prd = _G.PersonalResourceDisplayFrame
+	local routedPowerType = elemental and Enum.PowerType.Maelstrom
+		or (balance and Enum.PowerType.LunarPower)
+	local primaryResourceVisible = source and routedPowerType and prd and prd.PowerBar
+		and Scrub(prd.powerType) == routedPowerType
+		and Scrub(prd:IsVisible()) == true and Scrub(prd.PowerBar:IsShown()) == true
+	local selected = primaryResourceVisible and source or primary
+	selectedPowerSources[state.powerBar] = selected
+	SyncStatusBar(selected, state.powerBar)
+	ApplyPowerColor(selected, state.powerBar)
+	for _, mirror in ipairs(state.mirrors) do
+		if mirror.powerSource then SyncText(mirror) end
+	end
+end
+
+QueueElementalPlayerPower = function()
+	if not Feature._enabled or not (IsElementalPlayer() or IsBalancePlayer())
+		or Feature._elementalPowerQueued then return end
+	Feature._elementalPowerQueued = true
+	C_Timer.After(0, function()
+		Feature._elementalPowerQueued = false
+		if Feature._enabled then UpdateElementalPlayerPower(legacyStates[_G.PlayerFrame]) end
+	end)
 end
 
 local function GetSmallSpec(frame, isPet)
@@ -2286,6 +2415,11 @@ eventFrame:RegisterEvent("UI_SCALE_CHANGED")
 eventFrame:RegisterEvent("DISPLAY_SIZE_CHANGED")
 eventFrame:SetScript("OnEvent", function(_, event, addonName)
 	if event == "ADDON_LOADED" then
+		if addonName == "Blizzard_PersonalResourceDisplay" then
+			InstallElementalPRDHooks()
+			QueueElementalPlayerPower()
+			return
+		end
 		if addonName == ADDON_NAME or addonName == "Blizzard_UnitFrame" or addonName == "Blizzard_CompactRaidFrames" then
 			InstallHooks()
 			QueueApply()

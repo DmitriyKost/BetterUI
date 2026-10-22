@@ -2,6 +2,117 @@
 
 Better UI provides quality-of-life improvements and lightweight reskins for selected parts of the default Blizzard UI.
 
+> [!IMPORTANT]
+> **Alpha preview:** all-class Personal Resource Display support is implemented,
+> but it has not yet completed live combat testing across every class and
+> specialization. Treat these resource features as experimental during the
+> version 2 development cycle and report class/spec-specific issues.
+
+Top-level features are opt-in on new installations. Existing choices are preserved when defaults or storage change.
+
+### Character-specific settings
+
+Personal resources (PRD, segmented points, and Stagger), Cooldown Manager,
+General Utility, Spell History, poison reminders, statue removal, and Totem
+positioning are saved per character in `BetterUICharDB`. Their toggles, sizes,
+positions, tracked-bar colors, and related options are independent between alts.
+General unit/cast-frame styling, objective/damage meters, aura blacklists,
+merchant/social tools, and other general options remain account-wide in
+`BetterUIDB`.
+
+On first login after this update, each character receives a deep copy of the
+previous account-wide class/combat settings. An account-side `characterDefaults`
+snapshot preserves those original choices for characters not yet migrated;
+subsequent changes never update that snapshot or another character's profile.
+Existing character profiles are not overwritten. Fully restart WoW to activate
+the new per-character SavedVariables declaration; a cached old manifest keeps
+the account-wide behavior until restart rather than moving data into an
+unregistered variable.
+
+### Personal resources — class coverage
+
+**Frames & Visuals → Continuous Resource Bars** adds optional flat styling for
+Blizzard's native Health, Primary Power, and Alternate Power bars. Health and
+power styling applies to every class, including Mana, Rage, Energy, Focus,
+Runic Power, Fury, Insanity, and Maelstrom. Blizzard continues to own values,
+power colors, vehicle/form changes, heal/absorb predictions, text, and Edit Mode size,
+position, opacity, and combat visibility.
+
+The styled health fill uses the player's class color. Power bars retain their
+native resource colors; disabling the skin restores the latest native health tint.
+Health and primary power use the same `Smooth.tga` fill as the unit-frame reskin.
+
+Primary and secondary bars share Blizzard's Edit Mode bar-width, power-height,
+and padding controls.
+
+BetterUI's **Continuous Resource Bars** section also exposes per-character
+**PRD width (100–300, in 1-unit steps)**, **Health height (10–30)**, and
+**Power / secondary height (10–30)**. These write only the active custom Edit
+Mode layout's corresponding size settings through Blizzard's API; they do not
+unhide bars, move the display, or change opacity. Native presets must be copied
+to a custom layout before these size controls become available. Untouched
+controls follow the current native sizes; once customized, the character's
+saved sizes are reapplied on login or layout changes. Native Edit Mode size
+edits update existing BetterUI overrides when saved. Changes wait for combat
+and active Edit Mode editing to finish.
+
+Continuous resources are distinct from segmented points:
+
+| Specialization | Primary resource | Native secondary continuous bar |
+| --- | --- | --- |
+| Elemental Shaman | Maelstrom | None in this Retail PRD implementation |
+| Shadow Priest | Insanity | Mana |
+| Balance Druid | Astral Power | Mana stays on the player frame; hidden in PRD |
+| Augmentation Evoker | Mana | Ebon Might (Essence remains segmented) |
+| Devourer Demon Hunter | Fury | Soul Fragment progress |
+| Brewmaster Monk | Energy | Stagger |
+
+Maelstrom is covered by the **Primary resource** option; it is not a separate
+alternate-power bar. BetterUI does not invent a duplicate resource or a second
+Mana bar for Elemental. For Druids, PRD continuous bars are reserved for
+Balance Astral Power: Balance Mana stays on the player frame, and Feral Energy,
+Guardian Rage, Restoration Mana, and Balance form resources do not appear in
+PRD. Segmented Cat Combo Points remain independent. Blizzard remains the data
+owner and continues arranging the native bars.
+Enhanced Stagger is available in the same section, independently enabled, with
+its uncapped text, severity palette, and existing custom dimensions preserved.
+
+**Class Tools → Segmented Resources** groups all rectangular class-point
+displays and their common appearance controls:
+
+| Class | Secondary-resource coverage |
+| --- | --- |
+| Death Knight | Six independent Rune recharge fills, in native Rune order; duplicate player-frame Runes are suppressed while the replacement is active |
+| Druid | Combo Points through the existing Combo Points option; native alternate power when available |
+| Evoker | Essence, including partial recharge |
+| Mage | Arcane Charges for Arcane specialization |
+| Monk | Existing Windwalker Chi and Brewmaster Stagger options |
+| Paladin | Holy Power |
+| Rogue | Existing Combo Points; empty supercharged slots receive a blue inner outline and fill blue only when occupied |
+| Warlock | Soul Shards, including Destruction's fractional shards |
+| Demon Hunter, Hunter, Priest, Shaman, Warrior | Native primary/alternate power styling; no invented secondary-point bar |
+
+Chi, Combo Points, Holy Power, Arcane Charges, Shards, Runes, and Essence share
+one width, height, and segment-spacing configuration. Their existing enable
+choices are preserved. Shared dimensions initialize once from the current
+class's previous settings, falling back to another saved segmented layout or
+the defaults when none exist. Existing shared values are never overwritten.
+Stagger remains separate because it is a continuous bar with its own text.
+Rune/Essence refresh work runs only while a visible resource is recharging:
+Rune fills update every rendered frame, while Essence retains 20 Hz sampling.
+Rune readiness comes from each individual cooldown, including depleted Runes
+waiting for a recharge slot, rather than the aggregate `UnitPower` count.
+Other resources are event-driven. Restricted secondary-resource values fall
+back to Blizzard's native display. This is coverage of native resources, not
+new aura/proc trackers such as Icicles or Maelstrom Weapon.
+
+All new master toggles default off. Enabling the corresponding health or power
+styling through a checkbox also enables that Blizzard bar once. Hiding it
+afterward in Blizzard Edit Mode is respected across reloads, layout updates,
+and spec changes. Enabling only secondary resources does not reveal unrelated
+health/power bars. Cross-class combat testing is required
+before treating this coverage as release-validated.
+
 **Version 2.0:** Better UI is no longer limited to small default-UI tweaks. It now also reskins selected interface elements while preserving Blizzard's underlying behavior, positioning systems, and update logic.
 
 The addon is modular, so individual features can be enabled or disabled from the in-game settings panel.
@@ -35,6 +146,8 @@ Blizzard’s default stagger bar caps the displayed stagger amount at 100% of yo
 
 BetterUI replaces the Personal Resource Display Stagger bar with a configurable rectangular display, adds the true uncapped percentage and pool value, and hides the duplicate player-frame Stagger bar while enabled. Width, height, and font size are configurable.
 
+Enabling a Personal Resource Display replacement also enables Blizzard's master display setting and the specific Edit Mode component it requires. Existing Always/In Combat visibility is preserved; a fully hidden display changes to Always. Unrelated Health and Power visibility settings are not changed, and enabled prerequisites remain visible in Blizzard settings after the BetterUI feature is disabled.
+
 ---
 
 ### Black Ox Statue Removal Button
@@ -56,13 +169,13 @@ Creates safe clickable buttons that allow quick Black Ox Statue removal using ma
 
 ### Segmented Chi Display
 
-BetterUI can replace Personal Resource Display's circular Chi points with five or six rectangular segments. Filled segments use the native cyan Chi palette, empty segments use its bronze accents, and width, height, and spacing are configurable.
+BetterUI can replace Personal Resource Display's circular Chi points with five or six rectangular segments. Filled segments use the cyan Chi palette and empty segments use charcoal. Enable Chi and configure the shared width, height, and spacing under **Class Tools → Segmented Resources**.
 
 ---
 
 ## Rogue and Druid Combo Points
 
-BetterUI can replace Personal Resource Display's Combo Points with configurable rectangular segments. Active points use the classic red palette, Rogue supercharged points use blue, and empty points use a charcoal background.
+BetterUI can replace Personal Resource Display's Combo Points with rectangular segments. Active points use the classic red palette, empty supercharged Rogue slots use a blue inner outline, occupied supercharged slots fill blue, and ordinary empty points use a charcoal background. Enable Combo Points and configure the shared dimensions under **Class Tools → Segmented Resources**.
 
 ---
 
@@ -96,6 +209,14 @@ Optional rectangular styling for Blizzard's player cast bar. The spell name and 
 
 The Unit Frames settings include separate options to hide the Player frame's name or level, to hide your own compact frame while in a party, and to hide numeric levels 90 and above across reskinned unit frames (including level 91–93 enemies). These options are off by default; lower levels remain visible with only the 90+ filter enabled. The party option compacts the remaining native frames toward the top or left, never affects raid groups, and defers protected anchor changes during combat.
 
+For Elemental Shaman and Balance Druid, the styled Player power row shows the
+primary resource while the PRD power bar is hidden, then switches to Mana while
+PRD displays Maelstrom or Astral Power. The separate native Mana strip is
+suppressed. Cat/Bear/Travel forms fall back to their normal player-frame
+resource while PRD continuous bars stay hidden. Routing follows PRD visibility,
+uses addon-owned mirrors, and preserves native values and unit bindings. Other
+classes/specs and Target/Focus frames retain their normal resource selection.
+
 Names, levels, values, status labels, and attached cast names use white outlined text. Leader and combat indicators align within the bars' horizontal bounds, just above and below the content. When the Player frame's name and level are both hidden, its health readouts are vertically centered with symmetric left/right insets.
 
 Compact Party/Raid/Arena frames retain Blizzard's native health-color decisions. Their styling is queued after native setup and pauses during Edit Mode rebuilds; BetterUI does not override their native health-color update function.
@@ -110,7 +231,7 @@ Talking Head dialogue can be dismissed independently in outdoor world content, d
 
 Filters the default Player Buff and Debuff frames using independent lists and toggles. Find it under **Player Aura Blacklist** in BetterUI settings, then select **Buff blacklist** or **Debuff blacklist**. Entries show spell icons, localized names, secondary spell IDs, and hover tooltips. Add a spell by name or ID, or remove individual entries with **Remove**. Changes save immediately. **Restore defaults** and **Clear list** affect only the selected list.
 
-Enabled by default. The Buffs list starts empty. The Debuffs list covers Bloodlust-family lockouts (Exhaustion, Sated, Temporal Displacement, Insanity, and Fatigued variants) plus PvP/Dungeon Deserter penalties; the previously configured list is retained here. Active Bloodlust buffs, resurrection sickness, and encounter mechanics are not excluded by default.
+Disabled by default on new installations. The Buffs list starts empty. The configured Debuffs list covers Bloodlust-family lockouts (Exhaustion, Sated, Temporal Displacement, Insanity, and Fatigued variants) plus PvP/Dungeon Deserter penalties; the previously configured list is retained here. Active Bloodlust buffs, resurrection sickness, and encounter mechanics are not excluded by default.
 
 Player debuffs use Blizzard's native aura container with an `excludeSpellIDs` list containing only `NeverSecret` spells. Blizzard evaluates these exclusions inside its secure aura renderer, so Bloodlust lockouts stay filtered during combat, encounters, active keys, and PvP restrictions without addon-side indexed aura queries. The filtered grid retains Blizzard's icon artwork, duration text, stack counts, dispel borders, tooltips, and Edit Mode position, scale, spacing, and growth directions. Private and restricted debuffs remain Blizzard-rendered in the grid; the original deadly-debuff warnings remain active. The original debuff grid and private anchors return when filtering is disabled or Edit Mode opens. Initial setup and display/layout changes wait until combat ends; an already configured container keeps tracking auras during combat.
 
@@ -205,7 +326,7 @@ All merchant actions are disabled by default.
 - Separates tracker sections with subtle charcoal header strips and fine separators.
 - Follows Blizzard Edit Mode's text-size and background-opacity controls, and inherits the tracker's native positioning, height, and scale.
 - Preserves native quest interactions, links, item actions, widget colors, and timer warnings. Changes only rendered regions, with no native layout/dirty calls or addon polling.
-- Enabled by default under **Frames & Visuals → Objective Tracker**. Mythic+ timer enhancements remain independently configurable under **Combat & Tracking → Mythic+**.
+- Available under **Frames & Visuals → Objective Tracker** and disabled by default on new installations. Mythic+ timer enhancements remain independently configurable under **Combat & Tracking → Mythic+**.
 
 ---
 

@@ -16,28 +16,44 @@ local function section(source, first, following)
 	return source:sub(start, finish - 1)
 end
 
+local function countLegacyPower(source, powerToken)
+	local env = setmetatable({ Feature = {} }, { __index = _G })
+	local calls = 0
+	env.UpdateDisplay = function() calls = calls + 1 end
+	env.ApplyDesiredState = function() end
+	env.issecretvalue = function(value) return type(value) == 'table' end
+	local driver = { RegisterEvent = function() end, RegisterUnitEvent = function() end, SetScript = function(self, _, callback) self.callback = callback end }
+	env.CreateFrame = function() return driver end
+	local text = section(source, 'local driver = CreateFrame(', 'if NS.OnSettingChanged then')
+	local loader = assert(loadstring(text)); setfenv(loader, env); loader()
+	for _ = 1, 20 do driver.callback(driver, 'UNIT_POWER_UPDATE', 'player', 'ENERGY') end
+	local unrelated = calls
+	driver.callback(driver, 'UNIT_POWER_UPDATE', 'player', powerToken)
+	driver.callback(driver, 'UNIT_MAXPOWER', 'player', powerToken)
+	driver.callback(driver, 'UNIT_POWER_UPDATE', 'player', {})
+	assert(calls == unrelated + 3, 'Relevant/unknown power events were lost')
+	return unrelated
+end
+
+local sharedResourceSource = read(root .. 'ClassResourceBars.lua')
+local sharedResourceSection = section(sharedResourceSource,
+	'local function ShouldUpdateForPowerEvent(', 'for _, resourceConfig in ipairs(resources) do')
+local sharedEnv = setmetatable({ issecretvalue = function(value) return type(value) == 'table' end }, { __index = _G })
+local sharedLoader = assert(loadstring(sharedResourceSection .. '\nreturn ShouldUpdateForPowerEvent'))
+setfenv(sharedLoader, sharedEnv)
+local shouldUpdate = sharedLoader()
 for _, spec in ipairs({ { 'ChiBar.lua', 'CHI' }, { 'ComboPointBar.lua', 'COMBO_POINTS' } }) do
-	local function countPower(source)
-		local env = setmetatable({ Feature = {} }, { __index = _G })
-		local calls = 0
-		env.UpdateDisplay = function() calls = calls + 1 end
-		env.ApplyDesiredState = function() end
-		env.issecretvalue = function(value) return type(value) == 'table' end
-		local driver = { RegisterEvent = function() end, RegisterUnitEvent = function() end, SetScript = function(self, _, callback) self.callback = callback end }
-		env.CreateFrame = function() return driver end
-		local text = section(source, 'local driver = CreateFrame(', 'if NS.OnSettingChanged then')
-		local loader = assert(loadstring(text)); setfenv(loader, env); loader()
-		for _ = 1, 20 do driver.callback(driver, 'UNIT_POWER_UPDATE', 'player', 'ENERGY') end
-		local unrelated = calls
-		driver.callback(driver, 'UNIT_POWER_UPDATE', 'player', spec[2])
-		driver.callback(driver, 'UNIT_MAXPOWER', 'player', spec[2])
-		driver.callback(driver, 'UNIT_POWER_UPDATE', 'player', {})
-		assert(calls == unrelated + 3, 'Relevant/unknown power events were lost')
-		return unrelated
-	end
-	local before, after = countPower(old(spec[1])), countPower(read(root .. spec[1]))
+	local before = countLegacyPower(old(spec[1]), spec[2])
+	local resource = { powerToken = spec[2], usesFrequentPower = spec[2] == 'COMBO_POINTS' }
+	local after = 0
+	for _ = 1, 20 do if shouldUpdate(resource, 'UNIT_POWER_UPDATE', 'ENERGY') then after = after + 1 end end
+	assert(shouldUpdate(resource, 'UNIT_POWER_UPDATE', spec[2]), 'Relevant power event was lost')
+	assert(shouldUpdate(resource, 'UNIT_POWER_UPDATE', nil), 'Unknown power event was lost')
+	assert(shouldUpdate(resource, 'UNIT_POWER_UPDATE', {}), 'Secret power event was lost')
+	assert(shouldUpdate(resource, 'UNIT_POWER_FREQUENT', spec[2]) == resource.usesFrequentPower,
+		'Frequent-power event policy does not match the resource adapter')
 	assert(before == 20 and after == 0, 'Unrelated power triggers still redraw resource bars')
-	print(('PASS %s: unrelated energy-event redraws %d -> %d; own-resource and secret/unknown payloads preserved'):format(spec[1], before, after))
+	print(('PASS %s -> ClassResourceBars.lua: unrelated energy-event redraws %d -> %d; own-resource and secret/unknown payloads preserved'):format(spec[1], before, after))
 end
 
 local function countSourceRows(source)
@@ -73,18 +89,25 @@ local oldPortal = portalRefresh(old('MythicPlusTweaks.lua'))
 local newPortal, cools = portalRefresh(read(root .. 'MythicPlusTweaks.lua'))
 assert(oldPortal == 4 and newPortal == 0 and cools == 4, 'Portal cooldown change still performs full stats/security styling')
 print('PASS portal cooldown event: full icon refreshes 4 -> 0; four cooldown updates retained')
-local function staggerFrames(source)
+local function staggerFrames(source, verifyFallback)
 	local updates, current, maximum = 0, 100, 1000
-	local state = { styled = true, target = {}, display = {}, leftText = {}, rightText = {} }
-	function state.target:GetAlpha() return 0 end
+	local native = { alpha = 0 }
+	local state = { styled = true, source = native, sourceAlpha = 1, targetAlpha = 1,
+		target = { alpha = 0 }, display = { shown = true }, leftText = {}, rightText = {} }
+	function native:GetAlpha() return self.alpha end
+	function native:SetAlpha(alpha) self.alpha = alpha end
+	function state.target:GetAlpha() return self.alpha end
+	function state.target:SetAlpha(alpha) self.alpha = alpha end
 	function state.target:IsShown() return true end
-	function state.display:SetShown() end
+	function state.display:SetShown(shown) self.shown = shown end
+	function state.display:Hide() self.shown = false end
 	function state.display:SetValue() updates = updates + 1 end
 	function state.display:SetMinMaxValues() end
 	function state.leftText:SetText() end
 	function state.rightText:SetText() end
 	local env = setmetatable({ state = state, Feature = { _enabled = true } }, { __index = _G })
-	env.IsBrewmaster, env.RefreshSourceBar = function() return true end, function() return {} end
+	env.IsBrewmaster = function() return true end
+	env.RefreshSourceBar = function() native.alpha = 0; return native end
 	env.ApplyGeometry, env.ApplyStaggerColor = function() end, function() end
 	env.UnitStagger, env.UnitHealthMax = function() return current end, function() return maximum end
 	env.FormatStagger = tostring
@@ -95,11 +118,15 @@ local function staggerFrames(source)
 	local initial = updates
 	current = 200; update(); assert(updates == initial + 1, 'Changed Stagger did not redraw')
 	current = {}; update(); local cleared = updates
+	if verifyFallback then
+		assert(state.target.alpha == 1 and native.alpha == 1 and not state.display.shown,
+			'Restricted Stagger left native and replacement displays hidden')
+	end
 	current = 200; update(); assert(updates == cleared + 1, 'Same value after restriction did not redraw')
 	maximum = 2000; local before = updates; update(); assert(updates == before + 1, 'Max-health changes were lost')
 	return initial
 end
-assert(staggerFrames(old('StaggerBar.lua')) == 20 and staggerFrames(read(root .. 'StaggerBar.lua')) == 1, 'Unchanged public Stagger values still reformat/redraw')
+assert(staggerFrames(old('StaggerBar.lua')) == 20 and staggerFrames(read(root .. 'StaggerBar.lua'), true) == 1, 'Unchanged public Stagger values still reformat/redraw')
 print('PASS Stagger stable samples: data redraws 20 -> 1; changed pool, maximum health and secrecy transitions retained')
 
 local function containerStyles(source)

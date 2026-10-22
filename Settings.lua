@@ -249,7 +249,7 @@ local LEGACY_SECTION_KEYS = {
 local SETTINGS_GROUPS = {
 	{
 		title = "Frames & Visuals",
-		sections = { "unitFrames", "playerCastBar", "bossAbilities", "damageMeter", "objectiveTracker", "totemFrame", "actionBars", "social" },
+		sections = { "unitFrames", "continuousResources", "playerCastBar", "bossAbilities", "damageMeter", "objectiveTracker", "totemFrame", "actionBars", "social" },
 	},
 	{
 		title = "Combat & Tracking",
@@ -257,7 +257,7 @@ local SETTINGS_GROUPS = {
 	},
 	{
 		title = "Class Tools",
-		sections = { "brewmaster", "windwalker", "rogue", "comboPoints" },
+		sections = { "segmentedResources", "brewmaster", "rogue" },
 	},
 	{
 		title = "Character & Utility",
@@ -404,7 +404,7 @@ local function BuildPanelUI(panel)
 
 	local sub = root:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
 	sub:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -8)
-	sub:SetText("Quality-of-life tools and lightweight UI reskins.")
+	sub:SetText("Personal resources and selected class/combat tools are per character; other settings are account-wide.")
 
 	panel._buiChecks = {}
 	panel._buiActionBarChecks = {}
@@ -440,11 +440,95 @@ local function BuildPanelUI(panel)
 	end
 
 	do
-		local section = CreateCollapsibleSection(panel, root, "brewmaster", "Brewmaster")
+		local section = CreateCollapsibleSection(panel, root, "continuousResources", "Continuous Resource Bars")
 		local content = section.Content
 		local y = -4
+		for _, spec in ipairs({
+			{ "enablePersonalResourceBars", "Style native personal bars", "Flat class-colored health and native-colored power bars with charcoal backgrounds, two-pixel borders and outlined text. Turning this on enables the selected Blizzard bars once; later Edit Mode visibility choices are respected." },
+			{ "personalResourceHealth", "Health bar", "Class-colors and styles the personal Health bar, preserving heal and absorb predictions. Checking this enables the bar once; hiding it afterward in Edit Mode is respected across reloads." },
+			{ "personalResourcePower", "Primary resource (Maelstrom, Insanity, Mana, etc.)", "Includes Elemental Maelstrom, Balance Astral Power, Shadow Insanity, Rage, Energy, Focus, Fury and Runic Power. For Druids, PRD is reserved for Balance Astral Power; form and other-spec resources remain on the player frame." },
+			{ "personalResourceAltPower", "Secondary resource (Mana, Ebon Might, Soul Fragments)", "Styles Blizzard's native secondary bar when appropriate. Balance Mana remains on the player frame; PRD handles Astral Power only. Other examples include Shadow Mana, Augmentation Ebon Might, Devourer Soul Fragments, and basic Brewmaster Stagger." },
+		}) do
+			local check = CreateCheckbox(content, spec[2], spec[3], spec[1], y)
+			panel._buiChecks[#panel._buiChecks + 1] = check
+			check:HookScript("OnClick", function(self)
+				if panel._buiRefreshPRDSizes then panel._buiRefreshPRDSizes() end
+				if not self:GetChecked() then return end
+				local feature = NS.Features and NS.Features.PersonalResourceBars
+				if feature and feature.RequestBlizzardComponents then
+					feature:RequestBlizzardComponents(self._key)
+				end
+			end)
+			y = y - 35
+		end
+		for _, spec in ipairs({
+			{ "personalResourceHealthShowValue", "Show health value" },
+			{ "personalResourceHealthShowPercent", "Show health percentage" },
+			{ "personalResourcePowerShowValue", "Show resource value" },
+			{ "personalResourcePowerShowPercent", "Show resource percentage" },
+		}) do
+			local check = CreateCheckbox(content, spec[2], "Controls this part of Blizzard's PRD bar text. Blizzard's Show Bar Text setting must also be enabled.", spec[1], y, 32)
+			panel._buiChecks[#panel._buiChecks + 1] = check
+			y = y - 35
+		end
+		local note = content:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+		note:SetPoint("TOPLEFT", 32, y)
+		note:SetWidth(500)
+		note:SetJustifyH("LEFT")
+		note:SetText("PRD size is saved for this character. Size controls require a custom Blizzard Edit Mode layout; power height also sizes native secondary bars.")
+		y = y - 40
+		local sizeSliders = {}
+		for _, spec in ipairs({
+			{ key = "personalResourceWidth", field = "width", label = "PRD width", low = 100, high = 300, step = 1 },
+			{ key = "personalResourceHealthHeight", field = "healthHeight", label = "Health height", low = 10, high = 30, step = 1 },
+			{ key = "personalResourcePowerHeight", field = "powerHeight", label = "Power / secondary height", low = 10, high = 30, step = 1 },
+		}) do
+			local config = spec
+			local slider = CreateFrame("Slider", nil, content, "OptionsSliderTemplate")
+			slider:SetPoint("TOPLEFT", 32, y)
+			slider:SetMinMaxValues(config.low, config.high)
+			slider:SetValueStep(config.step)
+			slider:SetObeyStepOnDrag(true)
+			slider:SetWidth(240)
+			slider.Low:SetText(tostring(config.low)); slider.High:SetText(tostring(config.high))
+			slider:SetScript("OnValueChanged", function(self, value)
+				local rounded = config.low + math.floor((value - config.low) / config.step + 0.5) * config.step
+				self.Text:SetText(("%s: %d"):format(config.label, rounded))
+				if self._buiRefreshing then return end
+				if rounded ~= value then
+					self._buiRefreshing = true
+					self:SetValue(rounded)
+					self._buiRefreshing = false
+				end
+				local db = _G.BetterUIDB or NS.DB
+				if not db then return end
+				db[config.key] = rounded
+				if NS.ApplyPersonalResourceDimensions then NS.ApplyPersonalResourceDimensions() end
+				if NS.FireSettingChanged then NS.FireSettingChanged() end
+			end)
+			AttachSliderValueBox(slider, content, config.low, config.high, 0)
+			sizeSliders[#sizeSliders + 1] = { slider = slider, config = config }
+			y = y - 50
+		end
+		panel._buiRefreshPRDSizes = function()
+			local current = NS.GetPersonalResourceDimensions and NS.GetPersonalResourceDimensions()
+				or { width = 200, healthHeight = 15, powerHeight = 15 }
+			local db = _G.BetterUIDB or NS.DB or {}
+			for _, entry in ipairs(sizeSliders) do
+				local slider, config = entry.slider, entry.config
+				local value = tonumber(db[config.key]) or current[config.field]
+				value = math.max(config.low, math.min(config.high, value))
+				value = config.low + math.floor((value - config.low) / config.step + 0.5) * config.step
+				slider._buiRefreshing = true
+				slider:SetValue(value)
+				slider.Text:SetText(("%s: %d"):format(config.label, value))
+				slider._buiRefreshing = false
+				SetSliderEnabled(slider, db.enablePersonalResourceBars == true and current.customLayout == true)
+			end
+		end
+		panel._buiRefreshPRDSizes()
 
-		panel._buiStaggerEnable = CreateCheckbox(content, "Enhance personal Stagger display", "Replaces Personal Resource Display's Stagger bar with BetterUI percentage / pool text, then hides the duplicate player-frame Stagger bar.", "enableStaggerBar", y)
+		panel._buiStaggerEnable = CreateCheckbox(content, "Enhanced Stagger (Brewmaster)", "Adds uncapped Stagger percentage / pool text and severity colors, then hides the duplicate player-frame Stagger bar. Works independently of the native-bar skin and uses the Stagger dimensions below.", "enableStaggerBar", y)
 		panel._buiChecks[#panel._buiChecks + 1] = panel._buiStaggerEnable
 		y = y - 50
 
@@ -484,9 +568,9 @@ local function BuildPanelUI(panel)
 			return slider
 		end
 
-		panel._buiStaggerWidth = CreateStaggerSlider("staggerBarWidth", "Width", 100, 400, 200)
-		panel._buiStaggerHeight = CreateStaggerSlider("staggerBarHeight", "Height", 6, 30, 14)
-		panel._buiStaggerFontSize = CreateStaggerSlider("staggerBarFontSize", "Font size", 8, 24, 12)
+		panel._buiStaggerWidth = CreateStaggerSlider("staggerBarWidth", "Enhanced Stagger width", 100, 400, 200)
+		panel._buiStaggerHeight = CreateStaggerSlider("staggerBarHeight", "Enhanced Stagger height", 6, 30, 14)
+		panel._buiStaggerFontSize = CreateStaggerSlider("staggerBarFontSize", "Enhanced Stagger font size", 8, 24, 12)
 
 		panel._buiRefreshStaggerEnabledState = function()
 			local enabled = (_G.BetterUIDB or {}).enableStaggerBar and true or false
@@ -496,7 +580,13 @@ local function BuildPanelUI(panel)
 		end
 		panel._buiStaggerEnable:HookScript("OnClick", panel._buiRefreshStaggerEnabledState)
 		panel._buiRefreshStaggerEnabledState()
+		section:SetContentHeight(-y + 4)
+	end
 
+	do
+		local section = CreateCollapsibleSection(panel, root, "brewmaster", "Brewmaster")
+		local content = section.Content
+		local y = -4
 		panel._buiChecks[#panel._buiChecks + 1] = CreateCheckbox(
 			content,
 			"Enable Black Ox statue removal buttons",
@@ -509,128 +599,56 @@ local function BuildPanelUI(panel)
 	end
 
 	do
-		local section = CreateCollapsibleSection(panel, root, "windwalker", "Windwalker")
-		local content = section.Content
-		local y = -4
-
-		panel._buiChiEnable = CreateCheckbox(content, "Enhance personal Chi display", "Replaces Personal Resource Display's circular Chi points with rectangular segments using the native cyan and bronze Chi palette.", "enableChiBar", y)
-		panel._buiChecks[#panel._buiChecks + 1] = panel._buiChiEnable
-		y = y - 50
-
-		local function CreateChiSlider(key, label, minimum, maximum, defaultValue)
+		local section = CreateCollapsibleSection(panel, root, "segmentedResources", "Segmented Resources")
+		local content, y = section.Content, -4
+		local checks = {}
+		for _, spec in ipairs({
+			{ "enableChiBar", "Chi (Windwalker)", "Rectangular Chi points using the shared segmented-resource dimensions." },
+			{ "enableComboPointBar", "Combo Points (Rogue / Druid)", "Rectangular Combo Points, including blue supercharged Rogue points." },
+			{ "enableClassResourceBar", "Holy Power, Arcane Charges, Shards, Runes and Essence", "Rectangular native class resources, including fractional Destruction shards and Rune/Essence recharge. All use the shared dimensions below." },
+		}) do
+			local check = CreateCheckbox(content, spec[2], spec[3], spec[1], y)
+			checks[#checks + 1] = check
+			panel._buiChecks[#panel._buiChecks + 1] = check
+			y = y - 35
+		end
+		y = y - 15
+		local sliders = {}
+		for _, spec in ipairs({
+			{ "segmentedResourceBarWidth", "Width (all segmented bars)", 100, 400, 200 },
+			{ "segmentedResourceBarHeight", "Height", 6, 30, 14 },
+			{ "segmentedResourceBarSpacing", "Segment spacing", 0, 8, 2 },
+		}) do
+			local key, label, low, high, default = unpack(spec)
 			local slider = CreateFrame("Slider", nil, content, "OptionsSliderTemplate")
 			slider:SetPoint("TOPLEFT", 32, y)
-			slider:SetMinMaxValues(minimum, maximum)
+			slider:SetMinMaxValues(low, high)
 			slider:SetValueStep(1)
 			slider:SetObeyStepOnDrag(true)
 			slider:SetWidth(240)
-			slider.Low:SetText(tostring(minimum))
-			slider.High:SetText(tostring(maximum))
-			slider._key = key
-
-			local function SetLabel(value)
-				value = math.floor((tonumber(value) or defaultValue) + 0.5)
-				slider.Text:SetText(('%s: %d'):format(label, value))
-			end
-
-			slider:SetScript("OnValueChanged", function(self, value)
-				value = math.floor((tonumber(value) or defaultValue) + 0.5)
-				_G.BetterUIDB = _G.BetterUIDB or {}
-				_G.BetterUIDB[self._key] = value
-				NS.DB = _G.BetterUIDB
-				SetLabel(value)
-
-				if NS.FireSettingChanged then
-					NS.FireSettingChanged()
-				end
-			end)
-
-			local value = tonumber((_G.BetterUIDB or {})[key]) or defaultValue
-			slider:SetValue(value)
-			SetLabel(value)
-			AttachSliderValueBox(slider, content, minimum, maximum, 0)
-			y = y - 50
-			return slider
-		end
-
-		panel._buiChiWidth = CreateChiSlider("chiBarWidth", "Width", 100, 400, 200)
-		panel._buiChiHeight = CreateChiSlider("chiBarHeight", "Height", 6, 30, 14)
-		panel._buiChiSpacing = CreateChiSlider("chiBarSpacing", "Segment spacing", 0, 8, 2)
-
-		panel._buiRefreshChiEnabledState = function()
-			local enabled = (_G.BetterUIDB or {}).enableChiBar and true or false
-			SetSliderEnabled(panel._buiChiWidth, enabled)
-			SetSliderEnabled(panel._buiChiHeight, enabled)
-			SetSliderEnabled(panel._buiChiSpacing, enabled)
-		end
-		panel._buiChiEnable:HookScript("OnClick", panel._buiRefreshChiEnabledState)
-		panel._buiRefreshChiEnabledState()
-
-		section:SetContentHeight(-y + 4)
-	end
-
-	do
-		local section = CreateCollapsibleSection(panel, root, "comboPoints", "Rogue & Druid Combo Points")
-		local content = section.Content
-		local y = -4
-
-		panel._buiComboPointEnable = CreateCheckbox(
-			content,
-			"Enhance personal Combo Point display",
-			"Replaces Personal Resource Display's Combo Points with red rectangular segments and blue supercharged Rogue points.",
-			"enableComboPointBar",
-			y
-		)
-		panel._buiChecks[#panel._buiChecks + 1] = panel._buiComboPointEnable
-		y = y - 50
-
-		local function CreateComboPointSlider(key, label, minimum, maximum, defaultValue)
-			local slider = CreateFrame("Slider", nil, content, "OptionsSliderTemplate")
-			slider:SetPoint("TOPLEFT", 32, y)
-			slider:SetMinMaxValues(minimum, maximum)
-			slider:SetValueStep(1)
-			slider:SetObeyStepOnDrag(true)
-			slider:SetWidth(240)
-			slider.Low:SetText(tostring(minimum))
-			slider.High:SetText(tostring(maximum))
-			slider._key = key
-
-			local function SetLabel(value)
-				value = math.floor((tonumber(value) or defaultValue) + 0.5)
+			slider.Low:SetText(tostring(low)); slider.High:SetText(tostring(high))
+			slider:SetScript("OnValueChanged", function(_, value)
+				value = math.floor(value + 0.5)
+				local db = _G.BetterUIDB or NS.DB or {}
+				_G.BetterUIDB, NS.DB = db, db
+				db[key] = value
 				slider.Text:SetText(("%s: %d"):format(label, value))
-			end
-
-			slider:SetScript("OnValueChanged", function(self, value)
-				value = math.floor((tonumber(value) or defaultValue) + 0.5)
-				_G.BetterUIDB = _G.BetterUIDB or {}
-				_G.BetterUIDB[self._key] = value
-				NS.DB = _G.BetterUIDB
-				SetLabel(value)
-				if NS.FireSettingChanged then
-					NS.FireSettingChanged()
-				end
+				if NS.FireSettingChanged then NS.FireSettingChanged() end
 			end)
-
-			local value = tonumber((_G.BetterUIDB or {})[key]) or defaultValue
-			slider:SetValue(value)
-			SetLabel(value)
-			AttachSliderValueBox(slider, content, minimum, maximum, 0)
+			local initial = tonumber((_G.BetterUIDB or {})[key]) or default
+			slider:SetValue(initial)
+			slider.Text:SetText(("%s: %d"):format(label, initial))
+			AttachSliderValueBox(slider, content, low, high, 0)
+			sliders[#sliders + 1] = slider
 			y = y - 50
-			return slider
 		end
-
-		panel._buiComboPointWidth = CreateComboPointSlider("comboPointBarWidth", "Width", 100, 400, 200)
-		panel._buiComboPointHeight = CreateComboPointSlider("comboPointBarHeight", "Height", 6, 30, 14)
-		panel._buiComboPointSpacing = CreateComboPointSlider("comboPointBarSpacing", "Segment spacing", 0, 8, 2)
-
-		panel._buiRefreshComboPointEnabledState = function()
-			local enabled = (_G.BetterUIDB or {}).enableComboPointBar and true or false
-			SetSliderEnabled(panel._buiComboPointWidth, enabled)
-			SetSliderEnabled(panel._buiComboPointHeight, enabled)
-			SetSliderEnabled(panel._buiComboPointSpacing, enabled)
+		local function RefreshSliders()
+			local db = _G.BetterUIDB or {}
+			local enabled = db.enableChiBar or db.enableComboPointBar or db.enableClassResourceBar
+			for _, slider in ipairs(sliders) do SetSliderEnabled(slider, enabled and true or false) end
 		end
-		panel._buiComboPointEnable:HookScript("OnClick", panel._buiRefreshComboPointEnabledState)
-		panel._buiRefreshComboPointEnabledState()
+		for _, check in ipairs(checks) do check:HookScript("OnClick", RefreshSliders) end
+		RefreshSliders()
 		section:SetContentHeight(-y + 4)
 	end
 
@@ -2334,6 +2352,7 @@ local function BuildPanelUI(panel)
 			local cb = self._buiChecks[i]
 			cb:SetChecked(_G.BetterUIDB[cb._key] and true or false)
 		end
+		if self._buiRefreshPRDSizes then self._buiRefreshPRDSizes() end
 		if self._buiPerfFontSlider then
 			local v = tonumber(_G.BetterUIDB[self._buiPerfFontSlider._key]) or 12
 			self._buiPerfFontSlider:SetValue(v)

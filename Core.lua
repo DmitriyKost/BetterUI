@@ -18,22 +18,28 @@ function NS.FireSettingChanged()
 end
 
 local defaults = {
-	enableStaggerBar = true,
+	enableStaggerBar = false,
 	staggerBarWidth = 200,
 	staggerBarHeight = 14,
 	staggerBarFontSize = 12,
-	enableChiBar = true,
-	chiBarWidth = 200,
-	chiBarHeight = 14,
-	chiBarSpacing = 2,
-	enableComboPointBar = true,
-	comboPointBarWidth = 200,
-	comboPointBarHeight = 14,
-	comboPointBarSpacing = 2,
-	enableHealthBar = true,
-	enableUnitFrames = true,
-	enablePlayerAuraBlacklist = true,
-	enableSocialFriendClassColors = true,
+	enableChiBar = false,
+	enableComboPointBar = false,
+	enableClassResourceBar = false,
+	segmentedResourceBarWidth = 200,
+	segmentedResourceBarHeight = 14,
+	segmentedResourceBarSpacing = 2,
+	enablePersonalResourceBars = false,
+	personalResourceHealth = true,
+	personalResourcePower = true,
+	personalResourceAltPower = true,
+	personalResourceHealthShowValue = true,
+	personalResourceHealthShowPercent = false,
+	personalResourcePowerShowValue = true,
+	personalResourcePowerShowPercent = false,
+	enableHealthBar = false,
+	enableUnitFrames = false,
+	enablePlayerAuraBlacklist = false,
+	enableSocialFriendClassColors = false,
 	playerAuraBlacklistBuffs = true,
 	playerAuraBlacklistDebuffs = true,
 	playerAuraBlacklist = NS.DefaultPlayerAuraBlacklist,
@@ -49,21 +55,21 @@ local defaults = {
 	hideTalkingHeadInPvP = false,
 	skipDungeonCinematics = false,
 	skipRaidCinematics = false,
-	enableStatueKill = true,
-	enableRoguePoisonReminder = true,
+	enableStatueKill = false,
+	enableRoguePoisonReminder = false,
 	roguePoisonUsePvPSuggestions = false,
 	roguePoisonReminderLocked = false,
 
 	enablePerformanceMonitor = false,
-	enablePlayerCastBar = true,
+	enablePlayerCastBar = false,
 	playerCastBarWidth = 240,
 	playerCastBarHeight = 18,
-	enableBossAbilities = true,
+	enableBossAbilities = false,
 	bossAbilitiesBarColor = { r = 0.70, g = 0.18, b = 0.16 },
-	enableDamageMeter = true,
-	enableTotemFrame = true,
+	enableDamageMeter = false,
+	enableTotemFrame = false,
 	totemFrameUnlocked = false,
-	enableCooldownManager = true,
+	enableCooldownManager = false,
 	cooldownManagerShowTenths = true,
 	cooldownManagerReduceGlowAnimation = true,
 	cooldownManagerStyleTrackedBars = true,
@@ -74,7 +80,7 @@ local defaults = {
 	cooldownManagerPowerInfusion = true,
 	cooldownManagerBloodlustLockout = true,
 	cooldownManagerBattleRes = true,
-	enableGeneralUtility = true,
+	enableGeneralUtility = false,
 	generalUtilityLocked = true,
 	generalUtilityIconSize = 40,
 	generalUtilitySpacing = 4,
@@ -102,9 +108,9 @@ local defaults = {
 	merchantSellJunk = false,
 	merchantAutoRepair = false,
 	merchantUseGuildRepair = true,
-	enableMythicPlusTweaks = true,
-	enableMythicPlusTimer = true,
-	enableObjectiveTracker = true,
+	enableMythicPlusTweaks = false,
+	enableMythicPlusTimer = false,
+	enableObjectiveTracker = false,
 	mythicPlusShowRunStats = true,
 	mythicPlusHighlightOwnedKeystone = true,
 
@@ -112,8 +118,8 @@ local defaults = {
 	hideActionBarMacroText = "",
 	clickThroughActionBars = "",
 
-	enableCharSecondaryStatRatings = true,
-	enableCharacterEquipmentAudit = true,
+	enableCharSecondaryStatRatings = false,
+	enableCharacterEquipmentAudit = false,
 	equipmentAuditShowItemLevels = true,
 	equipmentAuditShowAverageItemLevel = true,
 	equipmentAuditShowBagItemLevels = true,
@@ -122,6 +128,91 @@ local defaults = {
 	equipmentAuditShowCharacterFrame = true,
 	equipmentAuditShowInspectFrame = true,
 }
+local function InitializeSegmentedResourceAppearance(db)
+	-- Unify appearance once, using the current class's saved layout first.
+	-- Explicit shared settings and every existing feature toggle stay intact.
+	local class = UnitClassBase and UnitClassBase("player")
+	local preferred = class == "MONK" and "chiBar"
+		or ((class == "ROGUE" or class == "DRUID") and "comboPointBar" or "classResourceBar")
+	for _, suffix in ipairs({ "Width", "Height", "Spacing" }) do
+		local key = "segmentedResourceBar" .. suffix
+		if db[key] == nil then
+			for _, prefix in ipairs({ preferred, "classResourceBar", "chiBar", "comboPointBar" }) do
+				local value = db[prefix .. suffix]
+				if type(value) == "number" then db[key] = value; break end
+			end
+		end
+	end
+end
+
+local CHARACTER_ENABLE_KEYS = {
+	enableStaggerBar = true, enableChiBar = true, enableComboPointBar = true,
+	enableClassResourceBar = true, enablePersonalResourceBars = true,
+	enableCooldownManager = true, enableGeneralUtility = true, enableSpellHistory = true,
+	enableRoguePoisonReminder = true, enableStatueKill = true,
+	enableTotemFrame = true,
+}
+local CHARACTER_PREFIXES = {
+	"staggerBar", "chiBar", "comboPointBar", "classResourceBar", "segmentedResourceBar",
+	"personalResource", "cooldownManager", "generalUtility", "spellHistory", "roguePoison", "totemFrame",
+}
+local characterKeyCache = {}
+
+local function IsCharacterSetting(key)
+	if type(key) ~= "string" then return false end
+	if CHARACTER_ENABLE_KEYS[key] then return true end
+	local cached = characterKeyCache[key]
+	if cached ~= nil then return cached end
+	for _, prefix in ipairs(CHARACTER_PREFIXES) do
+		if key:sub(1, #prefix) == prefix then characterKeyCache[key] = true; return true end
+	end
+	characterKeyCache[key] = false
+	return false
+end
+
+local function CopySetting(value)
+	if type(value) ~= "table" then return value end
+	local copy = {}
+	for key, item in pairs(value) do copy[key] = CopySetting(item) end
+	return copy
+end
+
+local function InitializeCharacterSettings(account)
+	-- A running client can cache its old TOC across reloads. Do not move
+	-- settings until the manifest registering the character variable is active.
+	if C_AddOns and C_AddOns.GetAddOnMetadata
+		and C_AddOns.GetAddOnMetadata(ADDON_NAME, "X-BetterUI-Character-Settings") ~= "1" then
+		NS.CharacterSettingsPendingRestart = true
+		return
+	end
+	-- Move only class-dependent keys out of the raw account table. The frozen
+	-- seed preserves pre-migration choices for each character's first login.
+	local seed = rawget(account, "characterDefaults")
+	if type(seed) ~= "table" then
+		seed = {}
+		for key, value in pairs(account) do
+			if IsCharacterSetting(key) then seed[key] = CopySetting(value) end
+		end
+		rawset(account, "characterDefaults", seed)
+	end
+	if type(_G.BetterUICharDB) ~= "table" then _G.BetterUICharDB = CopySetting(seed) end
+	for key in pairs(account) do
+		if IsCharacterSetting(key) then rawset(account, key, nil) end
+	end
+	local character = _G.BetterUICharDB
+	-- Existing modules keep one DB interface; saved account data contains only
+	-- raw account keys, and WoW persists the character table separately.
+	setmetatable(account, {
+		__index = function(_, key)
+			if IsCharacterSetting(key) then return character[key] end
+		end,
+		__newindex = function(self, key, value)
+			if IsCharacterSetting(key) then character[key] = value
+			else rawset(self, key, value) end
+		end,
+	})
+end
+
 local f = CreateFrame("Frame")
 f:RegisterEvent("ADDON_LOADED")
 f:SetScript("OnEvent", function(_, _, addon)
@@ -130,17 +221,22 @@ f:SetScript("OnEvent", function(_, _, addon)
 	end
 
 	_G.BetterUIDB = _G.BetterUIDB or {}
+	InitializeCharacterSettings(_G.BetterUIDB)
 	_G.BetterUIDB.playerCastBarDisableGlowAnimations = nil
+	InitializeSegmentedResourceAppearance(_G.BetterUIDB)
 
 	for k, v in pairs(defaults) do
 		if _G.BetterUIDB[k] == nil then
-			_G.BetterUIDB[k] = v
+			_G.BetterUIDB[k] = CopySetting(v)
 		end
 	end
 
 	NS.DB = _G.BetterUIDB
 
 	C_Timer.After(0, function()
+		if NS.CharacterSettingsPendingRestart then
+			NS.Print("Restart WoW to enable per-character settings. Settings remain account-wide until then.")
+		end
 		if NS.ApplySettings then
 			NS.ApplySettings()
 		end
@@ -180,6 +276,8 @@ function NS.ApplySettings()
 	ApplyFeature("StaggerBar", db.enableStaggerBar)
 	ApplyFeature("ChiBar", db.enableChiBar)
 	ApplyFeature("ComboPointBar", db.enableComboPointBar)
+	ApplyFeature("ClassResourceBar", db.enableClassResourceBar)
+	ApplyFeature("PersonalResourceBars", db.enablePersonalResourceBars)
 	ApplyFeature("HealthBar", db.enableHealthBar)
 	ApplyFeature("UnitFrames", db.enableUnitFrames)
 	ApplyFeature("PlayerAuraBlacklist", db.enablePlayerAuraBlacklist)
