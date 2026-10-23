@@ -44,7 +44,6 @@ local UpdateElementalPlayerPower
 local QueueElementalPlayerPower
 local pendingCompactFrames = setmetatable({}, { __mode = "k" })
 local partyPlayerVisibilityStates = setmetatable({}, { __mode = "k" })
-local QueuePartyPlayerLayout
 
 local function IsEditModeActive()
 	return EditModeManagerFrame and EditModeManagerFrame.IsEditModeActive and EditModeManagerFrame:IsEditModeActive()
@@ -107,6 +106,15 @@ local function HideNativeRegion(region, pauseInEditMode)
 
 	state.settingAlpha = true
 	region:SetAlpha(0)
+	state.settingAlpha = false
+end
+
+local function RestoreNativeRegion(region)
+	local state = region and hiddenRegions[region]
+	if not state or not state.active then return end
+	state.active = false
+	state.settingAlpha = true
+	region:SetAlpha(state.alpha)
 	state.settingAlpha = false
 end
 
@@ -358,6 +366,9 @@ end
 local function ApplyTextVisibility(mirror)
 	local db = _G.BetterUIDB or NS.DB or {}
 	local hide = false
+	if mirror.root == _G.PetFrame and mirror.powerTarget then
+		hide = Scrub(mirror.powerTarget:IsShown()) == false
+	end
 	if mirror.root == _G.PlayerFrame then
 		hide = (mirror.role == "name" and db.unitFramesHidePlayerName)
 			or (mirror.role == "level" and db.unitFramesHidePlayerLevel)
@@ -993,6 +1004,28 @@ local function LayoutSecondaryNameFrame(root, state, spec)
 	end
 end
 
+local function UpdatePetPowerLayout(state, maximum)
+	if not Feature._enabled or state.root ~= _G.PetFrame then return end
+	maximum = Scrub(maximum)
+	if type(maximum) ~= "number" then return end
+	local empty = maximum == 0
+	if state.petPowerEmpty ~= empty then
+		state.petPowerEmpty = empty
+		state.healthBar:ClearAllPoints()
+		state.healthBar:SetPoint("TOPLEFT", state.holder, "TOPLEFT")
+		if empty then
+			state.healthBar:SetPoint("BOTTOMRIGHT", state.holder, "BOTTOMRIGHT")
+		else
+			state.healthBar:SetPoint("BOTTOMRIGHT", state.powerBar, "TOPRIGHT", 0, 0)
+		end
+	end
+	state.powerBar:SetShown(not empty)
+	state.edges[5]:SetShown(not empty)
+	for _, mirror in ipairs(state.mirrors) do
+		if mirror.powerTarget then ApplyTextVisibility(mirror) end
+	end
+end
+
 local function StyleLegacyFrame(root, spec)
 	if not root or not spec or not spec.healthBar or not spec.powerBar then
 		return
@@ -1096,6 +1129,16 @@ local function StyleLegacyFrame(root, spec)
 	end
 	LayoutLegacyBorder(state)
 	if spec.nameOnly then state.edges[5]:Hide() end
+	if root == _G.PetFrame then
+		if not state.petPowerLayoutHooked then
+			state.petPowerLayoutHooked = true
+			hooksecurefunc(spec.powerBar, "SetMinMaxValues", function(_, _, maximum)
+				UpdatePetPowerLayout(state, maximum)
+			end)
+		end
+		local _, maximum = spec.powerBar:GetMinMaxValues()
+		UpdatePetPowerLayout(state, maximum)
+	end
 	if root == _G.PlayerFrame then UpdateElementalPlayerPower(state) end
 end
 
@@ -1302,6 +1345,9 @@ UpdateElementalPlayerPower = function(state)
 				selectedPowerSources[state.powerBar] = primary
 				SyncStatusBar(primary, state.powerBar)
 				ApplyPowerColor(primary, state.powerBar)
+				for _, mirror in ipairs(state.mirrors) do
+					if mirror.powerSource then SyncText(mirror) end
+				end
 				Feature._pendingApply = true
 				return
 			end
@@ -1391,7 +1437,7 @@ local function GetSmallSpec(frame, isPet)
 		} or {
 			{ frame.Name, "name" },
 		},
-		reparentRegions = isPet and { frame.Portrait, _G.PetHitIndicator } or { frame.Portrait },
+		reparentRegions = isPet and { frame.Portrait, _G.PetHitIndicator, _G.PetFrameFlash, _G.PetAttackModeTexture } or { frame.Portrait },
 	}
 end
 
@@ -1955,14 +2001,15 @@ local function UpdatePartyPlayerFrameVisibility(frame)
 		state.settingAlpha = true
 		frame:SetAlpha(0)
 		state.settingAlpha = false
+		HideNativeRegion(frame.readyCheckIcon, true)
 	elseif state.hidden then
 		state.hidden = false
 		state.settingAlpha = true
 		frame:SetAlpha(state.nativeAlpha or 1)
 		state.settingAlpha = false
 		frame:EnableMouse(state.mouseEnabled ~= false)
+		RestoreNativeRegion(frame.readyCheckIcon)
 	end
-	QueuePartyPlayerLayout()
 end
 
 local function RestorePartyPlayerFrameVisibility(frame)
@@ -1973,50 +2020,7 @@ local function RestorePartyPlayerFrameVisibility(frame)
 	frame:SetAlpha(state.nativeAlpha or 1)
 	state.settingAlpha = false
 	frame:EnableMouse(state.mouseEnabled ~= false)
-end
-
-local function LayoutCompactPartyMembers(skipPlayer)
-	local container = _G.CompactPartyFrame
-	local members = container and container.memberUnitFrames
-	if not members or InCombatLockdown() then
-		Feature._pendingApply = Feature._enabled and InCombatLockdown() or Feature._pendingApply
-		return
-	end
-	local titleHeight = container.title and Scrub(container.title:GetHeight())
-	if type(titleHeight) ~= "number" then return end
-	local horizontal = EditModeManagerFrame and EditModeManagerFrame.ShouldRaidFrameUseHorizontalRaidGroups
-		and EditModeManagerFrame:ShouldRaidFrameUseHorizontalRaidGroups(container.groupType)
-	local previous
-	for _, member in ipairs(members) do
-		local unit = Scrub(member.unit)
-		if not (skipPlayer and unit == "player") then
-			member:ClearAllPoints()
-			if not previous then
-				member:SetPoint(horizontal and "TOPLEFT" or "TOP", container,
-					horizontal and "TOPLEFT" or "TOP", 0, -titleHeight)
-			else
-				member:SetPoint(horizontal and "LEFT" or "TOP", previous,
-					horizontal and "RIGHT" or "BOTTOM", 0, 0)
-			end
-			previous = member
-		end
-	end
-	Feature._partyPlayerLayoutCompacted = skipPlayer and true or false
-end
-
-QueuePartyPlayerLayout = function()
-	local configured = _G.BetterUIDB and BetterUIDB.unitFramesHidePlayerPartyFrame
-	if not Feature._enabled or Feature._partyPlayerLayoutQueued
-		or (not configured and not Feature._partyPlayerLayoutCompacted) then return end
-	Feature._partyPlayerLayoutQueued = true
-	C_Timer.After(0, function()
-		Feature._partyPlayerLayoutQueued = false
-		if not Feature._enabled then return end
-		if InCombatLockdown() then Feature._pendingApply = true; return end
-		local hide = _G.BetterUIDB and BetterUIDB.unitFramesHidePlayerPartyFrame
-			and IsInGroup() and not IsInRaid()
-		LayoutCompactPartyMembers(hide and true or false)
-	end)
+	RestoreNativeRegion(frame.readyCheckIcon)
 end
 
 local function LayoutCompactBorder(frame, state)
@@ -2105,6 +2109,8 @@ local function StyleCompactFrame(frame)
 end
 
 local function StyleCompactFrames()
+	local party = _G.CompactPartyFrame
+	if party and party.title then HideNativeRegion(party.title) end
 	local styled = {}
 	local function StyleOnce(frame)
 		if frame and not styled[frame] then
@@ -2294,13 +2300,6 @@ local function QueueApply()
 end
 
 local function InstallHooks()
-	local party = _G.CompactPartyFrame
-	if not Feature._partyLayoutHooked and party
-		and _G.BetterUIDB and BetterUIDB.unitFramesHidePlayerPartyFrame
-		and type(party.updateLayoutFunc) == "function" then
-		Feature._partyLayoutHooked = true
-		hooksecurefunc(party, "updateLayoutFunc", QueuePartyPlayerLayout)
-	end
 	if not Feature._spellbarCreationHooked and TargetFrameMixin and TargetFrameMixin.CreateSpellbar then
 		Feature._spellbarCreationHooked = true
 		hooksecurefunc(TargetFrameMixin, "CreateSpellbar", function(frame)
@@ -2391,7 +2390,6 @@ function Feature:Disable()
 	end
 	RestoreNativeRegions()
 	RestoreCompactFrames()
-	if self._partyPlayerLayoutCompacted then LayoutCompactPartyMembers(false) end
 	RestoreCastBars()
 end
 

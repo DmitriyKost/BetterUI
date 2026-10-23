@@ -31,7 +31,7 @@ unregistered variable.
 
 ### Personal resources — class coverage
 
-**Frames & Visuals → Continuous Resource Bars** adds optional flat styling for
+**Personal Resources & Class Tools → Continuous Resource Bars** adds optional flat styling for
 Blizzard's native Health, Primary Power, and Alternate Power bars. Health and
 power styling applies to every class, including Mana, Rage, Energy, Focus,
 Runic Power, Fury, Insanity, and Maelstrom. Blizzard continues to own values,
@@ -74,10 +74,10 @@ Balance Astral Power: Balance Mana stays on the player frame, and Feral Energy,
 Guardian Rage, Restoration Mana, and Balance form resources do not appear in
 PRD. Segmented Cat Combo Points remain independent. Blizzard remains the data
 owner and continues arranging the native bars.
-Enhanced Stagger is available in the same section, independently enabled, with
+For Monks, Enhanced Stagger is under **Personal Resources & Class Tools → Brewmaster: Stagger & Statue**, independently enabled, with
 its uncapped text, severity palette, and existing custom dimensions preserved.
 
-**Class Tools → Segmented Resources** groups all rectangular class-point
+**Personal Resources & Class Tools → Segmented Resources** groups rectangular class-point
 displays and their common appearance controls:
 
 | Class | Secondary-resource coverage |
@@ -92,6 +92,12 @@ displays and their common appearance controls:
 | Warlock | Soul Shards, including Destruction's fractional shards |
 | Demon Hunter, Hunter, Priest, Shaman, Warrior | Native primary/alternate power styling; no invented secondary-point bar |
 
+Only the current class's resource toggle is shown; Monk Stagger/statue and Rogue
+poison controls are also shown only for their classes. Continuous-bar controls
+distinguish styling from Blizzard Edit Mode visibility, and text/size controls
+are disabled with their parent option. Resource size controls refresh without
+changing saved values or triggering resource updates.
+
 Chi, Combo Points, Holy Power, Arcane Charges, Shards, Runes, and Essence share
 one width, height, and segment-spacing configuration. Their existing enable
 choices are preserved. Shared dimensions initialize once from the current
@@ -105,6 +111,10 @@ waiting for a recharge slot, rather than the aggregate `UnitPower` count.
 Other resources are event-driven. Restricted secondary-resource values fall
 back to Blizzard's native display. This is coverage of native resources, not
 new aura/proc trackers such as Icicles or Maelstrom Weapon.
+
+Attachment retries stop at combat entry and resume through the combat-exit
+event if setup is still pending. No attachment ticker wakes repeatedly during
+combat; active Rune/Essence recharge rendering is independent and continues.
 
 All new master toggles default off. Enabling the corresponding health or power
 styling through a checkbox also enables that Blizzard bar once. Hiding it
@@ -169,13 +179,13 @@ Creates safe clickable buttons that allow quick Black Ox Statue removal using ma
 
 ### Segmented Chi Display
 
-BetterUI can replace Personal Resource Display's circular Chi points with five or six rectangular segments. Filled segments use the cyan Chi palette and empty segments use charcoal. Enable Chi and configure the shared width, height, and spacing under **Class Tools → Segmented Resources**.
+BetterUI can replace Personal Resource Display's circular Chi points with five or six rectangular segments. Filled segments use the cyan Chi palette and empty segments use charcoal. Enable Chi and configure the shared width, height, and spacing under **Personal Resources & Class Tools → Segmented Resources**.
 
 ---
 
 ## Rogue and Druid Combo Points
 
-BetterUI can replace Personal Resource Display's Combo Points with rectangular segments. Active points use the classic red palette, empty supercharged Rogue slots use a blue inner outline, occupied supercharged slots fill blue, and ordinary empty points use a charcoal background. Enable Combo Points and configure the shared dimensions under **Class Tools → Segmented Resources**.
+BetterUI can replace Personal Resource Display's Combo Points with rectangular segments. Active points use the classic red palette, empty supercharged Rogue slots use a blue inner outline, occupied supercharged slots fill blue, and ordinary empty points use a charcoal background. Enable Combo Points and configure the shared dimensions under **Personal Resources & Class Tools → Segmented Resources**.
 
 ---
 
@@ -184,6 +194,13 @@ BetterUI can replace Personal Resource Display's Combo Points with rectangular s
 ### Poison Reminder
 
 Shows compact clickable poison icons when an applied poison has less than five minutes remaining or a poison from the established setup is removed. The reminder has a lockable drag handle, remembers its position, and keeps poison icons in stable slots while applying them. PvE suggestions use Instant plus Atrophic Poison for Outlaw and Subtlety; PvP mode uses Wound plus Crippling Poison. Assassination suggestions account for Dragon-Tempered Blades and can guide a two-lethal, two-non-lethal setup. Applying one suggestion leaves the remaining setup icons visible, while alternate poison choices still satisfy their matching slots.
+
+Under **Personal Resources & Class Tools → Rogue**, configure icon size and gap,
+lock/unlock placement, or reset the saved position. Icons use black borders,
+outlined white duration text, and separate amber (missing) / red (expiring)
+warning markers. Unlocked mode shows dim preview slots even with no warnings.
+Secure click behavior is preserved; appearance and positioning changes wait
+until combat ends. Preferences remain per-character.
 
 ---
 
@@ -207,7 +224,7 @@ Optional rectangular styling for Blizzard's player cast bar. The spell name and 
 
 ## Unit Frames
 
-The Unit Frames settings include separate options to hide the Player frame's name or level, to hide your own compact frame while in a party, and to hide numeric levels 90 and above across reskinned unit frames (including level 91–93 enemies). These options are off by default; lower levels remain visible with only the 90+ filter enabled. The party option compacts the remaining native frames toward the top or left, never affects raid groups, and defers protected anchor changes during combat.
+The Unit Frames settings include separate options to hide the Player frame's name or level, to hide your own compact frame while in a party, and to hide numeric levels 90 and above across reskinned unit frames (including level 91–93 enemies). These options are off by default; lower levels remain visible with only the 90+ filter enabled. The party option uses an alpha-only hide and leaves the slot reserved so Blizzard remains the sole owner of compact-frame ordering and anchors. Raid groups are unaffected.
 
 For Elemental Shaman and Balance Druid, the styled Player power row shows the
 primary resource while the PRD power bar is hidden, then switches to Mana while
@@ -257,7 +274,17 @@ Secondary meter windows automatically inherit the primary Edit Mode frame's widt
 
 ## Totem Frame
 
-Keeps Blizzard's native circular totem display intact while providing an independently movable position that persists across reloads. Unlock mode shows a draggable preview made from native-style totem icons. Position changes are deferred during combat.
+Provides an independently movable position for Blizzard's Totem Frame, saved
+per-character. Optional square-icon styling uses black borders and centered,
+outlined white duration text. Uncheck **Style icons** to retain Blizzard's
+circular visuals. Native timers, tooltips, and right-click dismissal remain
+Blizzard-owned; BetterUI does not query totem durations or replace their update
+logic. Unlock mode previews the selected style; duration font size and Reset
+Position are available under **Frames & Visuals → Totem Frame**. Moving the root
+frame and protected appearance changes wait until combat ends. Newly acquired
+unprotected Totem icons receive cosmetic styling immediately, including in
+combat, without changing native timers, layout or dismissal. Pooled buttons restore their native
+appearance when styling or the feature is disabled.
 
 ---
 
@@ -269,8 +296,24 @@ Optional refinements for Blizzard's Cooldown Manager:
 * Tightens proc glow animations around Essential and Utility cooldown icons while preserving Blizzard's animation timing.
 * Restyles tracked buff bars with neutral gray flat fills, charcoal backgrounds, black borders, configurable outlined text, and persistent per-buff custom or class-color overrides.
 * Fixes Heart of the Jade Serpent countdowns for Windwalker Monks.
+* Adds active Power Infusion on the left of Buff CDM and talented Windwalker
+  Hit Combo stacks/missing-buff warning on the right.
+
+Under **Combat & Tracking → Cooldown Manager**, settings are grouped into
+**Icon readability**, **Tracked buff bars**, and **Additional trackers**.
+Preferences are per-character; Windwalker controls are shown only to Monks.
+The placement guide is an illustration, not a live aura preview. Disabled
+trackers are dimmed in the guide, and no buff needs to be active to see it.
+Tracked-bar font size and color controls depend on bar styling, independently
+of additional trackers. Default resets a bar to neutral gray; Class uses your
+class color, and its swatch selects a custom fill. Bloodlust and combat
+resurrection remain under the separate **General Utility** section.
 
 Viewer position, icon size, layout, and tracked abilities remain controlled by Blizzard Edit Mode and Cooldown Manager settings.
+Native CDM icon shapes, borders and countdown fonts are not replaced. Added
+trackers follow the viewer's icon scale with matching side gaps. Power Infusion
+samples native countdown font metrics during its permitted aura-button setup;
+BetterUI does not reconfigure restricted aura buttons afterward.
 
 Whirling Dragon Punch and Unity Within Heart of the Jade Serpent procs are not additive, so they share the upper timer. Unity Within takes visual priority when they overlap and uses a Monk-green countdown because its effect is empowered to 200% of the regular proc. Zenith is additive with either primary proc, so it keeps an independent lower timer. This makes the duration of the strongest overlapping Heart of the Jade Serpent window visible while replacing Blizzard's ambiguous native countdown.
 
@@ -284,6 +327,18 @@ Independent, movable utility row for shared group cooldowns:
 * **Bloodlust:** active buff duration, then the lockout cooldown, then a ready icon.
 
 Configure it under **Combat & Tracking → General Utility**. Unlock the row to show its drag handle and dim previews, then lock it after positioning. Icon size and spacing are adjustable, with a saved position and reset button. Enabled trackers keep stable slots as their visibility changes. The row works independently of the Cooldown Manager tweaks and Blizzard's Utility viewer position, visibility, and scale.
+
+Controls are grouped into **Trackers**, **Appearance**, and **Placement**.
+Preferences are per-character. Opening or refreshing these controls does not
+write saved values or refresh trackers; manual edits refresh General Utility
+only, without reapplying other BetterUI modules.
+
+Bloodlust and combat-resurrection icons use Blizzard Utility CDM mask/trim,
+icon-sized cooldown swipes, native Utility countdown typography, and small
+bottom-right charge text above the swipe. Artwork scales with the row's own
+icon size; the native cooldown widget manages countdown font rendering without
+manual glyph stretching. Previews use the same artwork. Bloodlust retains its gold active
+buff swipe, gray lockout state, drum fallback window and full-color ready state.
 
 ---
 
@@ -299,11 +354,24 @@ Optional movable on-screen performance text showing:
 * Configurable font size and refresh interval
 * Position reset from settings
 
+Configure it under **Character & Utility → Performance Monitor**, grouped into
+**Metrics**, **Appearance**, and **Placement**. These preferences are
+account-wide. Refresh interval accepts 0.25–2.00 seconds in 0.01-second steps;
+sampling stops when disabled or when no metrics are selected. Its controls
+refresh only the monitor. Appearance edits reuse the existing sampling timer;
+changing the interval replaces it.
+
 ---
 
 ## Spell History
 
 Optional movable row showing icons for the player's recent successful player-initiated spell casts and item-use spells. Actions are added only after `UNIT_SPELLCAST_SUCCEEDED`, so failed attempts that never succeed are omitted. Each visible action (except the oldest one) shows the elapsed time since the previous action in `0.0` format. Passive proc and damage-tick events are ignored. Entries remain visible for ten seconds; queue length and icon size are configurable. Recording can be toggled independently for the world, dungeons, raids, arenas, and battlegrounds. Unlocked mode previews empty icon slots for positioning.
+
+Under **Combat & Tracking → Spell History**, per-character options are grouped
+into **Recording**, **Appearance**, and **Placement**. Unlock to position the
+row using dim placeholder slots; lock to hide it when empty or outside selected
+content. The size and count sliders preserve existing values during panel
+construction/reopening and refresh only Spell History on manual changes.
 
 ---
 
@@ -335,7 +403,7 @@ All merchant actions are disabled by default.
 - Restyles the active Mythic+ objective tracker with flat timer and enemy-forces bars, two-pixel borders, and outlined BetterUI fonts.
 - Gives boss objectives and the enemy-forces list compact white text, simple square markers, and muted completed rows with green markers.
 - Shows the initial countdown below the dungeon heading, temporarily using the objectives' existing space during prep. Restores the objectives when Blizzard's dungeon timer starts, without changing tracker layout state.
-- Displays enemy-forces progress in `XX.XX%` format while leaving Blizzard's challenge timing and criteria calculations unchanged.
+- Displays enemy-forces progress in `XX.XX%` from Blizzard's raw weighted count divided by its total. Weighted criteria can encode `5` force points as `"5%"`; with a total of `729`, that correctly displays `0.69%`. No MDT dependency, NPC tables, or local kill counter is needed, including after a reload or joining mid-run. Unavailable or restricted counts retain Blizzard's native rounded progress.
 - Cast earned dungeon portals directly from Mythic+ dungeon icons; unearned portals are gray and not clickable.
 - Shows season-best level, clear time, and dungeon score on each icon.
 - Highlights the owned keystone dungeon and adds its level to the tooltip.

@@ -840,6 +840,36 @@ local function ConfigureTrackerCooldown(cooldown, parent, inset)
 	ConfigureTrackerFont(cooldown.GetCountdownFontString and cooldown:GetCountdownFontString())
 end
 
+-- UtilityCooldownViewer's 30-unit icon template, applied only to our own
+-- Bloodlust/battle-res icons and placement previews. Buff trackers keep their
+-- separate typography and artwork.
+local function AddUtilityIconArt(parent, icon)
+	AddCooldownManagerIconArt(parent, icon, false)
+	local overlay = parent:CreateTexture(nil, "OVERLAY")
+	return overlay
+end
+
+local function StyleUtilityIcon(state, size)
+	if state.utilityOverlay then
+		state.utilityOverlay:SetAtlas("UI-HUD-CoolDownManager-IconOverlay")
+		state.utilityOverlay:ClearAllPoints()
+		state.utilityOverlay:SetPoint("TOPLEFT", state.host, "TOPLEFT", -size / 5, size / 6)
+		state.utilityOverlay:SetPoint("BOTTOMRIGHT", state.host, "BOTTOMRIGHT", size / 5, -size / 6)
+	end
+	if state.cooldown then
+		state.cooldown:ClearAllPoints()
+		state.cooldown:SetAllPoints(state.host)
+		state.cooldown:SetSwipeTexture(CDM_SWIPE_TEXTURE)
+		-- Use the widget's font selector, as UtilityCooldownViewer does. Do
+		-- not stretch its internal FontString: cooldown text sizes itself.
+		state.cooldown:SetCountdownFont("GameFontHighlightOutline")
+	end
+	if state.count then
+		state.count:SetFontObject(_G.NumberFontNormalSmall)
+		state.count:SetTextColor(1, 1, 1, 1)
+	end
+end
+
 local function GetUtilityIconSize()
 	return math.max(24, math.min(64, math.floor((tonumber(GetDB().generalUtilityIconSize) or 40) + 0.5)))
 end
@@ -911,9 +941,10 @@ local function CreateGeneralUtilityLayout()
 		icon:SetTexture(GetSpellTexture(definition[2]))
 		icon:SetDesaturated(true)
 		icon:SetAlpha(0.5)
-		AddCooldownManagerIconArt(preview, icon, false)
+		local overlay = AddUtilityIconArt(preview, icon)
 		preview:Hide()
-		layout.slots[definition[1]] = { frame = slot, preview = preview }
+		layout.slots[definition[1]] = { frame = slot, preview = preview,
+			appearance = { host = preview, utilityOverlay = overlay } }
 	end
 	RestoreUtilityPosition()
 	return layout
@@ -932,6 +963,7 @@ local function LayoutGeneralUtility()
 		local slot = layout.slots[key]
 		slot.enabled = key == "battleRes" and hasBattleRes or key == "bloodlust" and hasBloodlust
 		slot.frame:SetSize(size, size)
+		StyleUtilityIcon(slot.appearance, size)
 		slot.frame:ClearAllPoints()
 		slot.frame:SetPoint("TOPLEFT", layout.frame, "TOPLEFT", count * (size + spacing), 0)
 		slot.frame:SetShown(slot.enabled)
@@ -1041,13 +1073,15 @@ local function GetViewerCountdownFont(viewer)
 				local itemScale = item:GetEffectiveScale()
 
 				if
-					fontFile
-					and fontSize
-					and not IsSecret(fontFile)
+					not IsSecret(fontFile)
 					and not IsSecret(fontSize)
 					and not IsSecret(fontFlags)
 					and not IsSecret(textScale)
 					and not IsSecret(itemScale)
+					and type(fontFile) == "string"
+					and type(fontSize) == "number"
+					and type(textScale) == "number"
+					and type(itemScale) == "number"
 					and itemScale > 0
 				then
 					return fontFile, fontSize * (textScale / itemScale), fontFlags
@@ -1155,7 +1189,7 @@ local function AttachHitComboTracker(viewer)
 	state.host:SetSize(width, height)
 	state.host:SetScale(scale)
 	state.host:ClearAllPoints()
-	state.host:SetPoint("LEFT", viewer, "RIGHT", HIT_COMBO_GAP, 0)
+	state.host:SetPoint("LEFT", viewer, "RIGHT", HIT_COMBO_GAP / scale, 0)
 
 	if not state.enabled then
 		state.container:SetEnabled(true)
@@ -1179,10 +1213,14 @@ local function CreatePowerInfusionTracker(viewer)
 	container:SetAllPoints(host)
 	container:SetFrameLevel(host:GetFrameLevel() + 1)
 	container:Hide()
+	local fontFile, fontSize, fontFlags = GetViewerCountdownFont(viewer)
 
 	local state = {
 		host = host,
 		container = container,
+		fontFile = fontFile,
+		fontSize = fontSize,
+		fontFlags = fontFlags,
 		initialized = false,
 		enabled = false,
 	}
@@ -1220,7 +1258,7 @@ local function AttachPowerInfusionTracker(viewer)
 	state.host:SetSize(width, height)
 	state.host:SetScale(scale)
 	state.host:ClearAllPoints()
-	state.host:SetPoint("RIGHT", viewer, "LEFT", -POWER_INFUSION_GAP, 0)
+	state.host:SetPoint("RIGHT", viewer, "LEFT", -POWER_INFUSION_GAP / scale, 0)
 
 	if not state.enabled then
 		state.container:SetEnabled(true)
@@ -1242,7 +1280,7 @@ local function CreateBloodlustTracker(parent)
 
 	local icon = host:CreateTexture(nil, "ARTWORK")
 	icon:SetAllPoints(host)
-	AddCooldownManagerIconArt(host, icon, false)
+	local utilityOverlay = AddUtilityIconArt(host, icon)
 
 	local cooldown = CreateFrame("Cooldown", nil, host, "CooldownFrameTemplate")
 	ConfigureTrackerCooldown(cooldown, host, 0)
@@ -1253,6 +1291,7 @@ local function CreateBloodlustTracker(parent)
 		host = host,
 		icon = icon,
 		cooldown = cooldown,
+		utilityOverlay = utilityOverlay,
 		initialized = true,
 	}
 	bloodlustTracker = state
@@ -1435,6 +1474,7 @@ local function AttachBloodlustTracker(anchor)
 	state.host:SetSize(size, size)
 	state.host:ClearAllPoints()
 	state.host:SetPoint("TOPLEFT", anchor, "TOPLEFT", 0, 0)
+	StyleUtilityIcon(state, size)
 
 	RefreshBloodlustTracker()
 end
@@ -1452,13 +1492,16 @@ local function CreateBattleResTracker(parent)
 	local icon = host:CreateTexture(nil, "ARTWORK")
 	icon:SetAllPoints(host)
 	icon:SetTexture(GetSpellTexture(BATTLE_RES_SPELL_ID))
-	AddCooldownManagerIconArt(host, icon, false)
+	local utilityOverlay = AddUtilityIconArt(host, icon)
 
 	local cooldown = CreateFrame("Cooldown", nil, host, "CooldownFrameTemplate")
 	ConfigureTrackerCooldown(cooldown, host)
 	cooldown:SetFrameLevel(host:GetFrameLevel() + 1)
 
-	local count = host:CreateFontString(nil, "OVERLAY", "NumberFontNormal")
+	local countFrame = CreateFrame("Frame", nil, host)
+	countFrame:SetAllPoints(host)
+	countFrame:SetFrameLevel(cooldown:GetFrameLevel() + 1)
+	local count = countFrame:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmall")
 	count:SetPoint("BOTTOMRIGHT", host, "BOTTOMRIGHT", -2, 2)
 	count:SetDrawLayer("OVERLAY", 7)
 	ConfigureTrackerFont(count)
@@ -1468,6 +1511,7 @@ local function CreateBattleResTracker(parent)
 		icon = icon,
 		cooldown = cooldown,
 		count = count,
+		utilityOverlay = utilityOverlay,
 		initialized = true,
 	}
 	battleResTracker = state
@@ -1601,6 +1645,7 @@ local function AttachBattleResTracker(anchor)
 	state.host:SetSize(size, size)
 	state.host:ClearAllPoints()
 	state.host:SetPoint("TOPLEFT", anchor, "TOPLEFT", 0, 0)
+	StyleUtilityIcon(state, size)
 	RefreshBattleResTracker()
 end
 
@@ -1637,6 +1682,10 @@ function GeneralUtility:Disable()
 		generalUtilityLayout.frame:StopMovingOrSizing()
 		generalUtilityLayout.frame:Hide()
 	end
+end
+
+function GeneralUtility:RefreshSettings()
+	if GetDB().enableGeneralUtility then self:Enable() else self:Disable() end
 end
 
 function GeneralUtility:ResetPosition()

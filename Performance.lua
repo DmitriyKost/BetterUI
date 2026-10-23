@@ -290,4 +290,9 @@ function Perf:Disable()
 	end
 end
 
+function Perf:RefreshSettings()
+	local db = _G.BetterUIDB or NS.DB or {}
+	if db.enablePerformanceMonitor then self:Enable() else self:Disable() end
+end
+
 NS.Features[FEATURE_NAME] = setmetatable({}, Perf)

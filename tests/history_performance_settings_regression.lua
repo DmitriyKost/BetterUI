@@ -1,0 +1,155 @@
+-- lua tests/history_performance_settings_regression.lua .
+local root = (arg[1] or '.') .. '/'
+local function Read(name)
+	local f = assert(io.open(root .. name)); local text = f:read('*a'); f:close(); return text
+end
+local function Section(source, first, last)
+	local start = assert(source:find(first, 1, true))
+	return source:sub(start, assert(source:find(last, start + #first, true)) - 1)
+end
+local objects = {}
+local function Object(kind, parent)
+	local o = { scripts = {}, kind = kind, parent = parent, shown = true }
+	setmetatable(o, { __index = function(_, key)
+		if key:match('^Set') or key:match('^Enable') or key:match('^Register') then return function() end end
+	end })
+	objects[#objects + 1] = o
+	function o:SetScript(event, fn) self.scripts[event] = fn end
+	function o:HookScript(event, fn)
+		local previous = self.scripts[event]
+		self.scripts[event] = function(self, ...) if previous then previous(self, ...) end; fn(self, ...) end
+	end
+	function o:CreateFontString() return Object('FontString', self) end
+	function o:SetText(text) self.text = text end
+	function o:GetText() return self.text or '' end
+	function o:SetChecked(value) self.checked = value end
+	function o:GetChecked() return self.checked end
+	function o:SetEnabled(value) self.enabled = value end
+	function o:SetMinMaxValues(low, high) self.low, self.high, self.value = low, high, low end
+	function o:SetValue(value)
+		if value == self.value then return end
+		self.value = value
+		if self.scripts.OnValueChanged then self.scripts.OnValueChanged(self, value) end
+	end
+	function o:GetValue() return self.value end
+	function o:HasFocus() return self.focus == true end
+	function o:ClearFocus() self.focus = false end
+	function o:GetFont() return 'test-font', 12, '' end
+	function o:GetStringWidth() return 120 end
+	function o:GetStringHeight() return 16 end
+	function o:Show() self.shown = true end
+	function o:Hide() self.shown = false end
+	function o:ClearAllPoints() end
+	if kind == 'Slider' then o.Text, o.Low, o.High = Object('FontString'), Object('FontString'), Object('FontString') end
+	if kind == 'CheckButton' then o.Text = Object('FontString') end
+	return o
+end
+local db = { enableSpellHistory = true, spellHistoryIconSize = 42, spellHistoryQueueSize = 9,
+	spellHistoryLocked = false, spellHistoryRecordWorld = false, spellHistoryRecordDungeons = true,
+	enablePerformanceMonitor = true, perfShowFPS = true, perfShowHomeMS = false, perfShowWorldMS = true,
+	perfFontSize = 15, perfUpdateInterval = 0.73, perfLocked = false, perfUseClassColor = true, perfVertical = false }
+local calls = { SpellHistory = 0, Performance = 0, GeneralUtility = 0 }
+local ns = { DB = db, Features = {},
+	ApplySettings = function() error('Settings called addon-wide ApplySettings') end,
+	FireSettingChanged = function() error('Settings dispatched unrelated feature listeners') end,
+}
+for _, name in ipairs({ 'SpellHistory', 'Performance', 'GeneralUtility' }) do
+	ns.Features[name] = { RefreshSettings = function() calls[name] = calls[name] + 1 end }
+end
+local env = setmetatable({ BetterUIDB = db,
+	CreateFrame = function(kind, _, parent) return Object(kind, parent) end,
+	CreateCollapsibleSection = function() local section = Object('Frame'); section.Content = Object('Frame'); return section end,
+}, { __index = _G }); env._G = env
+local settings = Read('Settings.lua')
+local helper = Section(settings, 'local ADDON_NAME, NS = ...', 'local function ParseActionBarIDs(')
+local body = Section(settings, '\tdo\n\t\tlocal section = CreateCollapsibleSection(panel, root, "generalUtility"',
+	'\tdo\n\t\tlocal section = CreateCollapsibleSection(panel, root, "mythicPlus"')
+	.. Section(settings, '\tdo\n\t\tlocal section = CreateCollapsibleSection(panel, root, "performance"',
+	'\tdo\n\t\tlocal section = CreateCollapsibleSection(panel, root, "objectiveTracker"')
+local loader = assert(loadstring(helper .. '\nreturn function(panel, root)\n' .. body .. '\nend'))
+setfenv(loader, env)
+local panel = { _buiChecks = {} }
+loader('BetterUI', ns)(panel, Object('Frame'))
+assert(calls.SpellHistory == 0 and calls.Performance == 0, 'Settings construction refreshed features')
+assert(calls.GeneralUtility == 0 and db.generalUtilityIconSize == nil and db.generalUtilitySpacing == nil,
+	'Utility initialization saved an override or refreshed trackers')
+db.enableGeneralUtility = true
+db.generalUtilityPosition = { x = 123, y = -456 }
+panel._buiRefreshGeneralUtilityEnabledState()
+assert(calls.GeneralUtility == 0, 'Utility read-only refresh triggered tracker updates')
+panel._buiGeneralUtilitySliders[1]:SetValue(48)
+assert(db.generalUtilityIconSize == 48 and calls.GeneralUtility == 1 and calls.SpellHistory == 0 and calls.Performance == 0)
+local checks = {}; for _, check in ipairs(panel._buiChecks) do checks[check._key] = check end
+checks.cooldownManagerBloodlustLockout:SetChecked(false)
+checks.cooldownManagerBloodlustLockout.scripts.OnClick(checks.cooldownManagerBloodlustLockout)
+assert(db.cooldownManagerBloodlustLockout == false and calls.GeneralUtility == 2)
+assert(db.generalUtilityPosition.x == 123 and db.generalUtilityPosition.y == -456,
+	'Utility tracker toggle reset saved placement')
+db.enableGeneralUtility = false
+panel._buiRefreshGeneralUtilityEnabledState()
+assert(not panel._buiGeneralUtilitySliders[1].enabled and not checks.generalUtilityLocked.enabled)
+db.perfFontSize, db.spellHistoryIconSize = 18, 44
+panel._buiRefreshPerformanceEnabledState(); panel._buiRefreshSpellHistoryEnabledState()
+assert(calls.SpellHistory == 0 and calls.Performance == 0, 'Read-only control refresh applied runtime changes')
+assert(panel._buiPerfFontSlider.value == 18 and panel._buiSpellHistoryIconSize.value == 44)
+panel._buiPerfIntervalSlider:SetValue(0.83)
+assert(math.abs(db.perfUpdateInterval - 0.83) < 0.000001 and calls.Performance == 1 and calls.SpellHistory == 0)
+panel._buiSpellHistoryQueueSize:SetValue(7)
+assert(db.spellHistoryQueueSize == 7 and calls.SpellHistory == 1 and calls.Performance == 1)
+checks.perfShowWorldMS:SetChecked(false); checks.perfShowWorldMS.scripts.OnClick(checks.perfShowWorldMS)
+assert(not db.perfShowWorldMS and calls.Performance == 2 and calls.SpellHistory == 1)
+checks.enableSpellHistory:SetChecked(false); checks.enableSpellHistory.scripts.OnClick(checks.enableSpellHistory)
+assert(not panel._buiSpellHistoryQueueSize.enabled and not checks.spellHistoryRecordDungeons.enabled)
+assert(db.spellHistoryQueueSize == 7 and db.spellHistoryRecordDungeons, 'Disabling reset history preferences')
+checks.enablePerformanceMonitor:SetChecked(false); checks.enablePerformanceMonitor.scripts.OnClick(checks.enablePerformanceMonitor)
+assert(not panel._buiPerfIntervalSlider.enabled and db.perfFontSize == 18)
+
+-- Execute the real Performance module: appearance refreshes reuse the timer;
+-- interval changes replace it, and disabling all metrics stops sampling.
+local timers, listeners = {}, {}
+local runtime = { Features = {}, OnSettingChanged = function(fn) listeners[#listeners + 1] = fn end }
+env.UIParent, env.TextStatusBarText = Object('Frame'), Object('FontString')
+env.UnitClass = function() return 'Rogue', 'ROGUE' end
+env.GetFramerate = function() return 100 end
+env.GetNetStats = function() return 0, 0, 22, 33 end
+env.wipe = function(t) for key in pairs(t) do t[key] = nil end end
+env.C_Timer = { NewTicker = function(interval, callback)
+	local timer = { interval = interval, callback = callback }
+	function timer:Cancel() self.cancelled = true end
+	timers[#timers + 1] = timer; return timer
+end }
+loader = assert(loadstring(Read('Performance.lua'))); setfenv(loader, env); loader('BetterUI', runtime)
+local perf = runtime.Features.Performance
+db.enablePerformanceMonitor = true
+perf:RefreshSettings()
+assert(#timers == 1 and timers[1].interval == db.perfUpdateInterval)
+db.perfFontSize = 20; perf:RefreshSettings()
+assert(#timers == 1 and not timers[1].cancelled, 'Appearance change restarted sampling timer')
+db.perfUpdateInterval = 0.33; perf:RefreshSettings()
+assert(#timers == 2 and timers[1].cancelled and timers[2].interval == 0.33)
+db.perfShowFPS, db.perfShowHomeMS, db.perfShowWorldMS = false, false, false
+perf:RefreshSettings()
+assert(timers[2].cancelled and not perf._ticker)
+db.enablePerformanceMonitor = false; perf:RefreshSettings()
+assert(not perf.frame.shown)
+
+-- Execute the targeted Spell History refresh method without replacing cast
+-- tracking or expiration code. Content changes clear only ineligible history.
+local history = { _enabled = true }
+local allowed, layouts, locks, clears = true, 0, 0, 0
+function history:Enable() self._enabled = true end
+function history:Disable() self._enabled = false end
+function history:Clear() clears = clears + 1 end
+function history:ApplyLayout() layouts = layouts + 1 end
+function history:ApplyLock() locks = locks + 1 end
+env.Feature, env.NS = history, runtime
+env.CanRecordHere = function() return allowed end
+loader = assert(loadstring(Section(Read('SpellHistory.lua'), 'function Feature:RefreshSettings()', 'function Feature:Disable()')))
+setfenv(loader, env); loader()
+db.enableSpellHistory = true; history:RefreshSettings()
+assert(layouts == 1 and locks == 1 and clears == 0)
+allowed = false; history:RefreshSettings()
+assert(clears == 1)
+db.enableSpellHistory = false; history:RefreshSettings()
+assert(not history._enabled)
+print('PASS history/performance settings: guarded refreshes, module-only callbacks, saved values, decimal interval, timer reuse/cancellation, content eligibility')

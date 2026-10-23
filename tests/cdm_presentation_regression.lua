@@ -1,0 +1,163 @@
+-- lua tests/cdm_presentation_regression.lua .
+local root = (arg[1] or '.') .. '/'
+local function Read(name)
+	local f = assert(io.open(root .. name)); local text = f:read('*a'); f:close(); return text
+end
+local function Section(source, first, last)
+	local start = assert(source:find(first, 1, true))
+	return source:sub(start, assert(source:find(last, start + #first, true)) - 1)
+end
+local function Object(parent)
+	local obj = { parent = parent, scripts = {}, shown = true, alpha = 1, level = 10 }
+	setmetatable(obj, { __index = function(_, key)
+		if key:match('^Set') or key:match('^Enable') or key:match('^AddMask') then return function() end end
+	end })
+	function obj:SetScript(event, fn) self.scripts[event] = fn end
+	function obj:HookScript(event, fn)
+		local old = self.scripts[event]
+		self.scripts[event] = function(self, ...) if old then old(self, ...) end; fn(self, ...) end
+	end
+	function obj:SetPoint(...) self.point = { ... } end
+	function obj:ClearAllPoints() self.point = nil end
+	function obj:SetSize(w, h) self.width, self.height = w, h end
+	function obj:GetSize() return self.width, self.height end
+	function obj:SetScale(scale) self.scale = scale end
+	function obj:GetScale() return self.scale or 1 end
+	function obj:GetEffectiveScale() return self.scale or 1 end
+	function obj:SetText(text) self.text = text end
+	function obj:SetAlpha(alpha) self.alpha = alpha end
+	function obj:SetEnabled(enabled) self.enabled = enabled end
+	function obj:SetChecked(checked) self.checked = checked end
+	function obj:GetChecked() return self.checked end
+	function obj:Show() self.shown = true end
+	function obj:Hide() self.shown = false end
+	function obj:SetMinMaxValues(low, high) self.low, self.high, self.value = low, high, low end
+	function obj:SetValue(value)
+		if value == self.value then return end
+		self.value = value
+		if self.scripts.OnValueChanged then self.scripts.OnValueChanged(self, value) end
+	end
+	function obj:GetValue() return self.value end
+	function obj:HasFocus() return false end
+	function obj:CreateFontString() return Object(self) end
+	function obj:CreateTexture() return Object(self) end
+	function obj:CreateMaskTexture() return Object(self) end
+	function obj:GetParent() return self.parent end
+	function obj:GetFrameLevel() return self.level end
+	function obj:SetFrameLevel(level) self.level = level end
+	function obj:SetFont(file, size, flags) self.font = { file, size, flags } end
+	function obj:GetFont() return 'native-font', 14, 'OUTLINE' end
+	function obj:GetCountdownFontString() return self.textRegion end
+	function obj:SetApplicationCount(text) self.applicationText = text end
+	function obj:SetDurationCooldown(cd) self.durationCooldown = cd end
+	return obj
+end
+local settings = Read('Settings.lua')
+for _, class in ipairs({ 'ROGUE', 'MONK', 'PRIEST' }) do
+	local db = { enableCooldownManager = true, cooldownManagerStyleTrackedBars = true,
+		cooldownManagerTrackedBarFontSize = 13, cooldownManagerPowerInfusion = true,
+		cooldownManagerWindwalkerHitCombo = false, cooldownManagerWindwalkerHotJS = true }
+	local changes, scans = 0, 0
+	local ns = { DB = db, Features = { CooldownManager = {
+		GetTrackedBarBuffs = function() return { { spellID = 123, name = 'Test Buff', icon = 456 } } end,
+		GetTrackedBarColor = function() return 0.32, 0.32, 0.32, 'default' end,
+	} }, ApplySettings = function() scans = scans + 1 end,
+		FireSettingChanged = function() changes = changes + 1 end }
+	local section
+	local env = setmetatable({ BetterUIDB = db,
+		CreateFrame = function(kind, _, parent)
+			local obj = Object(parent)
+			if kind == 'CheckButton' then obj.Text = Object(obj)
+			elseif kind == 'Slider' then obj.Text, obj.Low, obj.High = Object(obj), Object(obj), Object(obj) end
+			return obj
+		end,
+		UnitClassBase = function() return class end,
+		EventRegistry = { RegisterCallback = function() end },
+		C_Spell = { GetSpellTexture = function(id) return id end },
+		CreateCollapsibleSection = function()
+			section = Object(); section.Content = Object(section)
+			function section:SetContentHeight(height) self.height = height end
+			return section
+		end,
+	}, { __index = _G }); env._G = env
+	local loader = assert(loadstring(Section(settings, 'local ADDON_NAME, NS = ...', 'local function ParseActionBarIDs(')
+		.. '\nreturn function(panel, root)\n' .. Section(settings,
+		'\tdo\n\t\tlocal section = CreateCollapsibleSection(panel, root, "cooldownManager"',
+		'\tdo\n\t\tlocal section = CreateCollapsibleSection(panel, root, "generalUtility"') .. '\nend'))
+	setfenv(loader, env)
+	local panel = { _buiChecks = {} }
+	loader('BetterUI', ns)(panel, Object())
+	assert(changes == 0 and scans == 0 and db.cooldownManagerTrackedBarFontSize == 13,
+		'Constructing CDM controls wrote settings or scanned native frames')
+	assert((panel._buiCooldownManagerWindwalker ~= nil) == (class == 'MONK'))
+	assert((panel._buiCooldownManagerHitCombo ~= nil) == (class == 'MONK'))
+	local height = section.height
+	panel._buiRefreshCooldownManagerEnabledState()
+	assert(section.height == height and changes == 0 and scans == 0, 'CDM control refresh has side effects')
+	panel._buiCooldownManagerTrackedBarFontSize:SetValue(11)
+	assert(db.cooldownManagerTrackedBarFontSize == 11 and changes == 1 and scans == 0)
+	db.cooldownManagerStyleTrackedBars = false
+	panel._buiRefreshCooldownManagerEnabledState()
+	assert(not panel._buiCooldownManagerTrackedBarFontSize.enabled)
+	assert(panel._buiCooldownManagerPowerInfusion.enabled, 'Bar styling incorrectly disabled aura trackers')
+	assert(not panel._buiTrackedBarColorRows[1].Swatch.enabled)
+	db.enableCooldownManager = false
+	panel._buiRefreshCooldownManagerEnabledState()
+	assert(not panel._buiCooldownManagerTenths.enabled and not panel._buiCooldownManagerPowerInfusion.enabled)
+	print('PASS ' .. class .. ' CDM controls: relevant groups, guarded slider, independent dependencies, stable color-list layout')
+end
+
+-- Run the actual aura-tracker builders against public native geometry/font
+-- samples. Initializers are invoked exactly once, not revisited after setup.
+local cdm = Read('CooldownManager.lua')
+local viewer = Object()
+local item = Object(viewer); item:SetSize(40, 40); item:SetScale(2)
+item.Cooldown = Object(item); item.Cooldown.textRegion = Object(item.Cooldown)
+item.Cooldown.textRegion:SetScale(3)
+viewer.itemFramePool = { EnumerateActive = function()
+	local used = false; return function() if not used then used = true; return item end end
+end }
+local containers = {}
+local env = setmetatable({
+	CreateFrame = function(kind, _, parent)
+		local obj = Object(parent)
+		if kind == 'Cooldown' then obj.textRegion = Object(obj) end
+		if kind == 'AuraContainer' then
+			containers[#containers + 1] = obj
+			function obj:AddAuraSlot(_, _, options)
+				self.filters = options.candidateFilters
+				self.button = Object(self)
+				options.initializeFrame(self.button)
+			end
+		end
+		return obj
+	end,
+	InCombatLockdown = function() return false end,
+	LoadAuraContainer = function() return true end,
+	IsSecret = function() return false end,
+	GetSpellTexture = function(id) return id end,
+	AddCooldownManagerIconArt = function() end,
+	ConfigureTrackerCooldown = function() end,
+	EnsureCountdownFonts = function() end,
+	HIT_COMBO_DEFAULT_SIZE = 40, HIT_COMBO_GAP = 4, HIT_COMBO_AURA_ID = 196741,
+	POWER_INFUSION_DEFAULT_SIZE = 40, POWER_INFUSION_GAP = 4, POWER_INFUSION_AURA_ID = 10060,
+}, { __index = _G }); env._G = env
+local loader = assert(loadstring('local hitComboTracker, powerInfusionTracker, hitComboApplicationFormatter\n'
+	.. Section(cdm, 'local function GetHitComboApplicationFormatter(', 'local function CreateBloodlustTracker(')
+	.. '\nreturn AttachPowerInfusionTracker, AttachHitComboTracker, DetachAuraTracker, function() return powerInfusionTracker, hitComboTracker end'))
+setfenv(loader, env)
+local attachPI, attachHit, detach, states = loader()
+attachPI(viewer); attachHit(viewer)
+local pi, hit = states()
+assert(pi.container.button.durationCooldown.textRegion.font[2] == 21,
+	'PI initializer failed to inherit native countdown rendered-size ratio')
+assert(pi.host.scale == 2 and hit.host.scale == 2 and pi.host.width == 40)
+assert(pi.host.point[4] * pi.host.scale == -4 and hit.host.point[4] * hit.host.scale == 4,
+	'Optional tracker gaps scaled differently on opposite sides')
+assert(pi.container.filters.includeSpellIDs[10060] and hit.container.filters.includeSpellIDs[196741])
+local count = #containers
+attachPI(viewer); attachHit(viewer)
+assert(#containers == count, 'Reattach allocated duplicate aura containers')
+detach(pi); detach(hit)
+assert(not pi.host.shown and not hit.host.shown and not pi.enabled and not hit.enabled)
+print('PASS CDM optional trackers: native-scaled gaps, PI countdown metrics at initialization, whitelist filters, reattach reuse, detach')

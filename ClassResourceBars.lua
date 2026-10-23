@@ -83,6 +83,7 @@ end
 local hookedFrames = setmetatable({}, { __mode = "k" })
 local retryTicker
 local retryTries = 0
+local fallbackRefreshQueued = false
 local driver = CreateFrame("Frame")
 local ApplyAllDesiredStates
 local SyncDriverEvents
@@ -260,6 +261,7 @@ end
 
 local function UseNativeFallback(resource)
 	local state = resource.state
+	state.nativeFallback = true
 	state.recharging = false
 	if state.display then state.display:Hide() end
 	if IsAccessible(state.nativeFrame) then state.nativeFrame:SetAlpha(state.nativeAlpha or 1) end
@@ -271,7 +273,10 @@ local function GetChargedPoints(resource)
 	if not resource.usesChargedPoints or UnitClassBase("player") ~= "ROGUE"
 		or type(GetUnitChargedPowerPoints) ~= "function" then return nil, true end
 	local points = GetUnitChargedPowerPoints("player")
-	if (issecretvalue and issecretvalue(points)) or type(points) ~= "table" then return nil, false end
+	if issecretvalue and issecretvalue(points) then return nil, false end
+	-- Public nil means the Rogue currently has no supercharged slots.
+	if points == nil then return nil, true end
+	if type(points) ~= "table" then return nil, false end
 	local charged = {}
 	for _, pointIndex in ipairs(points) do
 		if scrubsecretvalues then
@@ -354,6 +359,7 @@ local function UpdateDisplay(resource)
 			state.segments[i]:SetValue(fraction)
 		end
 	end
+	state.nativeFallback = nil
 	if state.nativeFrame:GetAlpha() ~= 0 then state.nativeFrame:SetAlpha(0) end
 	if IsAccessible(state.nativeContainer) and state.nativeContainer:GetAlpha() ~= 0 then
 		state.nativeContainer:SetAlpha(0)
@@ -395,6 +401,7 @@ local function Restore(resource)
 		state.nativeContainer:SetAlpha(state.nativeContainerAlpha)
 	end
 	state.styled = false
+	state.nativeFallback = nil
 	state.recharging = false
 	state.rechargeElapsed = nil
 	state.nativeFrame = nil
@@ -445,7 +452,7 @@ local function StartRetry()
 	if retryTicker then return end
 	retryTries = 0
 	retryTicker = C_Timer.NewTicker(0.25, function()
-		if InCombatLockdown() then return end
+		if InCombatLockdown() then CancelRetry(); driver._pendingApply = true; return end
 		retryTries = retryTries + 1
 		ApplyAllDesiredStates()
 		if retryTries >= 40 then CancelRetry() end
@@ -503,6 +510,7 @@ SyncDriverEvents = function()
 		driver:RegisterEvent("PLAYER_SPECIALIZATION_CHANGED")
 		driver:RegisterEvent("PLAYER_TALENT_UPDATE")
 		driver:RegisterEvent("PLAYER_REGEN_ENABLED")
+		driver:RegisterEvent("PLAYER_REGEN_DISABLED")
 		if AnyApplicableFeatureEnabled() then
 			driver:RegisterUnitEvent("UNIT_POWER_UPDATE", "player")
 			driver:RegisterUnitEvent("UNIT_MAXPOWER", "player")
@@ -567,6 +575,10 @@ for _, resourceConfig in ipairs(resources) do
 end
 
 driver:SetScript("OnEvent", function(_, event, _, powerType)
+	if event == "PLAYER_REGEN_DISABLED" then
+		if retryTicker then CancelRetry(); driver._pendingApply = true end
+		return
+	end
 	if event == "UNIT_POWER_UPDATE" or event == "UNIT_POWER_FREQUENT" or event == "UNIT_MAXPOWER" then
 		for _, resource in ipairs(resources) do
 			if resource.feature._enabled and resource.isApplicable()
@@ -582,7 +594,26 @@ driver:SetScript("OnEvent", function(_, event, _, powerType)
 		end
 		return
 	end
-	if event == "PLAYER_REGEN_ENABLED" and not driver._pendingApply then return end
+	if event == "PLAYER_REGEN_ENABLED" and not driver._pendingApply then
+		for _, resource in ipairs(resources) do
+			if resource.feature._enabled and resource.state.nativeFallback and resource.isApplicable() then
+				if fallbackRefreshQueued then return end
+				fallbackRefreshQueued = true
+				-- Let Blizzard finish its combat/restriction transition first.
+				C_Timer.After(0, function()
+					fallbackRefreshQueued = false
+					if InCombatLockdown() then return end
+					for _, candidate in ipairs(resources) do
+						if candidate.feature._enabled and candidate.state.nativeFallback and candidate.isApplicable() then
+							UpdateDisplay(candidate)
+						end
+					end
+				end)
+				return
+			end
+		end
+		return
+	end
 	ApplyAllDesiredStates()
 end)
 

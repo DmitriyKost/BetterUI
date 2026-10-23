@@ -1,0 +1,48 @@
+-- lua tests/pet_resource_layout_regression.lua UnitFrames.lua
+local f = assert(io.open(arg[1] or 'UnitFrames.lua'))
+local source = f:read('*a'); f:close()
+local function Section(first, last)
+	local start = assert(source:find(first, 1, true))
+	return source:sub(start, assert(source:find(last, start + #first, true)) - 1)
+end
+local function Region()
+	local obj = { shown = true }
+	function obj:SetShown(shown) self.shown = shown end
+	function obj:IsShown() return self.shown end
+	function obj:ClearAllPoints() self.points = {} end
+	function obj:SetPoint(...) self.points[#self.points + 1] = { ... } end
+	return obj
+end
+local secret, pet, feature = {}, {}, { _enabled = true }
+local env = setmetatable({ Feature = feature, PetFrame = pet, BetterUIDB = {},
+	Scrub = function(value) if value ~= secret then return value end end,
+	selectedPowerSources = {},
+}, { __index = _G }); env._G = env
+local loader = assert(loadstring(Section('local function ApplyTextVisibility(', 'local function SyncText(')
+	.. Section('local function UpdatePetPowerLayout(', 'local function StyleLegacyFrame(')
+	.. '\nreturn UpdatePetPowerLayout'))
+setfenv(loader, env)
+local update = loader()
+local state = { root = pet, holder = {}, healthBar = Region(), powerBar = Region(), edges = {}, mirrors = {} }
+state.edges[5] = Region()
+state.mirrors[1] = { root = pet, powerTarget = state.powerBar, target = Region(), role = 'powerLeft' }
+update(state, 0)
+assert(not state.powerBar.shown and not state.edges[5].shown and not state.mirrors[1].target.shown,
+	'Zero-power pet kept an empty resource strip/divider/text')
+assert(state.healthBar.points[2][2] == state.holder, 'Health did not fill unused resource space')
+update(state, 100)
+assert(state.powerBar.shown and state.edges[5].shown and state.mirrors[1].target.shown,
+	'Pet with usable energy/mana lost its resource display')
+assert(state.healthBar.points[2][2] == state.powerBar, 'Health overlaps restored resource row')
+update(state, secret)
+assert(state.powerBar.shown, 'Restricted maximum incorrectly removed a usable resource')
+local sibling = { root = {}, powerBar = Region() }
+update(sibling, 0)
+assert(sibling.powerBar.shown, 'Pet layout changed a sibling frame')
+feature._enabled = false
+update(state, 0)
+assert(state.powerBar.shown, 'Disabled pet hook changed the reskin')
+local specText = Section('local function GetSmallSpec(', 'local function GetPartySpec(')
+assert(specText:find('_G.PetFrameFlash, _G.PetAttackModeTexture', 1, true),
+	'Animated portrait threat/combat art is not reparented away with the portrait')
+print('PASS pet resource row: zero maximum collapses, usable power restores, secret preservation, sibling/disable isolation, animated portrait-art suppression')

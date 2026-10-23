@@ -59,6 +59,8 @@ local defaults = {
 	enableRoguePoisonReminder = false,
 	roguePoisonUsePvPSuggestions = false,
 	roguePoisonReminderLocked = false,
+	roguePoisonIconSize = 36,
+	roguePoisonSpacing = 6,
 
 	enablePerformanceMonitor = false,
 	enablePlayerCastBar = false,
@@ -69,6 +71,8 @@ local defaults = {
 	enableDamageMeter = false,
 	enableTotemFrame = false,
 	totemFrameUnlocked = false,
+	totemFrameStyleIcons = true,
+	totemFrameFontSize = 12,
 	enableCooldownManager = false,
 	cooldownManagerShowTenths = true,
 	cooldownManagerReduceGlowAnimation = true,

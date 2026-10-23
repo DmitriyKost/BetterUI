@@ -546,6 +546,8 @@ local function StartRetry()
 	retryTries = 0
 	retryTicker = C_Timer.NewTicker(0.25, function()
 		if InCombatLockdown() then
+			CancelRetry()
+			Feature._pendingApply = true
 			return
 		end
 
@@ -610,9 +612,14 @@ local driver = CreateFrame("Frame")
 driver:RegisterEvent("PLAYER_ENTERING_WORLD")
 driver:RegisterEvent("PLAYER_SPECIALIZATION_CHANGED")
 driver:RegisterEvent("PLAYER_REGEN_ENABLED")
+driver:RegisterEvent("PLAYER_REGEN_DISABLED")
 driver:RegisterEvent("ADDON_LOADED")
 driver:RegisterUnitEvent("UNIT_MAXHEALTH", "player")
 driver:SetScript("OnEvent", function(_, event)
+	if event == "PLAYER_REGEN_DISABLED" then
+		if retryTicker then CancelRetry(); Feature._pendingApply = true end
+		return
+	end
 	if event == "PLAYER_REGEN_ENABLED" and not Feature._pendingApply then
 		return
 	end

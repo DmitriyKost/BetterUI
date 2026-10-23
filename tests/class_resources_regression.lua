@@ -3,6 +3,7 @@
 local root = (arg[1] or '.') .. '/'
 local function Case(class, spec, powerType, current, maximum, expected, runeAlpha)
 	local objects, hooks = {}, {}
+	local pending = {}
 	local settingsChanged, attachCalls
 	attachCalls = 0
 	local combat, secret = false, {}
@@ -76,7 +77,8 @@ local function Case(class, spec, powerType, current, maximum, expected, runeAlph
 			hooks[object] = hooks[object] or {}
 			hooks[object][method] = callback
 		end,
-		C_Timer = { NewTicker = function() error('Unexpected attach retry') end },
+		C_Timer = { NewTicker = function() error('Unexpected attach retry') end,
+			After = function(_, callback) pending[#pending + 1] = callback end },
 	}, { __index = _G })
 	env._G = env
 	local ns = {
@@ -150,6 +152,12 @@ local function Case(class, spec, powerType, current, maximum, expected, runeAlph
 		hooks[native].UpdateChargedPowerPoints()
 		assert(native.alpha == 0 and container.alpha == 0,
 			'Public charged-point data did not restore the replacement')
+		chargedPoints = nil
+		hooks[native].UpdateChargedPowerPoints()
+		assert(native.alpha == 0 and container.alpha == 0 and segments[2].color[1] == 0.82
+			and not segments[2].ChargedHighlight.shown,
+			'Public nil charged-point state disabled ordinary Rogue styling')
+		chargedPoints = { 2 }
 	end
 	local segmentCount = math.min(maximum, #segments)
 	local expectedWidth = (282 - 3 * (segmentCount - 1)) / segmentCount
@@ -218,6 +226,7 @@ local function Case(class, spec, powerType, current, maximum, expected, runeAlph
 	current = 0
 	driver.scripts.OnEvent(driver, 'UNIT_POWER_UPDATE', 'player', 'ENERGY')
 	assert(segments[1].value == before, 'Unrelated Energy event triggered redraw')
+	local publicPower, publicRunes = env.UnitPower, env.GetRuneCooldown
 	if class == 'DEATHKNIGHT' then
 		env.GetRuneCooldown = function() return 90, secret, false end
 		hooks[native].UpdateRunes()
@@ -228,6 +237,14 @@ local function Case(class, spec, powerType, current, maximum, expected, runeAlph
 	if hooks[native].UpdatePower then hooks[native].UpdatePower() else hooks[native].UpdateRunes() end
 	assert(native.alpha == 1 and container.alpha == 1, 'Secret fallback left native resource hidden')
 	assert(playerRunes.alpha == originalRuneAlpha, 'Secret fallback lost original player Rune alpha')
+	driver.scripts.OnEvent(driver, 'PLAYER_REGEN_ENABLED')
+	driver.scripts.OnEvent(driver, 'PLAYER_REGEN_ENABLED')
+	assert(#pending == 1, 'Combat recovery was not coalesced/deferred past restriction dispatch')
+	assert(native.alpha == 1, 'Combat recovery ran before the native restriction transition finished')
+	env.UnitPower, env.GetRuneCooldown = publicPower, publicRunes
+	table.remove(pending, 1)()
+	assert(native.alpha == 0 and container.alpha == 0,
+		class .. ': public data after combat did not recover styling without another power event')
 	combat = true
 	feature:Disable()
 	assert(driver.events.PLAYER_REGEN_ENABLED, 'Deferred disable lost combat-exit event')

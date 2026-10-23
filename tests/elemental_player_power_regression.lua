@@ -140,10 +140,16 @@ replacementMana.powerName, replacementMana.fill = 'MANA', Object()
 replacementMana.TextString, replacementMana.LeftText, replacementMana.RightText = Object(), Object(), Object()
 function replacementMana:GetStatusBarTexture() return self.fill end
 local oldBindings = bindings
+prd.visible = true
+env.UpdateElementalPlayerPower(state)
+assert(SelectedText(mana.TextString).shown and not SelectedText(primary.TextString).shown,
+	'Replacement fixture must begin with Mana text selected')
 combat, player.activeAlternatePowerBar, prd.visible = true, replacementMana, true
 env.UpdateElementalPlayerPower(state)
 assert(target.value == 99 and mana.alpha == 1 and replacementMana.alpha == 1 and bindings == oldBindings,
 	'Combat-time Mana replacement left stale routing or mutated the new source')
+assert(SelectedText(primary.TextString).shown and not SelectedText(mana.TextString).shown,
+	'Combat-time fallback kept stale Mana text over the primary resource')
 combat = false
 env.UpdateElementalPlayerPower(state)
 assert(target.value == 62000 and replacementMana.alpha == 0 and bindings == oldBindings + 3,

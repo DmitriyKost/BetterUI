@@ -1,6 +1,6 @@
 local ADDON_NAME, NS = ...
 
-local function CreateCheckbox(parent, label, tooltip, key, y, x)
+local function CreateCheckbox(parent, label, tooltip, key, y, x, onChanged)
 	local cb = CreateFrame("CheckButton", nil, parent, "UICheckButtonTemplate")
 	cb:SetPoint("TOPLEFT", x or 16, y)
 
@@ -21,6 +21,7 @@ local function CreateCheckbox(parent, label, tooltip, key, y, x)
 		_G.BetterUIDB = _G.BetterUIDB or {}
 		_G.BetterUIDB[self._key] = self:GetChecked() and true or false
 		NS.DB = _G.BetterUIDB
+		if onChanged then onChanged(); return end
 
 		if NS.ApplySettings then
 			NS.ApplySettings()
@@ -158,6 +159,81 @@ local function AttachSliderValueBox(slider, parent, minimum, maximum, decimals)
 	return box
 end
 
+local SEGMENTED_RESOURCE_OPTIONS = {
+	MONK = { key = "enableChiBar", label = "Replace Chi (Windwalker)", tip = "Replaces Windwalker Chi with rectangular segments. Inactive in other Monk specializations." },
+	ROGUE = { key = "enableComboPointBar", label = "Replace Combo Points", tip = "Replaces Combo Points with red segments. Empty supercharged slots have a blue outline; occupied supercharged slots fill blue." },
+	DRUID = { key = "enableComboPointBar", label = "Replace Combo Points (Cat Form)", tip = "Replaces Blizzard's Cat Form Combo Points. Independent of the Balance-only continuous power bar." },
+	PALADIN = { key = "enableClassResourceBar", label = "Replace Holy Power", tip = "Displays Holy Power as rectangular segments." },
+	MAGE = { key = "enableClassResourceBar", label = "Replace Arcane Charges (Arcane)", tip = "Displays Arcane Charges as rectangular segments. Inactive in Fire and Frost." },
+	WARLOCK = { key = "enableClassResourceBar", label = "Replace Soul Shards", tip = "Displays Soul Shards as rectangular segments, including fractional shard progress for Destruction." },
+	DEATHKNIGHT = { key = "enableClassResourceBar", label = "Replace Runes", tip = "Displays six independent Rune recharge bars in Blizzard's order. Recharge animates only while needed." },
+	EVOKER = { key = "enableClassResourceBar", label = "Replace Essence", tip = "Displays Essence as rectangular segments with partial recharge progress." },
+}
+
+local function ResourceHeading(parent, title, y)
+	local label = parent:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+	label:SetPoint("TOPLEFT", 20, y)
+	label:SetText(title)
+	return y - 24
+end
+
+local function ResourceNote(parent, text, y, height)
+	local note = parent:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+	note:SetPoint("TOPLEFT", 32, y)
+	note:SetWidth(500)
+	note:SetJustifyH("LEFT")
+	note:SetText(text)
+	return y - (height or 32), note
+end
+
+local function ResourceScopeNote()
+	if NS.CharacterSettingsPendingRestart then return "Restart WoW to activate per-character storage." end
+	return "Saved for this character."
+end
+
+local function CreateResourceSlider(parent, key, label, minimum, maximum, fallback, y, onChanged, options)
+	options = options or {}
+	local step, decimals = options.step or 1, options.decimals or 0
+	local function Round(value)
+		return math.floor(value / step + 0.5) * step
+	end
+	local slider = CreateFrame("Slider", nil, parent, "OptionsSliderTemplate")
+	slider:SetPoint("TOPLEFT", 32, y)
+	slider:SetMinMaxValues(minimum, maximum)
+	slider:SetValueStep(step)
+	slider:SetObeyStepOnDrag(true)
+	slider:SetWidth(240)
+	slider.Low:SetText(tostring(minimum))
+	slider.High:SetText(tostring(maximum))
+	slider._key = key
+	local function SetLabel(value)
+		slider.Text:SetText(label .. ": " .. (("%." .. decimals .. "f"):format(value)))
+	end
+	slider:SetScript("OnValueChanged", function(self, value)
+		value = Round(value)
+		SetLabel(value)
+		if self._buiRefreshing then return end
+		local db = _G.BetterUIDB or NS.DB
+		if not db then return end
+		db[key] = value
+		if onChanged then onChanged() end
+		if not options.targeted and NS.FireSettingChanged then NS.FireSettingChanged() end
+	end)
+	function slider:RefreshResourceValue(enabled, nativeValue)
+		local db = _G.BetterUIDB or NS.DB or {}
+		local value = tonumber(db[key]) or nativeValue or fallback
+		value = Round(math.max(minimum, math.min(maximum, value)))
+		self._buiRefreshing = true
+		self:SetValue(value)
+		SetLabel(value)
+		self._buiRefreshing = false
+		SetSliderEnabled(self, enabled)
+	end
+	slider:RefreshResourceValue(false)
+	AttachSliderValueBox(slider, parent, minimum, maximum, decimals)
+	return slider
+end
+
 local function ParseActionBarIDs(value)
 	local ids = {}
 	for id in tostring(value or ""):gmatch("%d+") do
@@ -249,15 +325,15 @@ local LEGACY_SECTION_KEYS = {
 local SETTINGS_GROUPS = {
 	{
 		title = "Frames & Visuals",
-		sections = { "unitFrames", "continuousResources", "playerCastBar", "bossAbilities", "damageMeter", "objectiveTracker", "totemFrame", "actionBars", "social" },
+		sections = { "unitFrames", "playerCastBar", "bossAbilities", "damageMeter", "objectiveTracker", "totemFrame", "actionBars", "social" },
 	},
 	{
 		title = "Combat & Tracking",
 		sections = { "playerAuras", "cooldownManager", "generalUtility", "spellHistory", "mythicPlus" },
 	},
 	{
-		title = "Class Tools",
-		sections = { "segmentedResources", "brewmaster", "rogue" },
+		title = "Personal Resources & Class Tools",
+		sections = { "continuousResources", "segmentedResources", "brewmaster", "rogue" },
 	},
 	{
 		title = "Character & Utility",
@@ -443,13 +519,22 @@ local function BuildPanelUI(panel)
 		local section = CreateCollapsibleSection(panel, root, "continuousResources", "Continuous Resource Bars")
 		local content = section.Content
 		local y = -4
-		for _, spec in ipairs({
-			{ "enablePersonalResourceBars", "Style native personal bars", "Flat class-colored health and native-colored power bars with charcoal backgrounds, two-pixel borders and outlined text. Turning this on enables the selected Blizzard bars once; later Edit Mode visibility choices are respected." },
-			{ "personalResourceHealth", "Health bar", "Class-colors and styles the personal Health bar, preserving heal and absorb predictions. Checking this enables the bar once; hiding it afterward in Edit Mode is respected across reloads." },
-			{ "personalResourcePower", "Primary resource (Maelstrom, Insanity, Mana, etc.)", "Includes Elemental Maelstrom, Balance Astral Power, Shadow Insanity, Rage, Energy, Focus, Fury and Runic Power. For Druids, PRD is reserved for Balance Astral Power; form and other-spec resources remain on the player frame." },
-			{ "personalResourceAltPower", "Secondary resource (Mana, Ebon Might, Soul Fragments)", "Styles Blizzard's native secondary bar when appropriate. Balance Mana remains on the player frame; PRD handles Astral Power only. Other examples include Shadow Mana, Augmentation Ebon Might, Devourer Soul Fragments, and basic Brewmaster Stagger." },
-		}) do
-			local check = CreateCheckbox(content, spec[2], spec[3], spec[1], y)
+		local class = UnitClassBase("player")
+		local components, textChecks = {}, {}
+		local definitions = {
+			{ "enablePersonalResourceBars", "Enable personal bar styling", "Styles Blizzard's Personal Resource Display (PRD) below your character. Enabling this shows the selected bars once; later visibility choices in Edit Mode are respected." },
+			{ "personalResourceHealth", "Style health bar", "Class-colored health with native heal/absorb predictions. Unchecking restores Blizzard's appearance; use Edit Mode to hide the bar." },
+			{ "personalResourcePower", class == "DRUID" and "Style Astral Power (Balance only)" or "Style primary power bar", class == "DRUID"
+				and "While selected, PRD shows Astral Power in Balance only; other spec/form resources stay on the player frame. Unchecking restores Blizzard's native power bar, including its form visibility."
+				or "Styles native continuous power such as Maelstrom, Insanity, Mana or Energy. Unchecking restores native styling. Use Edit Mode to hide the bar." },
+		}
+		if class == "MONK" or class == "PRIEST" or class == "EVOKER" or class == "DEMONHUNTER" then
+			definitions[#definitions + 1] = { "personalResourceAltPower", "Style secondary power bar", "Styles a native secondary resource when your specialization provides one: Shadow Mana, Augmentation Ebon Might, Devourer Soul Fragments or basic Stagger. Enhanced Stagger has its own controls below." }
+		end
+		for _, spec in ipairs(definitions) do
+			local check = CreateCheckbox(content, spec[2], spec[3], spec[1], y,
+				spec[1] == "enablePersonalResourceBars" and 16 or 32)
+			components[spec[1]] = check
 			panel._buiChecks[#panel._buiChecks + 1] = check
 			check:HookScript("OnClick", function(self)
 				if panel._buiRefreshPRDSizes then panel._buiRefreshPRDSizes() end
@@ -459,24 +544,37 @@ local function BuildPanelUI(panel)
 					feature:RequestBlizzardComponents(self._key)
 				end
 			end)
-			y = y - 35
+			y = y - 32
 		end
-		for _, spec in ipairs({
-			{ "personalResourceHealthShowValue", "Show health value" },
-			{ "personalResourceHealthShowPercent", "Show health percentage" },
-			{ "personalResourcePowerShowValue", "Show resource value" },
-			{ "personalResourcePowerShowPercent", "Show resource percentage" },
+		local editModeButton = CreateFrame("Button", nil, content, "UIPanelButtonTemplate")
+		editModeButton:SetPoint("TOPLEFT", 345, -4)
+		editModeButton:SetSize(150, 22)
+		editModeButton:SetText("Blizzard Edit Mode")
+		editModeButton:SetScript("OnClick", function()
+			if InCombatLockdown() then NS.Print("Leave combat before opening Edit Mode."); return end
+			if _G.EditModeManagerFrame then ShowUIPanel(EditModeManagerFrame) end
+		end)
+		y = ResourceNote(content, ResourceScopeNote() .. " Show/hide, combat visibility, position and scale are controlled in Blizzard Edit Mode.", y)
+		if class == "DRUID" then
+			y = ResourceNote(content, "With Astral Power styling enabled: Mana stays on the player frame; Cat, Bear, Travel and other specs hide continuous PRD bars. Combo Points are configured below.", y, 44)
+		end
+		y = ResourceHeading(content, "Text", y - 4)
+		for index, spec in ipairs({
+			{ "personalResourceHealthShowValue", "Health: number", "personalResourceHealth" },
+			{ "personalResourceHealthShowPercent", "Health: percent", "personalResourceHealth" },
+			{ "personalResourcePowerShowValue", "Power: number", "personalResourcePower" },
+			{ "personalResourcePowerShowPercent", "Power: percent", "personalResourcePower" },
 		}) do
-			local check = CreateCheckbox(content, spec[2], "Controls this part of Blizzard's PRD bar text. Blizzard's Show Bar Text setting must also be enabled.", spec[1], y, 32)
+			local column = (index - 1) % 2
+			local check = CreateCheckbox(content, spec[2], "Controls this part of Blizzard's existing PRD text. Enable Show Bar Text in Edit Mode first. Resource text choices also apply to secondary bars.", spec[1], y, 32 + column * 240)
+			textChecks[#textChecks + 1] = { check = check, component = spec[3] }
 			panel._buiChecks[#panel._buiChecks + 1] = check
-			y = y - 35
+			if column == 1 then y = y - 32 end
 		end
-		local note = content:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
-		note:SetPoint("TOPLEFT", 32, y)
-		note:SetWidth(500)
-		note:SetJustifyH("LEFT")
-		note:SetText("PRD size is saved for this character. Size controls require a custom Blizzard Edit Mode layout; power height also sizes native secondary bars.")
-		y = y - 40
+		y = ResourceNote(content, "Requires Blizzard's Show Bar Text option. Turn off both choices to hide a bar's text.", y)
+		y = ResourceHeading(content, "Size", y - 4)
+		local sizeNote
+		y, sizeNote = ResourceNote(content, "", y, 40)
 		local sizeSliders = {}
 		for _, spec in ipairs({
 			{ key = "personalResourceWidth", field = "width", label = "PRD width", low = 100, high = 300, step = 1 },
@@ -484,29 +582,10 @@ local function BuildPanelUI(panel)
 			{ key = "personalResourcePowerHeight", field = "powerHeight", label = "Power / secondary height", low = 10, high = 30, step = 1 },
 		}) do
 			local config = spec
-			local slider = CreateFrame("Slider", nil, content, "OptionsSliderTemplate")
-			slider:SetPoint("TOPLEFT", 32, y)
-			slider:SetMinMaxValues(config.low, config.high)
-			slider:SetValueStep(config.step)
-			slider:SetObeyStepOnDrag(true)
-			slider:SetWidth(240)
-			slider.Low:SetText(tostring(config.low)); slider.High:SetText(tostring(config.high))
-			slider:SetScript("OnValueChanged", function(self, value)
-				local rounded = config.low + math.floor((value - config.low) / config.step + 0.5) * config.step
-				self.Text:SetText(("%s: %d"):format(config.label, rounded))
-				if self._buiRefreshing then return end
-				if rounded ~= value then
-					self._buiRefreshing = true
-					self:SetValue(rounded)
-					self._buiRefreshing = false
-				end
-				local db = _G.BetterUIDB or NS.DB
-				if not db then return end
-				db[config.key] = rounded
-				if NS.ApplyPersonalResourceDimensions then NS.ApplyPersonalResourceDimensions() end
-				if NS.FireSettingChanged then NS.FireSettingChanged() end
-			end)
-			AttachSliderValueBox(slider, content, config.low, config.high, 0)
+			local slider = CreateResourceSlider(content, config.key, config.label, config.low, config.high,
+				config.field == "width" and 200 or 15, y, function()
+					if NS.ApplyPersonalResourceDimensions then NS.ApplyPersonalResourceDimensions() end
+				end)
 			sizeSliders[#sizeSliders + 1] = { slider = slider, config = config }
 			y = y - 50
 		end
@@ -514,56 +593,44 @@ local function BuildPanelUI(panel)
 			local current = NS.GetPersonalResourceDimensions and NS.GetPersonalResourceDimensions()
 				or { width = 200, healthHeight = 15, powerHeight = 15 }
 			local db = _G.BetterUIDB or NS.DB or {}
+			local enabled = db.enablePersonalResourceBars == true
+			local enhancedStagger = class == "MONK" and db.enableStaggerBar == true
+			for key, check in pairs(components) do
+				if key ~= "enablePersonalResourceBars" then
+					SetCheckboxEnabled(check, enabled and not (key == "personalResourceAltPower" and enhancedStagger))
+				end
+			end
+			for _, entry in ipairs(textChecks) do
+				local hasBar = db[entry.component] ~= false
+				if entry.component == "personalResourcePower" then
+					hasBar = hasBar or (components.personalResourceAltPower ~= nil
+						and db.personalResourceAltPower ~= false and not enhancedStagger)
+				end
+				SetCheckboxEnabled(entry.check, enabled and hasBar)
+			end
+			editModeButton:SetEnabled(not InCombatLockdown())
+			if not enabled then sizeNote:SetText("Enable personal bar styling above to adjust sizes. Values are saved for this character.")
+			elseif not current.customLayout then sizeNote:SetText("Sizing is locked by the Blizzard preset. Save a custom layout in Edit Mode to adjust these sizes.")
+			else sizeNote:SetText("Untouched sizes follow Blizzard. Changes are saved for this character. Power height includes secondary bars; Enhanced Stagger has separate sizes.") end
 			for _, entry in ipairs(sizeSliders) do
 				local slider, config = entry.slider, entry.config
-				local value = tonumber(db[config.key]) or current[config.field]
-				value = math.max(config.low, math.min(config.high, value))
-				value = config.low + math.floor((value - config.low) / config.step + 0.5) * config.step
-				slider._buiRefreshing = true
-				slider:SetValue(value)
-				slider.Text:SetText(("%s: %d"):format(config.label, value))
-				slider._buiRefreshing = false
-				SetSliderEnabled(slider, db.enablePersonalResourceBars == true and current.customLayout == true)
+				slider:RefreshResourceValue(enabled and current.customLayout == true, current[config.field])
 			end
 		end
 		panel._buiRefreshPRDSizes()
+		section:SetContentHeight(-y + 4)
+	end
 
-		panel._buiStaggerEnable = CreateCheckbox(content, "Enhanced Stagger (Brewmaster)", "Adds uncapped Stagger percentage / pool text and severity colors, then hides the duplicate player-frame Stagger bar. Works independently of the native-bar skin and uses the Stagger dimensions below.", "enableStaggerBar", y)
+	if UnitClassBase("player") == "MONK" then
+		local section = CreateCollapsibleSection(panel, root, "brewmaster", "Brewmaster: Stagger & Statue")
+		local content, y = section.Content, -4
+		y = ResourceNote(content, ResourceScopeNote() .. " Stagger activates in Brewmaster only and works independently of personal bar styling.", y)
+		panel._buiStaggerEnable = CreateCheckbox(content, "Replace Stagger bar (Brewmaster)", "Adds uncapped Stagger percentage / pool text and severity colors, then hides the duplicate player-frame Stagger bar. Uses its own dimensions below, not the native PRD size controls.", "enableStaggerBar", y)
 		panel._buiChecks[#panel._buiChecks + 1] = panel._buiStaggerEnable
 		y = y - 50
 
 		local function CreateStaggerSlider(key, label, minimum, maximum, defaultValue)
-			local slider = CreateFrame("Slider", nil, content, "OptionsSliderTemplate")
-			slider:SetPoint("TOPLEFT", 32, y)
-			slider:SetMinMaxValues(minimum, maximum)
-			slider:SetValueStep(1)
-			slider:SetObeyStepOnDrag(true)
-			slider:SetWidth(240)
-			slider.Low:SetText(tostring(minimum))
-			slider.High:SetText(tostring(maximum))
-			slider._key = key
-
-			local function SetLabel(value)
-				value = math.floor((tonumber(value) or defaultValue) + 0.5)
-				slider.Text:SetText(('%s: %d'):format(label, value))
-			end
-
-			slider:SetScript("OnValueChanged", function(self, value)
-				value = math.floor((tonumber(value) or defaultValue) + 0.5)
-				_G.BetterUIDB = _G.BetterUIDB or {}
-				_G.BetterUIDB[self._key] = value
-				NS.DB = _G.BetterUIDB
-				SetLabel(value)
-
-				if NS.FireSettingChanged then
-					NS.FireSettingChanged()
-				end
-			end)
-
-			local value = tonumber((_G.BetterUIDB or {})[key]) or defaultValue
-			slider:SetValue(value)
-			SetLabel(value)
-			AttachSliderValueBox(slider, content, minimum, maximum, 0)
+			local slider = CreateResourceSlider(content, key, label, minimum, maximum, defaultValue, y)
 			y = y - 50
 			return slider
 		end
@@ -574,19 +641,14 @@ local function BuildPanelUI(panel)
 
 		panel._buiRefreshStaggerEnabledState = function()
 			local enabled = (_G.BetterUIDB or {}).enableStaggerBar and true or false
-			SetSliderEnabled(panel._buiStaggerWidth, enabled)
-			SetSliderEnabled(panel._buiStaggerHeight, enabled)
-			SetSliderEnabled(panel._buiStaggerFontSize, enabled)
+			panel._buiStaggerWidth:RefreshResourceValue(enabled)
+			panel._buiStaggerHeight:RefreshResourceValue(enabled)
+			panel._buiStaggerFontSize:RefreshResourceValue(enabled)
+			if panel._buiRefreshPRDSizes then panel._buiRefreshPRDSizes() end
 		end
 		panel._buiStaggerEnable:HookScript("OnClick", panel._buiRefreshStaggerEnabledState)
 		panel._buiRefreshStaggerEnabledState()
-		section:SetContentHeight(-y + 4)
-	end
-
-	do
-		local section = CreateCollapsibleSection(panel, root, "brewmaster", "Brewmaster")
-		local content = section.Content
-		local y = -4
+		y = ResourceHeading(content, "Statue utility", y - 8)
 		panel._buiChecks[#panel._buiChecks + 1] = CreateCheckbox(
 			content,
 			"Enable Black Ox statue removal buttons",
@@ -598,61 +660,36 @@ local function BuildPanelUI(panel)
 		section:SetContentHeight(-y + 4)
 	end
 
-	do
+	local segmentedOption = SEGMENTED_RESOURCE_OPTIONS[UnitClassBase("player")]
+	if segmentedOption then
 		local section = CreateCollapsibleSection(panel, root, "segmentedResources", "Segmented Resources")
 		local content, y = section.Content, -4
-		local checks = {}
-		for _, spec in ipairs({
-			{ "enableChiBar", "Chi (Windwalker)", "Rectangular Chi points using the shared segmented-resource dimensions." },
-			{ "enableComboPointBar", "Combo Points (Rogue / Druid)", "Rectangular Combo Points, including blue supercharged Rogue points." },
-			{ "enableClassResourceBar", "Holy Power, Arcane Charges, Shards, Runes and Essence", "Rectangular native class resources, including fractional Destruction shards and Rune/Essence recharge. All use the shared dimensions below." },
-		}) do
-			local check = CreateCheckbox(content, spec[2], spec[3], spec[1], y)
-			checks[#checks + 1] = check
-			panel._buiChecks[#panel._buiChecks + 1] = check
-			y = y - 35
-		end
-		y = y - 15
+		y = ResourceNote(content, ResourceScopeNote() .. " Replaces point/shard/rune displays; independent of continuous health and power bars.", y)
+		local check = CreateCheckbox(content, segmentedOption.label, segmentedOption.tip, segmentedOption.key, y)
+		panel._buiChecks[#panel._buiChecks + 1] = check
+		y = ResourceHeading(content, "Segment appearance", y - 42)
 		local sliders = {}
 		for _, spec in ipairs({
-			{ "segmentedResourceBarWidth", "Width (all segmented bars)", 100, 400, 200 },
-			{ "segmentedResourceBarHeight", "Height", 6, 30, 14 },
-			{ "segmentedResourceBarSpacing", "Segment spacing", 0, 8, 2 },
+			{ "segmentedResourceBarWidth", "Total width", 100, 400, 200 },
+			{ "segmentedResourceBarHeight", "Segment height", 6, 30, 14 },
+			{ "segmentedResourceBarSpacing", "Gap between segments", 0, 8, 2 },
 		}) do
 			local key, label, low, high, default = unpack(spec)
-			local slider = CreateFrame("Slider", nil, content, "OptionsSliderTemplate")
-			slider:SetPoint("TOPLEFT", 32, y)
-			slider:SetMinMaxValues(low, high)
-			slider:SetValueStep(1)
-			slider:SetObeyStepOnDrag(true)
-			slider:SetWidth(240)
-			slider.Low:SetText(tostring(low)); slider.High:SetText(tostring(high))
-			slider:SetScript("OnValueChanged", function(_, value)
-				value = math.floor(value + 0.5)
-				local db = _G.BetterUIDB or NS.DB or {}
-				_G.BetterUIDB, NS.DB = db, db
-				db[key] = value
-				slider.Text:SetText(("%s: %d"):format(label, value))
-				if NS.FireSettingChanged then NS.FireSettingChanged() end
-			end)
-			local initial = tonumber((_G.BetterUIDB or {})[key]) or default
-			slider:SetValue(initial)
-			slider.Text:SetText(("%s: %d"):format(label, initial))
-			AttachSliderValueBox(slider, content, low, high, 0)
+			local slider = CreateResourceSlider(content, key, label, low, high, default, y)
 			sliders[#sliders + 1] = slider
 			y = y - 50
 		end
-		local function RefreshSliders()
+		panel._buiRefreshSegmentedEnabledState = function()
 			local db = _G.BetterUIDB or {}
-			local enabled = db.enableChiBar or db.enableComboPointBar or db.enableClassResourceBar
-			for _, slider in ipairs(sliders) do SetSliderEnabled(slider, enabled and true or false) end
+			local enabled = db[segmentedOption.key] == true
+			for _, slider in ipairs(sliders) do slider:RefreshResourceValue(enabled) end
 		end
-		for _, check in ipairs(checks) do check:HookScript("OnClick", RefreshSliders) end
-		RefreshSliders()
+		check:HookScript("OnClick", panel._buiRefreshSegmentedEnabledState)
+		panel._buiRefreshSegmentedEnabledState()
 		section:SetContentHeight(-y + 4)
 	end
 
-	do
+	if UnitClassBase("player") == "ROGUE" then
 		local section = CreateCollapsibleSection(panel, root, "rogue", "Rogue")
 		local content = section.Content
 		local y = -4
@@ -688,11 +725,31 @@ local function BuildPanelUI(panel)
 		)
 		panel._buiChecks[#panel._buiChecks + 1] = panel._buiRoguePoisonLocked
 		y = y - 30
+		y = ResourceNote(content, ResourceScopeNote() .. " Missing/expiring poisons stay clickable. Unlock to drag using the POISONS handle; dim slots preview the row. Changes wait for combat to end.", y, 44)
+		local poisonSliders = {}
+		for _, spec in ipairs({
+			{ "roguePoisonIconSize", "Icon size", 24, 64, 36 },
+			{ "roguePoisonSpacing", "Gap between icons", 0, 16, 6 },
+		}) do
+			poisonSliders[#poisonSliders + 1] = CreateResourceSlider(content, spec[1], spec[2], spec[3], spec[4], spec[5], y)
+			y = y - 50
+		end
+		local resetPoison = CreateFrame("Button", nil, content, "UIPanelButtonTemplate")
+		resetPoison:SetPoint("TOPLEFT", 32, y)
+		resetPoison:SetSize(140, 22)
+		resetPoison:SetText("Reset position")
+		resetPoison:SetScript("OnClick", function()
+			local feature = NS.Features.RoguePoisonReminder
+			if feature and feature.ResetPosition then feature:ResetPosition() end
+		end)
+		y = y - 34
 
 		panel._buiRefreshRoguePoisonEnabledState = function()
 			local enabled = (_G.BetterUIDB or {}).enableRoguePoisonReminder and true or false
 			SetCheckboxEnabled(panel._buiRoguePoisonPvP, enabled)
 			SetCheckboxEnabled(panel._buiRoguePoisonLocked, enabled)
+			for _, slider in ipairs(poisonSliders) do slider:RefreshResourceValue(enabled) end
+			resetPoison:SetEnabled(enabled)
 		end
 		panel._buiRoguePoisonEnable:HookScript("OnClick", panel._buiRefreshRoguePoisonEnabledState)
 		panel._buiRefreshRoguePoisonEnabledState()
@@ -772,7 +829,7 @@ local function BuildPanelUI(panel)
 		panel._buiChecks[#panel._buiChecks + 1] = CreateCheckbox(
 			content,
 			"Hide your Party frame",
-			"Hides your own compact frame while in a party and moves the remaining native frames into the open slot. Raid groups are unaffected; protected layout changes wait for combat to end.",
+			"Hides your own compact frame while in a party. Blizzard retains full ownership of party ordering and anchors, so the hidden frame's slot remains reserved. Raid groups are unaffected.",
 			"unitFramesHidePlayerPartyFrame",
 			y
 		)
@@ -1233,7 +1290,7 @@ local function BuildPanelUI(panel)
 		panel._buiTotemFrameEnable = CreateCheckbox(
 			content,
 			"Enable movable totem frame",
-			"Keeps Blizzard's native totem visuals and gives the frame an independent saved position.",
+			"Gives Blizzard's Totem Frame an independent saved position with optional square styling. Timers, tooltips and right-click dismissal remain native.",
 			"enableTotemFrame",
 			y
 		)
@@ -1243,21 +1300,41 @@ local function BuildPanelUI(panel)
 		panel._buiTotemFrameUnlocked = CreateCheckbox(
 			content,
 			"Unlock position for dragging",
-			"Shows a draggable native-style totem icon preview. Position changes are deferred during combat.",
+			"Shows draggable totem previews matching the selected appearance. Position changes are deferred during combat.",
 			"totemFrameUnlocked",
 			y,
 			32
 		)
 		panel._buiChecks[#panel._buiChecks + 1] = panel._buiTotemFrameUnlocked
 		y = y - 30
+		local styleTotems = CreateCheckbox(content, "Style icons: square with black borders", "Square icons with two-unit black borders and centered white duration text. Uncheck to retain Blizzard's circular icons. Appearance changes wait until combat ends.", "totemFrameStyleIcons", y, 32)
+		panel._buiChecks[#panel._buiChecks + 1] = styleTotems
+		y = ResourceNote(content, ResourceScopeNote() .. " Native timers and click behavior are preserved. Unlock to preview and move the row.", y - 34)
+		local totemFont = CreateResourceSlider(content, "totemFrameFontSize", "Duration font size", 8, 18, 12, y)
+		y = y - 50
+		local resetTotems = CreateFrame("Button", nil, content, "UIPanelButtonTemplate")
+		resetTotems:SetPoint("TOPLEFT", 32, y)
+		resetTotems:SetSize(140, 22)
+		resetTotems:SetText("Reset position")
+		resetTotems:SetScript("OnClick", function()
+			local feature = NS.Features.TotemFrame
+			if feature and feature.ResetPosition then feature:ResetPosition() end
+		end)
+		y = y - 34
 
 		panel._buiRefreshTotemFrameEnabledState = function()
+			local db = _G.BetterUIDB or NS.DB or {}
+			local enabled = db.enableTotemFrame == true
+			SetCheckboxEnabled(styleTotems, enabled)
+			totemFont:RefreshResourceValue(enabled and db.totemFrameStyleIcons ~= false)
+			resetTotems:SetEnabled(enabled)
 			SetCheckboxEnabled(
 				panel._buiTotemFrameUnlocked,
 				(_G.BetterUIDB or {}).enableTotemFrame and true or false
 			)
 		end
 		panel._buiTotemFrameEnable:HookScript("OnClick", panel._buiRefreshTotemFrameEnabledState)
+		styleTotems:HookScript("OnClick", panel._buiRefreshTotemFrameEnabledState)
 		panel._buiRefreshTotemFrameEnabledState()
 		section:SetContentHeight(-y + 4)
 	end
@@ -1270,12 +1347,14 @@ local function BuildPanelUI(panel)
 		panel._buiCooldownManagerEnable = CreateCheckbox(
 			content,
 			"Enable Cooldown Manager tweaks",
-			"Small improvements to Blizzard's tracked buff cooldown display.",
+			"Readability options, tracked-bar styling and optional aura trackers. Saved per-character; native icon masks and borders are not replaced.",
 			"enableCooldownManager",
 			y
 		)
 		panel._buiChecks[#panel._buiChecks + 1] = panel._buiCooldownManagerEnable
 		y = y - 30
+		y = ResourceNote(content, ResourceScopeNote() .. " Native icon artwork is retained. Blizzard Edit Mode controls viewer layout and scale. Bloodlust and combat resurrection are under General Utility.", y, 44)
+		y = ResourceHeading(content, "Icon readability", y)
 
 		panel._buiCooldownManagerTenths = CreateCheckbox(
 			content,
@@ -1290,7 +1369,7 @@ local function BuildPanelUI(panel)
 
 		panel._buiCooldownManagerReduceGlow = CreateCheckbox(
 			content,
-			"Reduce glow animation",
+			"Tighten proc glow",
 			"Keeps Blizzard's proc animation intact, but tightens the glow closer to the icon.",
 			"cooldownManagerReduceGlowAnimation",
 			y,
@@ -1298,6 +1377,7 @@ local function BuildPanelUI(panel)
 		)
 		panel._buiChecks[#panel._buiChecks + 1] = panel._buiCooldownManagerReduceGlow
 		y = y - 30
+		y = ResourceHeading(content, "Tracked buff bars", y - 8)
 
 		panel._buiCooldownManagerStyleTrackedBars = CreateCheckbox(
 			content,
@@ -1310,76 +1390,10 @@ local function BuildPanelUI(panel)
 		panel._buiChecks[#panel._buiChecks + 1] = panel._buiCooldownManagerStyleTrackedBars
 		y = y - 50
 
-		local function CreateTrackedBarSlider(key, label, minimum, maximum, defaultValue)
-			local slider = CreateFrame("Slider", nil, content, "OptionsSliderTemplate")
-			slider:SetPoint("TOPLEFT", 32, y)
-			slider:SetMinMaxValues(minimum, maximum)
-			slider:SetValueStep(1)
-			slider:SetObeyStepOnDrag(true)
-			slider:SetWidth(240)
-			slider.Low:SetText(tostring(minimum))
-			slider.High:SetText(tostring(maximum))
-			slider._key = key
-
-			local function SetLabel(value)
-				value = math.floor((tonumber(value) or defaultValue) + 0.5)
-				slider.Text:SetText(("%s: %d"):format(label, value))
-			end
-
-			slider:SetScript("OnValueChanged", function(self, value)
-				value = math.floor((tonumber(value) or defaultValue) + 0.5)
-				_G.BetterUIDB = _G.BetterUIDB or {}
-				_G.BetterUIDB[self._key] = value
-				NS.DB = _G.BetterUIDB
-				SetLabel(value)
-				if NS.FireSettingChanged then
-					NS.FireSettingChanged()
-				end
-			end)
-
-			local value = tonumber((_G.BetterUIDB or {})[key]) or defaultValue
-			slider:SetValue(value)
-			SetLabel(value)
-			AttachSliderValueBox(slider, content, minimum, maximum, 0)
-			y = y - 50
-			return slider
-		end
-
 		panel._buiCooldownManagerTrackedBarFontSize =
-			CreateTrackedBarSlider("cooldownManagerTrackedBarFontSize", "Tracked bar font size", 8, 18, 10)
-
-		panel._buiCooldownManagerPowerInfusion = CreateCheckbox(
-			content,
-			"Track Power Infusion",
-			"Shows active Power Infusion and its remaining duration on the left of the Buff Cooldown Manager.",
-			"cooldownManagerPowerInfusion",
-			y,
-			32
-		)
-		panel._buiChecks[#panel._buiChecks + 1] = panel._buiCooldownManagerPowerInfusion
-		y = y - 30
-
-		panel._buiCooldownManagerWindwalker = CreateCheckbox(
-			content,
-			"Windwalker: fix Heart of the Jade Serpent timers",
-			"Corrects overlapping Heart of the Jade Serpent timers from regular triggers, Unity Within, and Zenith. Only active while Windwalker is the current specialization.",
-			"cooldownManagerWindwalkerHotJS",
-			y,
-			32
-		)
-		panel._buiChecks[#panel._buiChecks + 1] = panel._buiCooldownManagerWindwalker
-		y = y - 30
-
-		panel._buiCooldownManagerHitCombo = CreateCheckbox(
-			content,
-			"Windwalker: track Hit Combo",
-			"Shows Hit Combo beside the Buff Cooldown Manager, including its stack count and a warning icon while the buff is missing. Only active while Windwalker is the current specialization and the talent is known.",
-			"cooldownManagerWindwalkerHitCombo",
-			y,
-			32
-		)
-		panel._buiChecks[#panel._buiChecks + 1] = panel._buiCooldownManagerHitCombo
-		y = y - 30
+			CreateResourceSlider(content, "cooldownManagerTrackedBarFontSize", "Bar text size", 8, 18, 10, y)
+		y = y - 50
+		y = ResourceNote(content, "Fill colors: Default = neutral gray; Class = your class color; the swatch selects a custom color. These apply to bars, not icons.", y, 40)
 
 		local colorHeader = content:CreateFontString(nil, "ARTWORK", "GameFontNormal")
 		colorHeader:SetPoint("TOPLEFT", 32, y)
@@ -1391,6 +1405,58 @@ local function BuildPanelUI(panel)
 		colorHost:SetPoint("TOPRIGHT", -16, y)
 		panel._buiTrackedBarColorRows = {}
 		local colorBaseHeight = -y + 4
+		local trackerHost = CreateFrame("Frame", nil, content)
+		trackerHost:SetPoint("TOPLEFT", colorHost, "BOTTOMLEFT", -16, -16)
+		trackerHost:SetPoint("TOPRIGHT", colorHost, "BOTTOMRIGHT", 0, -16)
+		local trackerY = ResourceHeading(trackerHost, "Additional trackers", -4)
+		panel._buiCooldownManagerPowerInfusion = CreateCheckbox(trackerHost, "Power Infusion — left of buff icons",
+			"Shows Power Infusion while active, on the left of the Buff Cooldown Manager. Uses Blizzard-managed aura timing and follows the viewer's icon scale.",
+			"cooldownManagerPowerInfusion", trackerY, 32)
+		panel._buiChecks[#panel._buiChecks + 1] = panel._buiCooldownManagerPowerInfusion
+		trackerY = trackerY - 32
+		local monk = UnitClassBase("player") == "MONK"
+		if monk then
+			panel._buiCooldownManagerHitCombo = CreateCheckbox(trackerHost, "Hit Combo — right of buff icons (Windwalker)",
+				"Shows Hit Combo stacks on the right of Buff CDM, or a missing-buff warning. Requires Windwalker and the Hit Combo talent.",
+				"cooldownManagerWindwalkerHitCombo", trackerY, 32)
+			panel._buiChecks[#panel._buiChecks + 1] = panel._buiCooldownManagerHitCombo
+			trackerY = trackerY - 32
+			panel._buiCooldownManagerWindwalker = CreateCheckbox(trackerHost, "Heart of the Jade Serpent — split timers (Windwalker)",
+				"Corrects overlapping regular, Unity Within and Zenith timers on the existing tracked Heart of the Jade Serpent icon. Does not add another icon.",
+				"cooldownManagerWindwalkerHotJS", trackerY, 32)
+			panel._buiChecks[#panel._buiChecks + 1] = panel._buiCooldownManagerWindwalker
+			trackerY = trackerY - 32
+		end
+		trackerY = ResourceNote(trackerHost, "Placement guide (illustration, not live auras). Added trackers follow Buff CDM size/scale. Native CDM countdown text is not replaced.", trackerY, 38)
+		local guide = CreateFrame("Frame", nil, trackerHost)
+		guide:SetPoint("TOPLEFT", 32, trackerY)
+		guide:SetSize(440, 66)
+		local function GuideIcon(spellID, x, labelText, text)
+			local iconHost = CreateFrame("Frame", nil, guide)
+			iconHost:SetPoint("TOPLEFT", x, 0)
+			iconHost:SetSize(36, 36)
+			local icon = iconHost:CreateTexture(nil, "ARTWORK")
+			icon:SetAllPoints(iconHost)
+			icon:SetTexture(C_Spell.GetSpellTexture(spellID) or 134400)
+			local mask = iconHost:CreateMaskTexture()
+			mask:SetAllPoints(iconHost)
+			mask:SetAtlas("UI-HUD-CoolDownManager-Mask")
+			icon:AddMaskTexture(mask)
+			local timer = iconHost:CreateFontString(nil, "OVERLAY", "NumberFontNormal")
+			timer:SetPoint("CENTER")
+			timer:SetText(text)
+			local label = guide:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+			label:SetPoint("TOP", iconHost, "BOTTOM", 0, -6)
+			label:SetText(labelText)
+			return iconHost
+		end
+		local piGuide = GuideIcon(10060, 24, "Power Infusion", "8.5")
+		local viewerGuide = guide:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+		viewerGuide:SetPoint("CENTER", guide, "TOPLEFT", 185, -18)
+		viewerGuide:SetText("←  Buff CDM icons  →")
+		local hitGuide = monk and GuideIcon(196741, 310, "Hit Combo", "5") or nil
+		local trackerHeight = -trackerY + 72
+		trackerHost:SetHeight(trackerHeight)
 
 		local function OpenTrackedBarColorPicker(row)
 			local feature = NS.Features and NS.Features.CooldownManager
@@ -1549,7 +1615,7 @@ local function BuildPanelUI(panel)
 			end
 			colorHeader:SetTextColor(stylingEnabled and 1 or 0.5, stylingEnabled and 0.82 or 0.5, stylingEnabled and 0 or 0.5)
 			colorHost:SetHeight(rowCount * 28)
-			section:SetContentHeight(colorBaseHeight + (rowCount * 28))
+			section:SetContentHeight(colorBaseHeight + (rowCount * 28) + 16 + trackerHeight)
 		end
 
 		panel._buiRefreshCooldownManagerEnabledState = function()
@@ -1561,14 +1627,21 @@ local function BuildPanelUI(panel)
 			SetCheckboxEnabled(panel._buiCooldownManagerTenths, enabled)
 			SetCheckboxEnabled(panel._buiCooldownManagerReduceGlow, enabled)
 			SetCheckboxEnabled(panel._buiCooldownManagerStyleTrackedBars, enabled)
-			SetSliderEnabled(panel._buiCooldownManagerTrackedBarFontSize, trackedBarStylingEnabled)
+			panel._buiCooldownManagerTrackedBarFontSize:RefreshResourceValue(trackedBarStylingEnabled)
 			SetCheckboxEnabled(panel._buiCooldownManagerPowerInfusion, enabled)
 			SetCheckboxEnabled(panel._buiCooldownManagerWindwalker, enabled)
 			SetCheckboxEnabled(panel._buiCooldownManagerHitCombo, enabled)
+			local db = _G.BetterUIDB or NS.DB or {}
+			piGuide:SetAlpha(enabled and db.cooldownManagerPowerInfusion and 1 or 0.3)
+			if hitGuide then hitGuide:SetAlpha(enabled and db.cooldownManagerWindwalkerHitCombo and 1 or 0.3) end
 			panel._buiRefreshTrackedBarColors()
 		end
 		panel._buiCooldownManagerEnable:HookScript("OnClick", panel._buiRefreshCooldownManagerEnabledState)
 		panel._buiCooldownManagerStyleTrackedBars:HookScript("OnClick", panel._buiRefreshCooldownManagerEnabledState)
+		panel._buiCooldownManagerPowerInfusion:HookScript("OnClick", panel._buiRefreshCooldownManagerEnabledState)
+		if panel._buiCooldownManagerHitCombo then
+			panel._buiCooldownManagerHitCombo:HookScript("OnClick", panel._buiRefreshCooldownManagerEnabledState)
+		end
 		panel._buiRefreshCooldownManagerEnabledState()
 		EventRegistry:RegisterCallback("BetterUI.TrackedBarListChanged", panel._buiRefreshTrackedBarColors, panel)
 		panel._buiRefreshTrackedBarColors()
@@ -1578,54 +1651,44 @@ local function BuildPanelUI(panel)
 		local section = CreateCollapsibleSection(panel, root, "generalUtility", "General Utility")
 		local content = section.Content
 		local y = -4
+		local function ApplyUtility()
+			local feature = NS.Features and NS.Features.GeneralUtility
+			if feature and feature.RefreshSettings then feature:RefreshSettings() end
+			if panel._buiRefreshGeneralUtilityEnabledState then panel._buiRefreshGeneralUtilityEnabledState() end
+		end
 		panel._buiGeneralUtilityEnable = CreateCheckbox(content, "Enable general utility row",
 			"Shows Bloodlust and combat resurrection in a separate movable row, independently of Blizzard's Cooldown Manager viewers.",
-			"enableGeneralUtility", y)
+			"enableGeneralUtility", y, 16, ApplyUtility)
 		panel._buiChecks[#panel._buiChecks + 1] = panel._buiGeneralUtilityEnable
 		y = y - 30
-		panel._buiGeneralUtilityLocked = CreateCheckbox(content, "Lock utility row position",
-			"Unlock to show the drag handle and preview icons for positioning.", "generalUtilityLocked", y, 32)
-		panel._buiChecks[#panel._buiChecks + 1] = panel._buiGeneralUtilityLocked
-		y = y - 30
+		y = ResourceNote(content, ResourceScopeNote() .. " Uses Utility CDM artwork and text styling, with independent size and placement. Bloodlust still shows active buff, lockout, then readiness.", y, 40)
+		y = ResourceHeading(content, "Trackers", y)
 		panel._buiGeneralUtilityBloodlust = CreateCheckbox(content, "Track Bloodlust readiness",
 			"Shows the active Bloodlust duration, then the lockout duration, and finally a ready icon.",
-			"cooldownManagerBloodlustLockout", y, 32)
+			"cooldownManagerBloodlustLockout", y, 32, ApplyUtility)
 		panel._buiChecks[#panel._buiChecks + 1] = panel._buiGeneralUtilityBloodlust
 		y = y - 30
 		panel._buiGeneralUtilityBattleRes = CreateCheckbox(content, "Track combat resurrection charges",
 			"Shows shared combat resurrection charges and recharge time in raids and active Mythic+ runs.",
-			"cooldownManagerBattleRes", y, 32)
+			"cooldownManagerBattleRes", y, 32, ApplyUtility)
 		panel._buiChecks[#panel._buiChecks + 1] = panel._buiGeneralUtilityBattleRes
-		y = y - 50
+		y = ResourceHeading(content, "Appearance", y - 42)
 		panel._buiGeneralUtilitySliders = {}
 		for _, option in ipairs({
 			{ "generalUtilityIconSize", "Icon size", 24, 64, 40 },
 			{ "generalUtilitySpacing", "Icon spacing", 0, 16, 4 },
 		}) do
 			local key, label, minimum, maximum, default = unpack(option)
-			local slider = CreateFrame("Slider", nil, content, "OptionsSliderTemplate")
-			slider:SetPoint("TOPLEFT", 32, y)
-			slider:SetMinMaxValues(minimum, maximum)
-			slider:SetValueStep(1)
-			slider:SetObeyStepOnDrag(true)
-			slider:SetWidth(240)
-			slider.Low:SetText(tostring(minimum))
-			slider.High:SetText(tostring(maximum))
-			slider._key, slider._defaultValue = key, default
-			slider:SetScript("OnValueChanged", function(self, value)
-				value = math.floor((tonumber(value) or default) + 0.5)
-				_G.BetterUIDB = _G.BetterUIDB or {}
-				_G.BetterUIDB[key] = value
-				NS.DB = _G.BetterUIDB
-				self.Text:SetText(("%s: %d"):format(label, value))
-				if NS.FireSettingChanged then NS.FireSettingChanged() end
-			end)
-			slider:SetValue(tonumber((_G.BetterUIDB or {})[key]) or default)
-			slider.Text:SetText(("%s: %d"):format(label, tonumber((_G.BetterUIDB or {})[key]) or default))
-			AttachSliderValueBox(slider, content, minimum, maximum, 0)
+			local slider = CreateResourceSlider(content, key, label, minimum, maximum, default, y,
+				ApplyUtility, { targeted = true })
 			panel._buiGeneralUtilitySliders[#panel._buiGeneralUtilitySliders + 1] = slider
 			y = y - 50
 		end
+		y = ResourceHeading(content, "Placement", y)
+		panel._buiGeneralUtilityLocked = CreateCheckbox(content, "Lock position",
+			"Unlock to show the drag handle and dim previews. Lock after dragging the row into place.", "generalUtilityLocked", y, 32, ApplyUtility)
+		panel._buiChecks[#panel._buiChecks + 1] = panel._buiGeneralUtilityLocked
+		y = ResourceNote(content, "Unlocked: selected trackers have dim placement previews when unavailable. Locked: combat resurrection follows native group-content eligibility; Bloodlust retains its ready icon.", y - 32, 40)
 		local reset = CreateFrame("Button", nil, content, "UIPanelButtonTemplate")
 		reset:SetPoint("TOPLEFT", 32, y)
 		reset:SetSize(140, 22)
@@ -1640,10 +1703,9 @@ local function BuildPanelUI(panel)
 			SetCheckboxEnabled(panel._buiGeneralUtilityLocked, enabled)
 			SetCheckboxEnabled(panel._buiGeneralUtilityBloodlust, enabled)
 			SetCheckboxEnabled(panel._buiGeneralUtilityBattleRes, enabled)
-			for _, slider in ipairs(panel._buiGeneralUtilitySliders) do SetSliderEnabled(slider, enabled) end
+			for _, slider in ipairs(panel._buiGeneralUtilitySliders) do slider:RefreshResourceValue(enabled) end
 			reset:SetEnabled(enabled)
 		end
-		panel._buiGeneralUtilityEnable:HookScript("OnClick", panel._buiRefreshGeneralUtilityEnabledState)
 		panel._buiRefreshGeneralUtilityEnabledState()
 		section:SetContentHeight(-y + 4)
 	end
@@ -1652,27 +1714,23 @@ local function BuildPanelUI(panel)
 		local section = CreateCollapsibleSection(panel, root, "spellHistory", "Spell History")
 		local content = section.Content
 		local y = -4
+		local function ApplySpellHistory()
+			local feature = NS.Features and NS.Features.SpellHistory
+			if feature and feature.RefreshSettings then feature:RefreshSettings() end
+			if panel._buiRefreshSpellHistoryEnabledState then panel._buiRefreshSpellHistoryEnabledState() end
+		end
 
 		panel._buiSpellHistoryEnable = CreateCheckbox(
 			content,
 			"Enable spell history",
 			"Shows recent successful player-initiated spell casts and item-use spells, with time between actions.",
 			"enableSpellHistory",
-			y
+			y, 16, ApplySpellHistory
 		)
 		panel._buiChecks[#panel._buiChecks + 1] = panel._buiSpellHistoryEnable
 		y = y - 30
-
-		panel._buiSpellHistoryLocked = CreateCheckbox(
-			content,
-			"Lock spell history position",
-			"Prevents dragging and hides empty preview slots.",
-			"spellHistoryLocked",
-			y,
-			32
-		)
-		panel._buiChecks[#panel._buiChecks + 1] = panel._buiSpellHistoryLocked
-		y = y - 30
+		y = ResourceNote(content, ResourceScopeNote() .. " Recent actions appear as an icon row. This is an action history, not a damage log.", y)
+		y = ResourceHeading(content, "Recording", y)
 
 		panel._buiSpellHistoryLocationChecks = {}
 		local locations = {
@@ -1690,81 +1748,24 @@ local function BuildPanelUI(panel)
 				"Allow spell history recording in this content type.",
 				option[2],
 				y,
-				32
+				32, ApplySpellHistory
 			)
 			panel._buiSpellHistoryLocationChecks[#panel._buiSpellHistoryLocationChecks + 1] = checkbox
 			panel._buiChecks[#panel._buiChecks + 1] = checkbox
 			y = y - 28
 		end
-		y = y - 22
-
-		local iconSize = CreateFrame("Slider", nil, content, "OptionsSliderTemplate")
-		iconSize:SetPoint("TOPLEFT", 32, y)
-		iconSize:SetMinMaxValues(24, 64)
-		iconSize:SetValueStep(1)
-		iconSize:SetObeyStepOnDrag(true)
-		iconSize:SetWidth(240)
-		iconSize.Low:SetText("24")
-		iconSize.High:SetText("64")
-		iconSize._key = "spellHistoryIconSize"
-		panel._buiSpellHistoryIconSize = iconSize
-
-		local function SetIconSizeLabel(value)
-			value = math.floor((tonumber(value) or 38) + 0.5)
-			iconSize.Text:SetText(("Icon size: %d"):format(value))
-		end
-		panel._buiSpellHistorySetIconSizeLabel = SetIconSizeLabel
-
-		iconSize:SetScript("OnValueChanged", function(self, value)
-			value = math.floor((tonumber(value) or 38) + 0.5)
-			_G.BetterUIDB = _G.BetterUIDB or {}
-			_G.BetterUIDB[self._key] = value
-			NS.DB = _G.BetterUIDB
-			SetIconSizeLabel(value)
-			if NS.FireSettingChanged then
-				NS.FireSettingChanged()
-			end
-		end)
-
-		local savedIconSize = tonumber((_G.BetterUIDB or {})[iconSize._key]) or 38
-		iconSize:SetValue(savedIconSize)
-		SetIconSizeLabel(savedIconSize)
-		AttachSliderValueBox(iconSize, content, 24, 64, 0)
+		y = ResourceHeading(content, "Appearance", y - 12)
+		panel._buiSpellHistoryIconSize = CreateResourceSlider(content, "spellHistoryIconSize", "Icon size", 24, 64, 38, y,
+			ApplySpellHistory, { targeted = true })
 		y = y - 50
-
-		local queueSize = CreateFrame("Slider", nil, content, "OptionsSliderTemplate")
-		queueSize:SetPoint("TOPLEFT", 32, y)
-		queueSize:SetMinMaxValues(3, 12)
-		queueSize:SetValueStep(1)
-		queueSize:SetObeyStepOnDrag(true)
-		queueSize:SetWidth(240)
-		queueSize.Low:SetText("3")
-		queueSize.High:SetText("12")
-		queueSize._key = "spellHistoryQueueSize"
-		panel._buiSpellHistoryQueueSize = queueSize
-
-		local function SetQueueSizeLabel(value)
-			value = math.floor((tonumber(value) or 6) + 0.5)
-			queueSize.Text:SetText(("Visible icons: %d"):format(value))
-		end
-		panel._buiSpellHistorySetQueueSizeLabel = SetQueueSizeLabel
-
-		queueSize:SetScript("OnValueChanged", function(self, value)
-			value = math.floor((tonumber(value) or 6) + 0.5)
-			_G.BetterUIDB = _G.BetterUIDB or {}
-			_G.BetterUIDB[self._key] = value
-			NS.DB = _G.BetterUIDB
-			SetQueueSizeLabel(value)
-			if NS.FireSettingChanged then
-				NS.FireSettingChanged()
-			end
-		end)
-
-		local savedQueueSize = tonumber((_G.BetterUIDB or {})[queueSize._key]) or 6
-		queueSize:SetValue(savedQueueSize)
-		SetQueueSizeLabel(savedQueueSize)
-		AttachSliderValueBox(queueSize, content, 3, 12, 0)
+		panel._buiSpellHistoryQueueSize = CreateResourceSlider(content, "spellHistoryQueueSize", "Visible icons", 3, 12, 6, y,
+			ApplySpellHistory, { targeted = true })
 		y = y - 50
+		y = ResourceHeading(content, "Placement", y)
+		panel._buiSpellHistoryLocked = CreateCheckbox(content, "Lock position", "Unlock to drag the row and show dim empty slots for positioning.",
+			"spellHistoryLocked", y, 32, ApplySpellHistory)
+		panel._buiChecks[#panel._buiChecks + 1] = panel._buiSpellHistoryLocked
+		y = ResourceNote(content, "Unlocked: dim preview slots remain visible for placement. Locked: the row hides when empty or outside selected content.", y - 32, 38)
 
 		local reset = CreateFrame("Button", nil, content, "UIPanelButtonTemplate")
 		reset:SetSize(140, 22)
@@ -1785,8 +1786,8 @@ local function BuildPanelUI(panel)
 			for i = 1, #panel._buiSpellHistoryLocationChecks do
 				SetCheckboxEnabled(panel._buiSpellHistoryLocationChecks[i], enabled)
 			end
-			SetSliderEnabled(panel._buiSpellHistoryIconSize, enabled)
-			SetSliderEnabled(panel._buiSpellHistoryQueueSize, enabled)
+			panel._buiSpellHistoryIconSize:RefreshResourceValue(enabled)
+			panel._buiSpellHistoryQueueSize:RefreshResourceValue(enabled)
 			panel._buiSpellHistoryReset:SetEnabled(enabled)
 		end
 		panel._buiSpellHistoryEnable:HookScript("OnClick", panel._buiRefreshSpellHistoryEnabledState)
@@ -1802,7 +1803,7 @@ local function BuildPanelUI(panel)
 		panel._buiChecks[#panel._buiChecks + 1] = CreateCheckbox(
 			content,
 			"Enable Mythic+ timer enhancements",
-			"Styles the Mythic+ timer, shows enemy forces with two decimal places, and adds a pre-run countdown preview. The Objective Tracker setting applies the same visual style to all tracked content.",
+			"Styles the Mythic+ timer, calculates enemy forces to two decimal places from Blizzard's weighted count and total, and adds a pre-run countdown preview. The Objective Tracker setting applies the same visual style to all tracked content.",
 			"enableMythicPlusTimer",
 			y
 		)
@@ -2120,197 +2121,40 @@ local function BuildPanelUI(panel)
 		local section = CreateCollapsibleSection(panel, root, "performance", "Performance Monitor")
 		local content = section.Content
 		local y = -4
-		local hdr = section.Label
-
-	panel._buiRefreshPerformanceEnabledState = function()
-		_G.BetterUIDB = _G.BetterUIDB or {}
-		local enabled = _G.BetterUIDB.enablePerformanceMonitor and true or false
-
-		if panel._buiPerfHeader and panel._buiPerfHeader.SetTextColor then
-			if enabled then
-				panel._buiPerfHeader:SetTextColor(1, 0.82, 0)
-			else
-				panel._buiPerfHeader:SetTextColor(0.5, 0.5, 0.5)
-			end
+		local function ApplyPerformance()
+			local feature = NS.Features and NS.Features.Performance
+			if feature and feature.RefreshSettings then feature:RefreshSettings() end
+			if panel._buiRefreshPerformanceEnabledState then panel._buiRefreshPerformanceEnabledState() end
 		end
-
-		SetCheckboxEnabled(panel._buiPerfShowFPS, enabled)
-		SetCheckboxEnabled(panel._buiPerfShowHome, enabled)
-		SetCheckboxEnabled(panel._buiPerfShowWorld, enabled)
-		SetCheckboxEnabled(panel._buiPerfLocked, enabled)
-		SetCheckboxEnabled(panel._buiPerfUseClassColor, enabled)
-		SetCheckboxEnabled(panel._buiPerfVertical, enabled)
-		SetSliderEnabled(panel._buiPerfFontSlider, enabled)
-		SetSliderEnabled(panel._buiPerfIntervalSlider, enabled)
-		if panel._buiPerfResetButton then
-			panel._buiPerfResetButton:SetEnabled(enabled)
+		local checks = {}
+		local function AddCheck(key, label, tip, master)
+			local check = CreateCheckbox(content, label, tip, key, y, master and 16 or 32, ApplyPerformance)
+			panel._buiChecks[#panel._buiChecks + 1] = check
+			if not master then checks[#checks + 1] = check end
+			y = y - 30
+			return check
 		end
-	end
-
-	panel._buiPerfHeader = hdr
-
-	panel._buiPerfEnable = CreateCheckbox(
-		content,
-		"Enable performance monitor text",
-		"Movable text showing FPS / H lat / W lat (toggle what to show below).",
-		"enablePerformanceMonitor",
-		y
-	)
-	panel._buiPerfEnable:HookScript("OnClick", function()
-		panel._buiRefreshPerformanceEnabledState()
-	end)
-	panel._buiChecks[#panel._buiChecks + 1] = panel._buiPerfEnable
-	y = y - 30
-
-	panel._buiPerfShowFPS = CreateCheckbox(content, "Show FPS", "Show current FPS.", "perfShowFPS", y)
-	panel._buiChecks[#panel._buiChecks + 1] = panel._buiPerfShowFPS
-	y = y - 30
-
-	panel._buiPerfShowHome = CreateCheckbox(content, "Show Home latency", "Show Home latency (ms).", "perfShowHomeMS", y)
-	panel._buiChecks[#panel._buiChecks + 1] = panel._buiPerfShowHome
-	y = y - 30
-
-	panel._buiPerfShowWorld =
-		CreateCheckbox(content, "Show World latency", "Show World latency (ms).", "perfShowWorldMS", y)
-	panel._buiChecks[#panel._buiChecks + 1] = panel._buiPerfShowWorld
-	y = y - 30
-
-	panel._buiPerfLocked = CreateCheckbox(
-		content,
-		"Lock performance frame",
-		"Prevents dragging (disables mouse on the frame).",
-		"perfLocked",
-		y
-	)
-	panel._buiChecks[#panel._buiChecks + 1] = panel._buiPerfLocked
-	y = y - 30
-
-	panel._buiPerfUseClassColor =
-		CreateCheckbox(content, "Use class color", "Color performance text using your class color.", "perfUseClassColor", y)
-	panel._buiChecks[#panel._buiChecks + 1] = panel._buiPerfUseClassColor
-	y = y - 30
-
-	panel._buiPerfVertical = CreateCheckbox(
-		content,
-		"Stack metrics vertically",
-		"Display each enabled metric on a separate line.",
-		"perfVertical",
-		y
-	)
-	panel._buiChecks[#panel._buiChecks + 1] = panel._buiPerfVertical
-	y = y - 50
-
-	do
-		local slider = CreateFrame("Slider", nil, content, "OptionsSliderTemplate")
-		slider:SetPoint("TOPLEFT", 16, y)
-		slider:SetMinMaxValues(8, 24)
-		slider:SetValueStep(1)
-		slider:SetObeyStepOnDrag(true)
-		slider:SetWidth(240)
-
-		slider._key = "perfFontSize"
-		panel._buiPerfFontSlider = slider
-
-		slider.Low:SetText("8")
-		slider.High:SetText("24")
-
-		local function SetLabel(v)
-			v = math.floor((tonumber(v) or 12) + 0.5)
-			slider.Text:SetText(("Performance font size: %d"):format(v))
-		end
-
-		local function Refresh()
-			_G.BetterUIDB = _G.BetterUIDB or {}
-			local v = tonumber(_G.BetterUIDB[slider._key]) or 12
-			slider:SetValue(v)
-			SetLabel(v)
-		end
-
-		slider:SetScript("OnValueChanged", function(self, value)
-			value = math.floor((tonumber(value) or 12) + 0.5)
-			_G.BetterUIDB = _G.BetterUIDB or {}
-			_G.BetterUIDB[self._key] = value
-			NS.DB = _G.BetterUIDB
-
-			SetLabel(value)
-
-			if NS.ApplySettings then
-				NS.ApplySettings()
-				if NS.FireSettingChanged then
-					NS.FireSettingChanged()
-				end
-			end
-		end)
-
-		slider:SetScript("OnEnter", function(self)
-			GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-			GameTooltip:SetText("Adjust the font size of the performance text.")
-			GameTooltip:Show()
-		end)
-		slider:SetScript("OnLeave", function()
-			GameTooltip:Hide()
-		end)
-
-		Refresh()
-		AttachSliderValueBox(slider, content, 8, 24, 0)
-		y = y - 50
-	end
-
-	do
-		local slider = CreateFrame("Slider", nil, content, "OptionsSliderTemplate")
-		slider:SetPoint("TOPLEFT", 16, y)
-		slider:SetMinMaxValues(0.25, 2)
-		slider:SetValueStep(0.01)
-		slider:SetObeyStepOnDrag(true)
-		slider:SetWidth(240)
-
-		slider._key = "perfUpdateInterval"
-		panel._buiPerfIntervalSlider = slider
-
-		slider.Low:SetText("0.25s")
-		slider.High:SetText("2s")
-
-		local function SetLabel(value)
-			value = math.floor((tonumber(value) or 0.5) * 100 + 0.5) / 100
-			local text = value == math.floor(value) and ("%ds"):format(value) or (("%.2fs"):format(value):gsub("0s$", "s"))
-			slider.Text:SetText("Refresh interval: " .. text)
-		end
-
-		slider:SetScript("OnValueChanged", function(self, value)
-			value = math.floor((tonumber(value) or 0.5) * 100 + 0.5) / 100
-			_G.BetterUIDB = _G.BetterUIDB or {}
-			_G.BetterUIDB[self._key] = value
-			NS.DB = _G.BetterUIDB
-			SetLabel(value)
-
-			if NS.ApplySettings then
-				NS.ApplySettings()
-			end
-			if NS.FireSettingChanged then
-				NS.FireSettingChanged()
-			end
-		end)
-
-		slider:SetScript("OnEnter", function(self)
-			GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-			GameTooltip:SetText("Choose how often performance values are refreshed.")
-			GameTooltip:Show()
-		end)
-		slider:SetScript("OnLeave", function()
-			GameTooltip:Hide()
-		end)
-
-		local value = tonumber((_G.BetterUIDB or {})[slider._key]) or 0.5
-		slider:SetValue(value)
-		SetLabel(value)
-		AttachSliderValueBox(slider, content, 0.25, 2, 2)
-		y = y - 50
-	end
+		panel._buiPerfEnable = AddCheck("enablePerformanceMonitor", "Enable performance monitor", "Movable FPS and latency text. General appearance and position are account-wide.", true)
+		y = ResourceNote(content, "Account-wide settings. FPS and network latency are sampled at your chosen interval; no samples run when disabled or when all metrics are off.", y, 40)
+		y = ResourceHeading(content, "Metrics", y)
+		panel._buiPerfShowFPS = AddCheck("perfShowFPS", "Frames per second (FPS)", "Current rendering frame rate.")
+		panel._buiPerfShowHome = AddCheck("perfShowHomeMS", "Home latency (ms)", "Latency to services such as chat and social features.")
+		panel._buiPerfShowWorld = AddCheck("perfShowWorldMS", "World latency (ms)", "Latency to the game world, relevant to combat and movement.")
+		panel._buiPerfIntervalSlider = CreateResourceSlider(content, "perfUpdateInterval", "Refresh interval (seconds)", 0.25, 2, 0.5, y - 14,
+			ApplyPerformance, { targeted = true, step = 0.01, decimals = 2 })
+		y = ResourceNote(content, "A larger interval reduces sampling frequency. Changing appearance does not restart the timer unless the interval changes.", y - 66, 38)
+		y = ResourceHeading(content, "Appearance", y)
+		panel._buiPerfUseClassColor = AddCheck("perfUseClassColor", "Use class color", "Uncheck for white text.")
+		panel._buiPerfVertical = AddCheck("perfVertical", "Stack metrics vertically", "Uncheck for a single horizontal line.")
+		panel._buiPerfFontSlider = CreateResourceSlider(content, "perfFontSize", "Font size", 8, 24, 12, y - 14,
+			ApplyPerformance, { targeted = true })
+		y = ResourceHeading(content, "Placement", y - 66)
+		panel._buiPerfLocked = AddCheck("perfLocked", "Lock position", "Unlock and drag the text to reposition it.")
 
 	do
 		local button = CreateFrame("Button", nil, content, "UIPanelButtonTemplate")
 		button:SetSize(140, 22)
-		button:SetPoint("TOPLEFT", 16, y)
+		button:SetPoint("TOPLEFT", 32, y)
 		button:SetText("Reset position")
 		button:SetScript("OnClick", function()
 			local feature = NS.Features and NS.Features.Performance
@@ -2321,6 +2165,15 @@ local function BuildPanelUI(panel)
 		panel._buiPerfResetButton = button
 		y = y - 40
 	end
+		panel._buiRefreshPerformanceEnabledState = function()
+			local db = _G.BetterUIDB or NS.DB or {}
+			local enabled = db.enablePerformanceMonitor == true
+			for _, check in ipairs(checks) do SetCheckboxEnabled(check, enabled) end
+			panel._buiPerfFontSlider:RefreshResourceValue(enabled)
+			panel._buiPerfIntervalSlider:RefreshResourceValue(enabled and (db.perfShowFPS or db.perfShowHomeMS or db.perfShowWorldMS) == true)
+			panel._buiPerfResetButton:SetEnabled(enabled)
+		end
+		panel._buiRefreshPerformanceEnabledState()
 
 		section:SetContentHeight(-y + 4)
 	end
@@ -2353,31 +2206,8 @@ local function BuildPanelUI(panel)
 			cb:SetChecked(_G.BetterUIDB[cb._key] and true or false)
 		end
 		if self._buiRefreshPRDSizes then self._buiRefreshPRDSizes() end
-		if self._buiPerfFontSlider then
-			local v = tonumber(_G.BetterUIDB[self._buiPerfFontSlider._key]) or 12
-			self._buiPerfFontSlider:SetValue(v)
-			self._buiPerfFontSlider.Text:SetText(("Performance font size: %d"):format(v))
-		end
-		if self._buiPerfIntervalSlider then
-			local value = tonumber(_G.BetterUIDB[self._buiPerfIntervalSlider._key]) or 0.5
-			self._buiPerfIntervalSlider:SetValue(value)
-			local text = value == math.floor(value) and ("%ds"):format(value)
-				or (("%.2fs"):format(value):gsub("0s$", "s"))
-			self._buiPerfIntervalSlider.Text:SetText("Refresh interval: " .. text)
-		end
-		if self._buiSpellHistoryIconSize then
-			local value = tonumber(_G.BetterUIDB[self._buiSpellHistoryIconSize._key]) or 38
-			self._buiSpellHistoryIconSize:SetValue(value)
-			self._buiSpellHistorySetIconSizeLabel(value)
-		end
-		for _, slider in ipairs(self._buiGeneralUtilitySliders or {}) do
-			slider:SetValue(tonumber(_G.BetterUIDB[slider._key]) or slider._defaultValue)
-		end
-		if self._buiSpellHistoryQueueSize then
-			local value = tonumber(_G.BetterUIDB[self._buiSpellHistoryQueueSize._key]) or 6
-			self._buiSpellHistoryQueueSize:SetValue(value)
-			self._buiSpellHistorySetQueueSizeLabel(value)
-		end
+		if self._buiRefreshStaggerEnabledState then self._buiRefreshStaggerEnabledState() end
+		if self._buiRefreshSegmentedEnabledState then self._buiRefreshSegmentedEnabledState() end
 		if self._buiPlayerCastBarWidth then
 			local value = tonumber(_G.BetterUIDB[self._buiPlayerCastBarWidth._key]) or 240
 			self._buiPlayerCastBarWidth:SetValue(value)

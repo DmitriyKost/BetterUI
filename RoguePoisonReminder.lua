@@ -10,7 +10,6 @@ local BUTTON_SIZE = 36
 local BUTTON_SPACING = 6
 local MAX_POISON_SLOTS = 4
 local DRAG_HANDLE_HEIGHT = 14
-local FRAME_WIDTH = MAX_POISON_SLOTS * BUTTON_SIZE + (MAX_POISON_SLOTS - 1) * BUTTON_SPACING
 
 local POISONS = {
 	{ spellID = 315584, name = "Instant Poison", category = "lethal" },
@@ -29,6 +28,19 @@ end
 
 local function GetDB()
 	return _G.BetterUIDB or NS.DB or {}
+end
+
+local function GetAppearance()
+	local db = GetDB()
+	return math.max(24, math.min(64, tonumber(db.roguePoisonIconSize) or BUTTON_SIZE)),
+		math.max(0, math.min(16, tonumber(db.roguePoisonSpacing) or BUTTON_SPACING))
+end
+
+local function StyleText(text, size)
+	text:SetFontObject(_G.SystemFont_NamePlateCastBar or _G.GameFontHighlightSmall)
+	text:SetTextHeight(size)
+	text:SetShadowOffset(0, 0)
+	text:SetTextColor(1, 1, 1, 1)
 end
 
 local function GetSpellTexture(spellID)
@@ -84,7 +96,7 @@ local function CreateButton(parent, poison)
 
 	local background = button:CreateTexture(nil, "BACKGROUND")
 	background:SetAllPoints()
-	background:SetColorTexture(0, 0, 0, 0.85)
+	background:SetColorTexture(0.12, 0.12, 0.12, 0.9)
 
 	local icon = button:CreateTexture(nil, "ARTWORK")
 	icon:SetPoint("TOPLEFT", 2, -2)
@@ -102,6 +114,7 @@ local function CreateButton(parent, poison)
 	}
 	for index, points in ipairs(anchors) do
 		local edge = button:CreateTexture(nil, "OVERLAY")
+		edge:SetColorTexture(0, 0, 0, 1)
 		edge:SetPoint(points[1])
 		edge:SetPoint(points[2])
 		if points[3] == "width" then
@@ -114,13 +127,14 @@ local function CreateButton(parent, poison)
 
 	local remaining = button:CreateFontString(nil, "OVERLAY", "SystemFont_Shadow_Med1")
 	remaining:SetPoint("BOTTOM", button, "BOTTOM", 0, 2)
-	remaining:SetTextColor(1, 0.35, 0.2)
+	StyleText(remaining, 12)
 	button.Remaining = remaining
 
 	local marker = button:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
 	marker:SetPoint("TOPRIGHT", button, "TOPRIGHT", -3, -1)
 	marker:SetText("!")
-	marker:SetTextColor(1, 0.82, 0)
+	StyleText(marker, 14)
+	marker:SetTextColor(0.85, 0.65, 0)
 	button.Marker = marker
 
 	button:SetScript("OnEnter", function(self)
@@ -149,7 +163,8 @@ function Feature:EnsureFrame()
 	else
 		frame:SetPoint("TOP", UIParent, "TOP", 0, -180)
 	end
-	frame:SetSize(FRAME_WIDTH, BUTTON_SIZE + DRAG_HANDLE_HEIGHT)
+	local size, spacing = GetAppearance()
+	frame:SetSize(MAX_POISON_SLOTS * size + (MAX_POISON_SLOTS - 1) * spacing, size + DRAG_HANDLE_HEIGHT)
 	frame:SetFrameStrata("HIGH")
 	frame:SetClampedToScreen(true)
 	frame:SetMovable(true)
@@ -163,6 +178,7 @@ function Feature:EnsureFrame()
 	local dragLabel = dragHandle:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
 	dragLabel:SetPoint("LEFT", 2, 0)
 	dragLabel:SetText("POISONS")
+	StyleText(dragLabel, 10)
 	dragHandle.Label = dragLabel
 
 	local dragHighlight = dragHandle:CreateTexture(nil, "HIGHLIGHT")
@@ -184,6 +200,20 @@ function Feature:EnsureFrame()
 	for _, poison in ipairs(POISONS) do
 		frame.Buttons[poison.spellID] = CreateButton(frame, poison)
 	end
+	frame.Preview = {}
+	for index, spellID in ipairs({ 315584, 2823, 3408, 5761 }) do
+		local preview = CreateFrame("Frame", nil, frame, "BackdropTemplate")
+		preview:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 2 })
+		preview:SetBackdropColor(0.12, 0.12, 0.12, 0.9)
+		preview:SetBackdropBorderColor(0, 0, 0, 1)
+		local icon = preview:CreateTexture(nil, "ARTWORK")
+		icon:SetPoint("TOPLEFT", 2, -2); icon:SetPoint("BOTTOMRIGHT", -2, 2)
+		icon:SetTexture(GetSpellTexture(spellID))
+		icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+		preview:SetAlpha(0.3)
+		preview:Hide()
+		frame.Preview[index] = preview
+	end
 
 	frame:Hide()
 	self.frame = frame
@@ -202,8 +232,32 @@ function Feature:ApplyLock()
 
 	self.pendingLockUpdate = nil
 	local locked = GetDB().roguePoisonReminderLocked == true
+	local size, spacing = GetAppearance()
+	if self.appearanceSize == size and self.appearanceSpacing == spacing and self.appearanceLocked == locked then return end
+	self.appearanceSize, self.appearanceSpacing, self.appearanceLocked = size, spacing, locked
 	self.frame.DragHandle:SetShown(not locked)
-	self.frame:SetHeight(BUTTON_SIZE + (locked and 0 or DRAG_HANDLE_HEIGHT))
+	self.frame:SetSize(MAX_POISON_SLOTS * size + (MAX_POISON_SLOTS - 1) * spacing,
+		size + (locked and 0 or DRAG_HANDLE_HEIGHT))
+	for _, button in pairs(self.frame.Buttons) do
+		button:SetSize(size, size)
+		StyleText(button.Remaining, math.min(14, size / 3))
+	end
+	for index, preview in ipairs(self.frame.Preview) do
+		preview:SetSize(size, size)
+		preview:ClearAllPoints()
+		preview:SetPoint("TOPLEFT", self.frame, "TOPLEFT", (index - 1) * (size + spacing), -DRAG_HANDLE_HEIGHT)
+		preview:SetShown(not locked)
+	end
+end
+
+function Feature:ResetPosition()
+	if InCombatLockdown() then self.pendingResetPosition = true; return end
+	GetDB().roguePoisonReminderPosition = nil
+	self.pendingResetPosition = nil
+	if self.frame then
+		self.frame:ClearAllPoints()
+		self.frame:SetPoint("TOP", UIParent, "TOP", 0, -180)
+	end
 end
 
 function Feature:StopDragging()
@@ -428,12 +482,6 @@ function Feature:GetWarnings()
 	return warnings
 end
 
-local function SetBorderColor(button, r, g, b, a)
-	for _, edge in ipairs(button.Border) do
-		edge:SetColorTexture(r, g, b, a)
-	end
-end
-
 function Feature:DisplayWarnings(warnings)
 	local frame = self:EnsureFrame()
 	if not frame then
@@ -445,7 +493,10 @@ function Feature:DisplayWarnings(warnings)
 		button:Hide()
 	end
 
-	if #warnings == 0 then
+	local locked = GetDB().roguePoisonReminderLocked == true
+	local size, spacing = GetAppearance()
+	for _, preview in ipairs(frame.Preview) do preview:SetShown(not locked) end
+	if #warnings == 0 and locked then
 		frame:Hide()
 		return
 	end
@@ -455,17 +506,20 @@ function Feature:DisplayWarnings(warnings)
 		local slot = self:GetButtonSlot(warning.spellID)
 		if button and slot then
 			button:ClearAllPoints()
-			local x = (slot - 1) * (BUTTON_SIZE + BUTTON_SPACING)
+			local x = (slot - 1) * (size + spacing)
 			local y = GetDB().roguePoisonReminderLocked == true and 0 or -DRAG_HANDLE_HEIGHT
 			button:SetPoint("TOPLEFT", frame, "TOPLEFT", x, y)
+			frame.Preview[slot]:Hide()
 			if warning.missing then
 				button.Remaining:SetText("")
 				button.Marker:Show()
-				SetBorderColor(button, 1, 0.72, 0.15, 0.9)
+				button.Marker:SetText("!")
+				button.Marker:SetTextColor(0.85, 0.65, 0, 1)
 			else
 				button.Remaining:SetText(FormatRemaining(warning.remaining))
-				button.Marker:Hide()
-				SetBorderColor(button, 1, 0.2, 0.1, 0.9)
+				button.Marker:Show()
+				button.Marker:SetText("!")
+				button.Marker:SetTextColor(0.70, 0.18, 0.16, 1)
 			end
 			button:Show()
 		end
@@ -487,6 +541,8 @@ function Feature:Refresh()
 		end
 		return
 	end
+	self:EnsureFrame()
+	self:ApplyLock()
 
 	local setupSignature = self:GetSetupSignature()
 	if self.setupSignature and self.setupSignature ~= setupSignature then
@@ -559,6 +615,7 @@ EventFrame:SetScript("OnEvent", function(_, event, unit)
 	if event == "PLAYER_REGEN_ENABLED" and Feature.pendingDragStop then
 		Feature:StopDragging()
 	end
+	if event == "PLAYER_REGEN_ENABLED" and Feature.pendingResetPosition then Feature:ResetPosition() end
 	if event == "PLAYER_REGEN_ENABLED" and Feature.pendingLockUpdate then
 		Feature:ApplyLock()
 	end
@@ -566,3 +623,9 @@ EventFrame:SetScript("OnEvent", function(_, event, unit)
 		Feature:Refresh()
 	end
 end)
+
+if NS.OnSettingChanged then
+	NS.OnSettingChanged(function()
+		if Feature._enabled and IsRogue() then Feature:Refresh() end
+	end)
+end

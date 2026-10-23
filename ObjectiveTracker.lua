@@ -718,18 +718,33 @@ end
 
 local function GetExactWeightedProgress(progressBar)
 	local criteriaIndex = Scrub(progressCriteriaIndices[progressBar])
-	if type(criteriaIndex) ~= "number" or not C_ScenarioInfo or not C_ScenarioInfo.GetCriteriaInfo then return nil end
+	if type(criteriaIndex) ~= "number" or criteriaIndex < 1 or criteriaIndex % 1 ~= 0
+		or not C_ScenarioInfo or not C_ScenarioInfo.GetCriteriaInfo then return nil end
 	local info = C_ScenarioInfo.GetCriteriaInfo(criteriaIndex)
-	if not info or (issecretvalue and issecretvalue(info)) or Scrub(info.isWeightedProgress) ~= true then return nil end
+	if (issecretvalue and issecretvalue(info)) or type(info) ~= "table"
+		or Scrub(info.isWeightedProgress) ~= true then return nil end
 	local quantityString = Scrub(info.quantityString)
 	if type(quantityString) ~= "string" then return nil end
-	local numericText = quantityString:match("%d+[.,]?%d*")
-	if not numericText then return nil end
-	return tonumber((numericText:gsub(",", ".")))
+	-- Weighted criteria encode the actual force count here, even with a "%"
+	-- suffix. For example, quantity=0, totalQuantity=729, quantityString="5%"
+	-- means 5/729 forces (0.69%), not 5%. Do not validate against the rounded
+	-- quantity/SetValue field, which can lag behind this server snapshot.
+	quantityString = quantityString:gsub("\194\160", " "):gsub("\226\128\175", " ")
+	local currentText, totalText = quantityString:match("^%s*(%d+[.,]?%d*)%s*/%s*(%d+[.,]?%d*)%s*$")
+	if not currentText then
+		currentText = quantityString:match("^%s*(%d+[.,]?%d*)%s*%%%s*$")
+			or quantityString:match("^%s*(%d+[.,]?%d*)%s*$")
+	end
+	local current = currentText and tonumber((currentText:gsub(",", ".")))
+	local total = totalText and tonumber((totalText:gsub(",", "."))) or Scrub(info.totalQuantity)
+	if not current or type(total) ~= "number" or not (total > 0 and total < math.huge)
+		or current < 0 or current > total then return nil end
+	return current / total * 100
 end
 
 local function FormatProgressLabel(progressBar, percentage)
-	percentage = GetExactWeightedProgress(progressBar) or percentage
+	local exact = GetExactWeightedProgress(progressBar)
+	percentage = exact or percentage
 	percentage = Scrub(percentage)
 	if type(percentage) ~= "number" then
 		return
@@ -739,7 +754,7 @@ local function FormatProgressLabel(progressBar, percentage)
 	if not state.labelStyled then
 		state.nativeLabel = label:GetText()
 	end
-	label:SetFormattedText("%.2f%%", percentage)
+	label:SetFormattedText(exact and "%.2f%%" or "%.0f%%", percentage)
 	state.labelStyled = true
 end
 

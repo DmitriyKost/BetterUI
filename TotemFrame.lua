@@ -13,6 +13,116 @@ local Feature = NS.Features[FEATURE_NAME] or {}
 NS.Features[FEATURE_NAME] = Feature
 
 local eventFrame = CreateFrame("Frame")
+local buttonStyles = setmetatable({}, { __mode = "k" })
+local QueueApply
+
+local function Public(value)
+	if issecretvalue and issecretvalue(value) then return nil end
+	return value
+end
+
+local function StyleDuration(text, size)
+	text:SetFontObject(_G.SystemFont_NamePlateCastBar or _G.GameFontHighlightSmall)
+	text:SetTextHeight(size)
+	text:SetTextColor(1, 1, 1, 1)
+	text:SetShadowOffset(0, 0)
+end
+
+local function SetSquareIcon(icon, square)
+	-- Use the known TotemButtonTemplate geometry. Native point getters may be
+	-- secret even out of combat; do not snapshot or iterate those anchors.
+	-- Native buttons advance by 31 units; 30-unit icons leave a clean gap.
+	icon:SetSize(square and 30 or PREVIEW_ICON_SIZE, square and 30 or PREVIEW_ICON_SIZE)
+	icon.Texture:ClearAllPoints()
+	if square then icon.Texture:SetAllPoints(icon) end
+	icon.Texture:SetTexCoord(square and 0.08 or 0, square and 0.92 or 1,
+		square and 0.08 or 0, square and 0.92 or 1)
+	if square then
+		icon.TextureMask:SetTexture("Interface\\Buttons\\WHITE8X8")
+		icon.Cooldown:SetSwipeTexture("Interface\\Buttons\\WHITE8X8")
+		icon.Cooldown:SetTexCoordRange({ x = 0, y = 0 }, { x = 1, y = 1 })
+	else
+		icon.TextureMask:SetAtlas("CircleMask")
+		local atlas = C_Texture.GetAtlasInfo("CircleMask")
+		if atlas then
+			icon.Cooldown:SetSwipeTexture(atlas.file or atlas.filename)
+			icon.Cooldown:SetTexCoordRange({ x = atlas.leftTexCoord, y = atlas.topTexCoord },
+				{ x = atlas.rightTexCoord, y = atlas.bottomTexCoord })
+		end
+	end
+end
+
+local function RestoreButton(button, saved)
+	if not saved.active then return end
+	saved.active = false
+	SetSquareIcon(button.Icon, false)
+	button.Border:SetAlpha(saved.borderAlpha)
+	saved.chrome:Hide()
+	local text = button.Duration
+	text:ClearAllPoints()
+	text:SetPoint("TOP", button, "BOTTOM", 0, 5)
+	text:SetDrawLayer("BACKGROUND")
+	if saved.font then text:SetFontObject(saved.font) end
+	if saved.fontSize then text:SetTextHeight(saved.fontSize) end
+	text:SetTextColor(unpack(saved.color))
+	text:SetShadowOffset(saved.shadowX, saved.shadowY)
+end
+
+local function ApplyButtonStyles()
+	local db = _G.BetterUIDB or NS.DB or {}
+	local enabled = Feature._enabled and db.totemFrameStyleIcons ~= false
+	if not enabled then
+		if InCombatLockdown() then Feature._pendingRefresh = true; return end
+		for button, saved in pairs(buttonStyles) do RestoreButton(button, saved) end
+		return
+	end
+	local pool = _G.TotemFrame and TotemFrame.totemPool
+	if not pool then return end
+	local fontSize = math.max(8, math.min(18, tonumber(db.totemFrameFontSize) or 12))
+	for button in pool:EnumerateActive() do
+		if not (button.IsForbidden and button:IsForbidden()) and button.Icon and button.Duration then
+			local protected = (button.IsProtected and button:IsProtected())
+				or (button.Icon.IsProtected and button.Icon:IsProtected())
+			if InCombatLockdown() and protected then
+				Feature._pendingRefresh = true
+			else
+			local saved = buttonStyles[button]
+			if not saved then
+				local chrome = CreateFrame("Frame", nil, button.Icon, "BackdropTemplate")
+				chrome:SetAllPoints(button.Icon)
+				chrome:SetBackdrop({ edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 2 })
+				chrome:SetBackdropBorderColor(0, 0, 0, 1)
+				saved = { chrome = chrome }
+				buttonStyles[button] = saved
+				hooksecurefunc(button.Duration, "SetVertexColor", function()
+					if not Feature._enabled or not saved.active or saved.settingColor then return end
+					saved.settingColor = true
+					button.Duration:SetVertexColor(1, 1, 1, 1)
+					saved.settingColor = false
+				end)
+			end
+			if not saved.active then
+				saved.borderAlpha = Public(button.Border:GetAlpha()) or 1
+				saved.font = button.Duration:GetFontObject()
+				local _, size = button.Duration:GetFont()
+				saved.fontSize = Public(size)
+				saved.color = { button.Duration:GetTextColor() }
+				for index, value in ipairs(saved.color) do saved.color[index] = Public(value) or 1 end
+				saved.shadowX, saved.shadowY = button.Duration:GetShadowOffset()
+				saved.shadowX, saved.shadowY = Public(saved.shadowX) or 0, Public(saved.shadowY) or 0
+			end
+			saved.active = true
+			SetSquareIcon(button.Icon, true)
+			button.Border:SetAlpha(0)
+			saved.chrome:Show()
+			button.Duration:ClearAllPoints()
+			button.Duration:SetPoint("CENTER", button.Icon, "CENTER", 0, 0)
+			button.Duration:SetDrawLayer("OVERLAY", 7)
+			StyleDuration(button.Duration, fontSize)
+			end
+		end
+	end
+end
 
 local function SaveMoverPosition()
 	local mover = Feature.mover
@@ -46,6 +156,15 @@ local function RestoreMoverPosition(mover)
 	local point, relativePoint, x, y = GetSavedPosition()
 	mover:ClearAllPoints()
 	mover:SetPoint(point, UIParent, relativePoint, x, y)
+end
+
+function Feature:ResetPosition()
+	if InCombatLockdown() then self._pendingReset = true; return end
+	local db = _G.BetterUIDB or NS.DB or {}
+	for _, key in ipairs({ "totemFramePoint", "totemFrameRelativePoint", "totemFrameX", "totemFrameY" }) do db[key] = nil end
+	self._pendingReset = nil
+	if self.mover then RestoreMoverPosition(self.mover) end
+	if self._enabled then self:ApplyFramePosition() end
 end
 
 local function EnsureMover()
@@ -118,6 +237,14 @@ local function EnsureMover()
 		local duration = slot:CreateFontString(nil, "BACKGROUND", "GameFontNormalSmall")
 		duration:SetPoint("TOP", slot, "BOTTOM", 0, 5)
 		duration:SetText(tostring(6 + (i * 4)))
+		iconFrame.Texture, iconFrame.TextureMask, iconFrame.Cooldown = icon, mask, cooldown
+		local chrome = CreateFrame("Frame", nil, iconFrame, "BackdropTemplate")
+		chrome:SetAllPoints(iconFrame)
+		chrome:SetBackdrop({ edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 2 })
+		chrome:SetBackdropBorderColor(0, 0, 0, 1)
+		slot.Icon, slot.Border, slot.Duration, slot.Chrome = iconFrame, border, duration, chrome
+		mover.Previews = mover.Previews or {}
+		mover.Previews[i] = slot
 	end
 
 	mover:SetScript("OnDragStart", function(self)
@@ -174,6 +301,34 @@ function Feature:Apply()
 	end
 
 	local mover = EnsureMover()
+	if not self._buttonStyleHooked and type(frame.Update) == "function" then
+		self._buttonStyleHooked = true
+		hooksecurefunc(frame, "Update", function()
+			if not Feature._enabled then return end
+			-- Native buttons are acquired during combat too. Style only their
+			-- unprotected icon children; moving the managed root still waits.
+			if InCombatLockdown() then ApplyButtonStyles()
+			elseif QueueApply then QueueApply() end
+		end)
+	end
+	ApplyButtonStyles()
+	local db = _G.BetterUIDB or NS.DB or {}
+	local square = db.totemFrameStyleIcons ~= false
+	for _, preview in ipairs(mover.Previews) do
+		SetSquareIcon(preview.Icon, square)
+		preview.Border:SetShown(not square)
+		preview.Chrome:SetShown(square)
+		preview.Duration:ClearAllPoints()
+		if square then
+			preview.Duration:SetPoint("CENTER", preview.Icon, "CENTER", 0, 0)
+			preview.Duration:SetDrawLayer("OVERLAY", 7)
+			StyleDuration(preview.Duration, tonumber(db.totemFrameFontSize) or 12)
+		else
+			preview.Duration:SetPoint("TOP", preview, "BOTTOM", 0, 5)
+			preview.Duration:SetFontObject(GameFontNormalSmall)
+			preview.Duration:SetTextColor(1, 0.82, 0, 1)
+		end
+	end
 	if frame.layoutParent and frame.layoutParent.RemoveManagedFrame then
 		frame.layoutParent:RemoveManagedFrame(frame)
 	end
@@ -197,6 +352,7 @@ function Feature:Restore()
 	end
 
 	frame.ignoreFramePositionManager = self._originalIgnoreFramePositionManager or nil
+	for button, saved in pairs(buttonStyles) do RestoreButton(button, saved) end
 	frame:ClearAllPoints()
 	frame:SetPoint("TOPRIGHT", PlayerFrame, "BOTTOMRIGHT", 0, 20)
 	if frame:IsShown() and frame.layoutParent and frame.layoutParent.AddManagedFrame then
@@ -229,7 +385,7 @@ function Feature:Disable()
 	self:Restore()
 end
 
-local function QueueApply()
+QueueApply = function()
 	if not Feature._enabled or Feature._applyQueued then
 		return
 	end
@@ -253,6 +409,7 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1)
 	end
 
 	if event == "PLAYER_REGEN_ENABLED" then
+		if Feature._pendingReset then Feature:ResetPosition() end
 		if Feature._pendingDisable then
 			Feature:Disable()
 		elseif Feature._enabled and Feature._pendingRefresh then
@@ -262,6 +419,8 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1)
 		QueueApply()
 	end
 end)
+
+if NS.OnSettingChanged then NS.OnSettingChanged(QueueApply) end
 
 if EventRegistry then
 	EventRegistry:RegisterCallback("EditMode.Enter", QueueApply, eventFrame)

@@ -271,6 +271,11 @@ local function StartRetry()
 	if retry then return end
 	local tries = 0
 	retry = C_Timer.NewTicker(0.25, function()
+		if InCombatLockdown() then
+			if retry then retry:Cancel(); retry = nil end
+			pending = true
+			return
+		end
 		tries = tries + 1
 		if not InCombatLockdown() and Feature._enabled then Apply() end
 		if not Feature._enabled or not pending or tries >= 40 then
@@ -372,6 +377,7 @@ function Feature:Disable()
 end
 
 frame:RegisterEvent("PLAYER_REGEN_ENABLED")
+frame:RegisterEvent("PLAYER_REGEN_DISABLED")
 frame:RegisterEvent("PLAYER_ENTERING_WORLD")
 frame:RegisterEvent("PLAYER_SPECIALIZATION_CHANGED")
 frame:RegisterEvent("UPDATE_SHAPESHIFT_FORM")
@@ -380,6 +386,10 @@ frame:RegisterEvent("EDIT_MODE_LAYOUTS_UPDATED")
 frame:RegisterEvent("UI_SCALE_CHANGED")
 frame:RegisterEvent("DISPLAY_SIZE_CHANGED")
 frame:SetScript("OnEvent", function(_, event, unit)
+	if event == "PLAYER_REGEN_DISABLED" then
+		if retry then retry:Cancel(); retry = nil; pending = true end
+		return
+	end
 	if event == "UNIT_DISPLAYPOWER" and unit ~= "player" then return end
 	if pending and event == "PLAYER_REGEN_ENABLED" then Apply() else QueueApply() end
 end)

@@ -455,14 +455,19 @@ function Feature:Enable()
 		self._settingsHooked = true
 		NS.OnSettingChanged(function()
 			if self._enabled then
-				if not CanRecordHere() then
-					self:Clear()
-				end
-				self:ApplyLayout()
-				self:ApplyLock()
+				self:RefreshSettings()
 			end
 		end)
 	end
+end
+
+function Feature:RefreshSettings()
+	local db = _G.BetterUIDB or NS.DB or {}
+	if not db.enableSpellHistory then self:Disable(); return end
+	if not self._enabled then self:Enable(); return end
+	if not CanRecordHere() then self:Clear() end
+	self:ApplyLayout()
+	self:ApplyLock()
 end
 
 function Feature:Disable()
