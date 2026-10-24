@@ -1933,12 +1933,24 @@ local function StyleCompactAbsorbs(frame, state)
 end
 
 local function EnsureCompactBorder(frame, state)
+	local name = Scrub(frame:GetName())
+	if type(name) == "string" and name:find("^CompactPartyFrameMember") then
+		if not state.borderLayer then
+			state.borderLayer = CreateFrame("Frame", nil, frame)
+			state.borderLayer:SetAllPoints(frame)
+		end
+		-- Draw layers cannot put root textures above a higher-level child.
+		-- Keep the border above native power without touching its geometry.
+		local rootLevel = Scrub(frame:GetFrameLevel())
+		local powerLevel = frame.powerBar and Scrub(frame.powerBar:GetFrameLevel())
+		state.borderLayer:SetFrameLevel(math.max(rootLevel or 0, powerLevel or 0) + 1)
+	end
 	if state.edges then
 		return
 	end
 	state.edges = {}
 	for index = 1, 4 do
-		local edge = frame:CreateTexture(nil, "OVERLAY", nil, 7)
+		local edge = (state.borderLayer or frame):CreateTexture(nil, "OVERLAY", nil, 7)
 		edge:SetColorTexture(0, 0, 0, 1)
 		state.edges[index] = edge
 	end
@@ -2002,6 +2014,10 @@ local function UpdatePartyPlayerFrameVisibility(frame)
 		frame:SetAlpha(0)
 		state.settingAlpha = false
 		HideNativeRegion(frame.readyCheckIcon, true)
+		-- The texture itself also ignores parent alpha in Blizzard's XML.
+		HideNativeRegion(frame.readyCheckIcon and frame.readyCheckIcon.Icon, true)
+		-- Native selection art ignores parent alpha as well.
+		HideNativeRegion(frame.selectionHighlight, true)
 	elseif state.hidden then
 		state.hidden = false
 		state.settingAlpha = true
@@ -2009,6 +2025,8 @@ local function UpdatePartyPlayerFrameVisibility(frame)
 		state.settingAlpha = false
 		frame:EnableMouse(state.mouseEnabled ~= false)
 		RestoreNativeRegion(frame.readyCheckIcon)
+		RestoreNativeRegion(frame.readyCheckIcon and frame.readyCheckIcon.Icon)
+		RestoreNativeRegion(frame.selectionHighlight)
 	end
 end
 
@@ -2021,6 +2039,8 @@ local function RestorePartyPlayerFrameVisibility(frame)
 	state.settingAlpha = false
 	frame:EnableMouse(state.mouseEnabled ~= false)
 	RestoreNativeRegion(frame.readyCheckIcon)
+	RestoreNativeRegion(frame.readyCheckIcon and frame.readyCheckIcon.Icon)
+	RestoreNativeRegion(frame.selectionHighlight)
 end
 
 local function LayoutCompactBorder(frame, state)

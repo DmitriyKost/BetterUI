@@ -5,7 +5,7 @@ local source = file:read('*a')
 file:close()
 
 local featureDefaults = {
-	'enableStaggerBar', 'enableChiBar', 'enableComboPointBar', 'enableHealthBar',
+	'enableDungeonPreparation', 'enableStaggerBar', 'enableChiBar', 'enableComboPointBar', 'enableHealthBar',
 	'enableUnitFrames', 'enablePlayerAuraBlacklist', 'enableSocialFriendClassColors',
 	'enableStatueKill', 'enableRoguePoisonReminder', 'enablePerformanceMonitor',
 	'enablePlayerCastBar', 'enableBossAbilities', 'enableDamageMeter', 'enableTotemFrame',

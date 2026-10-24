@@ -39,6 +39,7 @@ local defaults = {
 	enableHealthBar = false,
 	enableUnitFrames = false,
 	enablePlayerAuraBlacklist = false,
+	enablePlayerAuraTooltip = false,
 	enableSocialFriendClassColors = false,
 	playerAuraBlacklistBuffs = true,
 	playerAuraBlacklistDebuffs = true,
@@ -61,6 +62,14 @@ local defaults = {
 	roguePoisonReminderLocked = false,
 	roguePoisonIconSize = 36,
 	roguePoisonSpacing = 6,
+	enableDungeonPreparation = false,
+	dungeonPrepOnEntry = true,
+	dungeonPrepOnReadyCheck = true,
+	dungeonPrepLocked = true,
+	dungeonPrepIconSize = 36,
+	dungeonPrepSpacing = 6,
+	dungeonPrepMinimumMinutes = 34,
+	dungeonPrepSlots = {},
 
 	enablePerformanceMonitor = false,
 	enablePlayerCastBar = false,
@@ -155,10 +164,12 @@ local CHARACTER_ENABLE_KEYS = {
 	enableCooldownManager = true, enableGeneralUtility = true, enableSpellHistory = true,
 	enableRoguePoisonReminder = true, enableStatueKill = true,
 	enableTotemFrame = true,
+	enableDungeonPreparation = true,
 }
 local CHARACTER_PREFIXES = {
 	"staggerBar", "chiBar", "comboPointBar", "classResourceBar", "segmentedResourceBar",
 	"personalResource", "cooldownManager", "generalUtility", "spellHistory", "roguePoison", "totemFrame",
+	"dungeonPrep",
 }
 local characterKeyCache = {}
 
@@ -179,6 +190,22 @@ local function CopySetting(value)
 	local copy = {}
 	for key, item in pairs(value) do copy[key] = CopySetting(item) end
 	return copy
+end
+
+-- Only preparation changes scope. Other class tools remain character-wide.
+local preparationKeys = { dungeonPrepPosition = true }
+for key in pairs(defaults) do
+	if key == "enableDungeonPreparation" or key:sub(1, 11) == "dungeonPrep" then preparationKeys[key] = true end
+end
+
+local function CurrentSpecialization()
+	if not GetSpecialization or not GetSpecializationInfo then return nil end
+	local index = GetSpecialization()
+	if (issecretvalue and issecretvalue(index)) or type(index) ~= "number" then return nil end
+	local id, name = GetSpecializationInfo(index)
+	if (issecretvalue and issecretvalue(id)) or type(id) ~= "number" or id <= 0 then return nil end
+	if (issecretvalue and issecretvalue(name)) or type(name) ~= "string" then name = nil end
+	return id, name
 end
 
 local function InitializeCharacterSettings(account)
@@ -204,14 +231,54 @@ local function InitializeCharacterSettings(account)
 		if IsCharacterSetting(key) then rawset(account, key, nil) end
 	end
 	local character = _G.BetterUICharDB
+	local preparation, preparationSpecID, preparationSpecName
+	local prepared = {}
+	local function ActivatePreparationProfile()
+		local id, name = CurrentSpecialization()
+		local storage = character.preparationSpecializations
+		-- Keep the last saved profile during transient login/spec API gaps.
+		if not id and type(storage) == "table" then id = storage.lastSpecID end
+		local selected = character
+		if type(id) == "number" and id > 0 then
+			if type(storage) ~= "table" then
+				local legacy = {}
+				for key in pairs(preparationKeys) do
+					local value = character[key]
+					if value == nil then value = defaults[key] end
+					legacy[key] = CopySetting(value)
+				end
+				storage = { defaults = legacy, profiles = {} }
+				character.preparationSpecializations = storage
+				for key in pairs(preparationKeys) do character[key] = nil end
+			end
+			storage.profiles = storage.profiles or {}
+			selected = storage.profiles[id]
+			if not selected then selected = CopySetting(storage.defaults or {}); storage.profiles[id] = selected end
+			storage.lastSpecID = id
+		end
+		if not prepared[selected] then
+			for key in pairs(preparationKeys) do
+				if selected[key] == nil then selected[key] = CopySetting(defaults[key]) end
+			end
+			prepared[selected] = true
+		end
+		local changed = preparation ~= selected
+		preparation, preparationSpecID, preparationSpecName = selected, id, name
+		return changed
+	end
+	NS.RefreshDungeonPreparationProfile = ActivatePreparationProfile
+	NS.GetDungeonPreparationSpecialization = function() return preparationSpecID, preparationSpecName end
+	ActivatePreparationProfile()
 	-- Existing modules keep one DB interface; saved account data contains only
 	-- raw account keys, and WoW persists the character table separately.
 	setmetatable(account, {
 		__index = function(_, key)
+			if preparationKeys[key] then return preparation[key] end
 			if IsCharacterSetting(key) then return character[key] end
 		end,
 		__newindex = function(self, key, value)
-			if IsCharacterSetting(key) then character[key] = value
+			if preparationKeys[key] then preparation[key] = value
+			elseif IsCharacterSetting(key) then character[key] = value
 			else rawset(self, key, value) end
 		end,
 	})
@@ -219,7 +286,25 @@ end
 
 local f = CreateFrame("Frame")
 f:RegisterEvent("ADDON_LOADED")
-f:SetScript("OnEvent", function(_, _, addon)
+f:RegisterEvent("PLAYER_LOGIN")
+f:RegisterEvent("PLAYER_ENTERING_WORLD")
+f:RegisterEvent("PLAYER_SPECIALIZATION_CHANGED")
+local preparationRefreshQueued
+f:SetScript("OnEvent", function(_, event, addon)
+	if event ~= "ADDON_LOADED" then
+		if not NS.DB or not NS.RefreshDungeonPreparationProfile then return end
+		if event == "PLAYER_SPECIALIZATION_CHANGED" and not (issecretvalue and issecretvalue(addon)) and addon ~= "player" then return end
+		if preparationRefreshQueued then return end
+		preparationRefreshQueued = true
+		C_Timer.After(0, function()
+			preparationRefreshQueued = false
+			if not NS.RefreshDungeonPreparationProfile() then return end
+			local feature = NS.Features.DungeonPreparation
+			if feature and feature.RefreshSpecialization then feature:RefreshSpecialization() end
+			if NS.RefreshDungeonPreparationSettings then NS.RefreshDungeonPreparationSettings(true) end
+		end)
+		return
+	end
 	if addon ~= ADDON_NAME then
 		return
 	end
@@ -285,6 +370,8 @@ function NS.ApplySettings()
 	ApplyFeature("HealthBar", db.enableHealthBar)
 	ApplyFeature("UnitFrames", db.enableUnitFrames)
 	ApplyFeature("PlayerAuraBlacklist", db.enablePlayerAuraBlacklist)
+	ApplyFeature("PlayerAuraTooltip", db.enablePlayerAuraTooltip)
+	ApplyFeature("DungeonPreparation", db.enableDungeonPreparation)
 	ApplyFeature("SocialFriends", db.enableSocialFriendClassColors)
 	ApplyFeature("StatueKill", db.enableStatueKill)
 	ApplyFeature("RoguePoisonReminder", db.enableRoguePoisonReminder)

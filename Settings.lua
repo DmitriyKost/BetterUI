@@ -329,7 +329,7 @@ local SETTINGS_GROUPS = {
 	},
 	{
 		title = "Combat & Tracking",
-		sections = { "playerAuras", "cooldownManager", "generalUtility", "spellHistory", "mythicPlus" },
+		sections = { "playerAuras", "cooldownManager", "generalUtility", "dungeonPreparation", "spellHistory", "mythicPlus" },
 	},
 	{
 		title = "Personal Resources & Class Tools",
@@ -793,47 +793,43 @@ local function BuildPanelUI(panel)
 		local content = section.Content
 		local y = -4
 
-		panel._buiChecks[#panel._buiChecks + 1] = CreateCheckbox(
+		local dependentChecks = {}
+		local function ApplyUnitFrames()
+			local feature = NS.Features and NS.Features.UnitFrames
+			if feature then
+				if (_G.BetterUIDB or NS.DB or {}).enableUnitFrames then feature:Enable() else feature:Disable() end
+			end
+			if panel._buiRefreshUnitFramesEnabledState then panel._buiRefreshUnitFramesEnabledState() end
+		end
+		panel._buiUnitFramesEnable = CreateCheckbox(
 			content,
 			"Enable minimalist unit-frame styling",
 			"Applies portraitless health, power, and attached cast-bar styling while preserving Blizzard's unit logic and Edit Mode positioning.",
 			"enableUnitFrames",
-			y
+			y, 16, ApplyUnitFrames
 		)
+		panel._buiChecks[#panel._buiChecks + 1] = panel._buiUnitFramesEnable
 		y = y - 30
-
-		panel._buiChecks[#panel._buiChecks + 1] = CreateCheckbox(
-			content,
-			"Hide Player frame name",
-			"Hides your name on the reskinned Player frame.",
-			"unitFramesHidePlayerName",
-			y
-		)
-		y = y - 30
-		panel._buiChecks[#panel._buiChecks + 1] = CreateCheckbox(
-			content,
-			"Hide Player frame level",
-			"Hides your level on the reskinned Player frame, regardless of level.",
-			"unitFramesHidePlayerLevel",
-			y
-		)
-		y = y - 30
-		panel._buiChecks[#panel._buiChecks + 1] = CreateCheckbox(
-			content,
-			"Hide levels 90 and above",
-			"Hides numeric levels 90+ on reskinned unit frames, including level 91-93 enemies. Lower levels remain visible.",
-			"unitFramesHideHighLevels",
-			y
-		)
-		y = y - 30
-		panel._buiChecks[#panel._buiChecks + 1] = CreateCheckbox(
-			content,
-			"Hide your Party frame",
-			"Hides your own compact frame while in a party. Blizzard retains full ownership of party ordering and anchors, so the hidden frame's slot remains reserved. Raid groups are unaffected.",
-			"unitFramesHidePlayerPartyFrame",
-			y
-		)
-		y = y - 30
+		y = ResourceNote(content, "Account-wide settings. Blizzard Edit Mode controls supported frame positions and scale. Changes to protected layouts or restoration wait until combat ends.", y, 40)
+		local function AddOption(key, label, tip)
+			local check = CreateCheckbox(content, label, tip, key, y, 32, ApplyUnitFrames)
+			dependentChecks[#dependentChecks + 1] = check
+			panel._buiChecks[#panel._buiChecks + 1] = check
+			y = y - 30
+		end
+		y = ResourceHeading(content, "Player text", y)
+		AddOption("unitFramesHidePlayerName", "Hide your name", "Hides only your name on the styled Player frame. Target, Focus, Pet and party names are unaffected.")
+		AddOption("unitFramesHidePlayerLevel", "Hide your level at any level", "Hides only the Player frame's level, even below 90. Other frames follow the separate level-label setting below.")
+		y = ResourceHeading(content, "Level labels", y - 8)
+		AddOption("unitFramesHideHighLevels", "Hide numeric levels 90 and above", "Hides numeric 90+ level labels on styled unit frames, including level 91-93 enemies. Lower levels and non-numeric classifications are unaffected. Hide your level above takes precedence on the Player frame.")
+		y = ResourceHeading(content, "Party visibility", y - 8)
+		AddOption("unitFramesHidePlayerPartyFrame", "Hide your own compact party frame", "Hides your own compact party frame and its ready-check icon. Your main Player frame and raid groups are unaffected.")
+		y = ResourceNote(content, "The hidden party slot stays reserved. Blizzard controls member order, anchors, range behavior and auras; BetterUI does not move other party members into the gap.", y, 40)
+		panel._buiRefreshUnitFramesEnabledState = function()
+			local enabled = (_G.BetterUIDB or NS.DB or {}).enableUnitFrames == true
+			for _, check in ipairs(dependentChecks) do SetCheckboxEnabled(check, enabled) end
+		end
+		panel._buiRefreshUnitFramesEnabledState()
 		section:SetContentHeight(-y + 4)
 	end
 
@@ -841,15 +837,40 @@ local function BuildPanelUI(panel)
 		local section = CreateCollapsibleSection(panel, root, "playerAuras", "Player Aura Blacklist")
 		local content = section.Content
 		local y = -4
+		local filterChecks = {}
+		local function ApplyAuraFiltering()
+			local feature = NS.Features.PlayerAuraBlacklist
+			if (_G.BetterUIDB or NS.DB or {}).enablePlayerAuraBlacklist then feature:Enable() else feature:Disable() end
+			if panel._buiRefreshPlayerAuraBlacklist then panel._buiRefreshPlayerAuraBlacklist() end
+		end
+		y = ResourceNote(content, "Account-wide settings. Saved lists can be edited even when filtering is off; editing a list never enables filtering.", y, 40)
+		y = ResourceHeading(content, "Active filtering", y)
 		for _, definition in ipairs({
-			{ "Enable Player aura blacklist", "Uses Blizzard's native filtering for Player debuffs, including in combat. Buff filtering pauses while Blizzard locks general aura access. Initial display setup and layout changes wait until combat ends.", "enablePlayerAuraBlacklist" },
-			{ "Filter buffs", "Uses the independent Buffs blacklist. Weapon enchants remain visible.", "playerAuraBlacklistBuffs" },
-			{ "Filter debuffs", "Uses Blizzard's native aura container to exclude NeverSecret spell IDs, including Bloodlust lockouts during combat. Other debuffs and private auras remain visible.", "playerAuraBlacklistDebuffs" },
+			{ "Enable Player aura filtering", "Applies the selected saved lists to your Player aura display. Disabling restores native presentation without clearing lists. Initial setup and protected layout changes wait until combat ends.", "enablePlayerAuraBlacklist" },
+			{ "Apply saved Buff list", "Uses the independent Buff list while filtering is enabled. Buff filtering pauses while Blizzard locks general aura access. Weapon enchants remain visible.", "playerAuraBlacklistBuffs" },
+			{ "Apply saved Debuff list", "Uses Blizzard's native aura container to exclude NeverSecret spell IDs, including Bloodlust lockouts during combat. Restricted debuffs and private auras remain visible.", "playerAuraBlacklistDebuffs" },
 		}) do
-			panel._buiChecks[#panel._buiChecks + 1] = CreateCheckbox(content, definition[1], definition[2], definition[3], y)
+			local check = CreateCheckbox(content, definition[1], definition[2], definition[3], y,
+				definition[3] == "enablePlayerAuraBlacklist" and 16 or 32, ApplyAuraFiltering)
+			panel._buiChecks[#panel._buiChecks + 1] = check
+			if definition[3] ~= "enablePlayerAuraBlacklist" then filterChecks[#filterChecks + 1] = check end
 			y = y - 30
 		end
 
+		y = ResourceHeading(content, "Tooltip details", y - 8)
+		panel._buiChecks[#panel._buiChecks + 1] = CreateCheckbox(content,
+			"Show spell ID and secrecy in Player aura tooltips",
+			"Adds details when hovering your buffs and debuffs, independently of filtering. Restricted or unknown identities are labeled unavailable. Secrecy is Blizzard's base classification, not a guarantee that the aura can currently be filtered.",
+			"enablePlayerAuraTooltip", y, 32, function()
+				local feature = NS.Features.PlayerAuraTooltip
+				if feature then
+					if (_G.BetterUIDB or NS.DB or {}).enablePlayerAuraTooltip then feature:Enable() else feature:Disable() end
+				end
+			end)
+		y = y - 30
+		y = ResourceHeading(content, "Saved lists", y - 8)
+		local listState
+		y, listState = ResourceNote(content, "", y, 40)
 		local label = content:CreateFontString(nil, "ARTWORK", "GameFontNormal")
 		label:SetPoint("TOPLEFT", 20, y)
 		label:SetText("Blacklisted auras")
@@ -906,10 +927,18 @@ local function BuildPanelUI(panel)
 			return info
 		end
 		panel._buiRefreshPlayerAuraBlacklist = function()
+			local db = _G.BetterUIDB or NS.DB or {}
+			local enabled = db.enablePlayerAuraBlacklist == true
+			for _, check in ipairs(filterChecks) do SetCheckboxEnabled(check, enabled) end
+			local applies = enabled and db[activeKind == "buffs" and "playerAuraBlacklistBuffs" or "playerAuraBlacklistDebuffs"] ~= false
+			listState:SetText(not enabled and "Filtering is off. Edit either saved list below; nothing is hidden by this feature."
+				or not applies and "This list is not applied. You can edit it now and enable it under Active filtering."
+				or activeKind == "buffs" and "Buff list selected for filtering. Buff filtering pauses during aura restrictions."
+				or "Debuff list selected for filtering. Only Filterable entries can be hidden; protected setup may wait for combat to end.")
 			entries = NS.Features.PlayerAuraBlacklist:GetEntries(activeKind)
 			buffTab:SetEnabled(activeKind ~= "buffs")
 			debuffTab:SetEnabled(activeKind ~= "debuffs")
-			label:SetText(activeKind == "buffs" and "Blacklisted buffs" or "Blacklisted debuffs")
+			label:SetText(activeKind == "buffs" and "Saved Buff list" or "Saved Debuff list")
 			empty:SetShown(#entries == 0)
 			for index, id in ipairs(entries) do
 				local row = rows[index]
@@ -1055,7 +1084,7 @@ local function BuildPanelUI(panel)
 				ids[#ids + 1] = tostring(currentID)
 			end
 			ids[#ids + 1] = tostring(id)
-			SaveList(table.concat(ids, ", "), (info and info.name or ("Spell " .. id)) .. " is blacklisted.")
+			SaveList(table.concat(ids, ", "), (info and info.name or ("Spell " .. id)) .. " added to the saved " .. activeKind .. " list.")
 			box:SetText("")
 		end
 		box:SetScript("OnEnterPressed", AddSpell)
@@ -1094,62 +1123,46 @@ local function BuildPanelUI(panel)
 		local content = section.Content
 		local y = -4
 
+		local function RefreshCastBar()
+			local feature = NS.Features and NS.Features.PlayerCastBar
+			if feature and feature.RefreshSettings then feature:RefreshSettings() end
+			if panel._buiRefreshPlayerCastBarEnabledState then panel._buiRefreshPlayerCastBarEnabledState() end
+		end
 		panel._buiPlayerCastBarEnable = CreateCheckbox(
 			content,
 			"Enable player cast bar styling",
 			"Uses a flat rectangular player cast bar with semantic cast colors, readable text, and reduced visual effects.",
 			"enablePlayerCastBar",
-			y
+			y, 16, RefreshCastBar
 		)
 		panel._buiChecks[#panel._buiChecks + 1] = panel._buiPlayerCastBarEnable
-		y = y - 50
-
-		local function CreateSizeSlider(key, label, minimum, maximum, step, defaultValue)
-			local slider = CreateFrame("Slider", nil, content, "OptionsSliderTemplate")
-			slider:SetPoint("TOPLEFT", 32, y)
-			slider:SetMinMaxValues(minimum, maximum)
-			slider:SetValueStep(step)
-			slider:SetObeyStepOnDrag(true)
-			slider:SetWidth(240)
-			slider.Low:SetText(tostring(minimum))
-			slider.High:SetText(tostring(maximum))
-			slider._key = key
-
-			local function SetLabel(value)
-				value = math.floor((tonumber(value) or defaultValue) + 0.5)
-				slider.Text:SetText(('%s: %d'):format(label, value))
-			end
-
-			slider:SetScript("OnValueChanged", function(self, value)
-				value = math.floor((tonumber(value) or defaultValue) + 0.5)
-				_G.BetterUIDB = _G.BetterUIDB or {}
-				_G.BetterUIDB[self._key] = value
-				NS.DB = _G.BetterUIDB
-				SetLabel(value)
-				if NS.FireSettingChanged then
-					NS.FireSettingChanged()
-				end
-			end)
-
-			local value = tonumber((_G.BetterUIDB or {})[key]) or defaultValue
-			slider:SetValue(value)
-			SetLabel(value)
-			AttachSliderValueBox(slider, content, minimum, maximum, 0)
-			y = y - 50
-			return slider, SetLabel
-		end
-
-		panel._buiPlayerCastBarWidth, panel._buiPlayerCastBarSetWidthLabel =
-			CreateSizeSlider("playerCastBarWidth", "Width", 150, 500, 1, 240)
-		panel._buiPlayerCastBarHeight, panel._buiPlayerCastBarSetHeightLabel =
-			CreateSizeSlider("playerCastBarHeight", "Height", 10, 40, 1, 18)
+		y = y - 30
+		y = ResourceNote(content, "Account-wide styling. Size edits apply when combat, empowered casts and Edit Mode release the bar. Saved sizes are retained when styling is off.", y, 40)
+		y = ResourceHeading(content, "Appearance", y)
+		panel._buiPlayerCastBarWidth = CreateResourceSlider(content, "playerCastBarWidth", "Width", 150, 500, 240, y - 14,
+			RefreshCastBar, { targeted = true })
+		y = y - 64
+		panel._buiPlayerCastBarHeight = CreateResourceSlider(content, "playerCastBarHeight", "Height", 10, 40, 18, y - 14,
+			RefreshCastBar, { targeted = true })
+		y = y - 64
+		y = ResourceHeading(content, "Placement", y)
+		y = ResourceNote(content, "Blizzard Edit Mode controls position and overall scale. Width and height above are local UI units; Edit Mode scale also changes their visible size.", y, 40)
+		local editMode = CreateFrame("Button", nil, content, "UIPanelButtonTemplate")
+		editMode:SetSize(180, 24)
+		editMode:SetPoint("TOPLEFT", 32, y)
+		editMode:SetText("Open Blizzard Edit Mode")
+		editMode:SetScript("OnClick", function()
+			if InCombatLockdown() then return end
+			if _G.EditModeManagerFrame then ShowUIPanel(EditModeManagerFrame) end
+		end)
+		y = y - 34
 
 		panel._buiRefreshPlayerCastBarEnabledState = function()
 			local enabled = (_G.BetterUIDB or {}).enablePlayerCastBar and true or false
-			SetSliderEnabled(panel._buiPlayerCastBarWidth, enabled)
-			SetSliderEnabled(panel._buiPlayerCastBarHeight, enabled)
+			panel._buiPlayerCastBarWidth:RefreshResourceValue(enabled)
+			panel._buiPlayerCastBarHeight:RefreshResourceValue(enabled)
+			editMode:SetEnabled(not InCombatLockdown())
 		end
-		panel._buiPlayerCastBarEnable:HookScript("OnClick", panel._buiRefreshPlayerCastBarEnabledState)
 		panel._buiRefreshPlayerCastBarEnabledState()
 		section:SetContentHeight(-y + 4)
 	end
@@ -1647,6 +1660,278 @@ local function BuildPanelUI(panel)
 		panel._buiRefreshTrackedBarColors()
 	end
 
+	if NS.Features.DungeonPreparation then
+		local feature = NS.Features.DungeonPreparation
+		local section = CreateCollapsibleSection(panel, root, "dungeonPreparation", "Dungeon Preparation")
+		local content, y = section.Content, -4
+		local dependents, sliders, itemRows, checks = {}, {}, {}, {}
+		local function RefreshRuntime()
+			feature:RefreshSettings()
+			if panel._buiRefreshDungeonPreparation then panel._buiRefreshDungeonPreparation() end
+		end
+		local function Check(key, text, tip, dependent)
+			local check = CreateCheckbox(content, text, tip, key, y, dependent and 32 or 16, RefreshRuntime)
+			panel._buiChecks[#panel._buiChecks + 1] = check
+			checks[#checks + 1] = check
+			if dependent then dependents[#dependents + 1] = check end
+			y = y - 30
+		end
+		Check("enableDungeonPreparation", "Enable consumable preparation reminders", "Clickable reminders for your configured consumables. Secure buttons hide during combat; checks resume afterward.")
+		local profileScope
+		y, profileScope = ResourceNote(content, "", y, 60)
+		y = ResourceHeading(content, "Checks", y)
+		Check("dungeonPrepOnEntry", "Check when entering a dungeon", "Checks party instances before a Mythic+ run has started. Leaving the instance clears the preparation window.", true)
+		Check("dungeonPrepOnReadyCheck", "Check on ready checks", "Opens preparation reminders on a group ready check, including outside dungeons. The window stays active until dismissed or a key starts.", true)
+		sliders[#sliders + 1] = CreateResourceSlider(content, "dungeonPrepMinimumMinutes", "Required buff duration (minutes)", 0, 120, 34, y - 14,
+			RefreshRuntime, { targeted = true })
+		y = y - 64
+		y = ResourceNote(content, "34 minutes is the preparation target, not an automatically detected dungeon timer. Short buffs/coatings warn too; the longest accepted Food/Flask buff counts. Set 0 for missing-only checks.", y, 56)
+		local checkNow = CreateFrame("Button", nil, content, "UIPanelButtonTemplate")
+		checkNow:SetSize(130, 24); checkNow:SetPoint("TOPLEFT", 32, y); checkNow:SetText("Check now")
+		y = y - 36
+		local checkResult
+		y, checkResult = ResourceNote(content, "Only missing or unverifiable effects show reminders. If your chosen buffs are already active, no icons are expected. Unlock below for a placement preview.", y, 56)
+		checkNow:SetScript("OnClick", function() checkResult:SetText(feature:CheckNow() or "") end)
+		y = ResourceHeading(content, "Appearance & placement", y)
+		for _, spec in ipairs({ { "dungeonPrepIconSize", "Icon size", 24, 64, 36 }, { "dungeonPrepSpacing", "Icon spacing", 0, 16, 6 } }) do
+			sliders[#sliders + 1] = CreateResourceSlider(content, spec[1], spec[2], spec[3], spec[4], spec[5], y - 14,
+				RefreshRuntime, { targeted = true }); y = y - 64
+		end
+		Check("dungeonPrepLocked", "Lock reminder position", "Unlock for four stable preview slots and drag the PREPARATION header. Lock when positioned. Click the X to dismiss a check; combat automatically hides the row.", true)
+		local reset = CreateFrame("Button", nil, content, "UIPanelButtonTemplate")
+		reset:SetSize(130, 24); reset:SetPoint("TOPLEFT", 32, y); reset:SetText("Reset position")
+		reset:SetScript("OnClick", function() feature:ResetPosition() end)
+		y = y - 36
+		y = ResourceHeading(content, "Chosen consumables", y)
+		y = ResourceNote(content, "CLICKABLE ITEM: used only when you click its reminder. ACCEPTABLE BUFFS: decide whether the reminder hides; any accepted buff must meet the required duration. The active buff may come from a different item.", y, 64)
+		local status = content:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+		local function Message(text) status:SetText(text or "") end
+		local function MenuIcon(icon)
+			if (issecretvalue and issecretvalue(icon)) or (type(icon) ~= "number" and type(icon) ~= "string") then icon = 134400 end
+			if CreateTextureMarkup then return CreateTextureMarkup(icon, 64, 64, 18, 18, 0.0625, 0.9375, 0.0625, 0.9375) .. " " end
+			return "|T" .. icon .. ":18:18|t "
+		end
+		local function SelectBuff(owner, key, field, title)
+			local buffs, errorText = feature:GetActiveBuffs()
+			if not buffs then Message(errorText); return end
+			if not MenuUtil or not MenuUtil.CreateContextMenu then Message("Buff menu is unavailable."); return end
+			MenuUtil.CreateContextMenu(owner, function(_, menu)
+				menu:SetScrollMode(300); menu:CreateTitle(title)
+				local multiple = field == "buffSpellID" and (key == "food" or key == "flask")
+				menu:CreateButton(field == "eatingSpellID" and "Use automatic Eating detection" or "Clear buff selection", function()
+					if multiple then feature:SetAcceptedBuffs(key, {}) else feature:SetConfiguration(key, { [field] = 0 }) end
+					panel._buiRefreshDungeonPreparation()
+				end)
+				for _, buff in ipairs(buffs) do
+					local id = buff.id
+					local function Selected()
+						if not multiple then return feature:GetConfiguration(key)[field] == id end
+						for _, accepted in ipairs(feature:GetAcceptedBuffs(key)) do if accepted == id then return true end end
+						return false
+					end
+					local function Choose()
+						if multiple then
+							local selected, ids = Selected(), {}
+							for _, accepted in ipairs(feature:GetAcceptedBuffs(key)) do if accepted ~= id then ids[#ids + 1] = accepted end end
+							if not selected then ids[#ids + 1] = id end
+							feature:SetAcceptedBuffs(key, ids)
+						else feature:SetConfiguration(key, { [field] = id }) end
+						panel._buiRefreshDungeonPreparation()
+						Message(field == "eatingSpellID" and "Eating effect saved. This timer is independent of the final Well Fed check."
+							or multiple and "Acceptable buffs saved. The clickable item is unchanged." or "Matching buff saved.")
+					end
+					local text = MenuIcon(buff.icon or (C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(id))) .. buff.name .. " (" .. id .. ")"
+					if multiple then menu:CreateCheckbox(text, Selected, Choose)
+					else menu:CreateRadio(text, Selected, Choose) end
+				end
+			end)
+		end
+		for _, slot in ipairs(feature:GetSlots()) do
+			local key = slot.key
+			y = ResourceHeading(content, slot.label, y - 8)
+			local row = {}
+			row.name = content:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+			row.name:SetPoint("TOPLEFT", 32, y); row.name:SetWidth(480); row.name:SetJustifyH("LEFT")
+			y = y - 24
+			local drop = CreateFrame("Button", nil, content)
+			drop:SetSize(30, 30); drop:SetPoint("TOPLEFT", 32, y); drop:EnableMouse(true)
+			row.icon = drop:CreateTexture(nil, "ARTWORK"); row.icon:SetAllPoints(drop)
+			local bags = CreateFrame("Button", nil, content, "UIPanelButtonTemplate")
+			bags:SetSize(190, 24); bags:SetPoint("TOPLEFT", 76, y); bags:SetText("Choose from bags")
+			local clearItem = CreateFrame("Button", nil, content, "UIPanelButtonTemplate")
+			clearItem:SetSize(90, 24); clearItem:SetPoint("LEFT", bags, "RIGHT", 12, 0); clearItem:SetText("Clear item")
+			y = y - 40
+			local optional = content:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+			optional:SetPoint("TOPLEFT", 32, y); optional:SetText("Optional: paste an item link or ID")
+			y = y - 18
+			local input = CreateFrame("EditBox", nil, content, "InputBoxTemplate")
+			input:SetSize(240, 24); input:SetPoint("TOPLEFT", 36, y); input:SetAutoFocus(false); input:SetMaxLetters(512)
+			row.input = input
+			input:SetScript("OnEscapePressed", function(self) self:ClearFocus(); panel._buiRefreshDungeonPreparation() end)
+			local save = CreateFrame("Button", nil, content, "UIPanelButtonTemplate")
+			save:SetSize(90, 24); save:SetPoint("LEFT", input, "RIGHT", 12, 0); save:SetText("Save item")
+			local function SaveItem()
+				local text = input:GetText():match("^%s*(.-)%s*$")
+				local id = text == "" and 0 or tonumber(text:match("item:(%d+)") or text:match("^(%d+)$"))
+				if not id or not feature:SetConfiguration(key, { itemID = id }) then Message("Enter a positive item ID or item link. Leave empty to disable a slot."); return end
+				if id > 0 and C_Item.RequestLoadItemDataByID then C_Item.RequestLoadItemDataByID(id) end
+				input:ClearFocus(); panel._buiRefreshDungeonPreparation(); Message("Saved " .. slot.label .. " item.")
+				return true
+			end
+			input:SetScript("OnEnterPressed", SaveItem); save:SetScript("OnClick", SaveItem)
+			clearItem:SetScript("OnClick", function() input:SetText(""); SaveItem() end)
+			local function ChooseBagItem(owner, allItems)
+				local items, errorText = feature:GetBagItems(allItems, key)
+				if not items then Message(errorText); return end
+				if not MenuUtil or not MenuUtil.CreateContextMenu then Message("Item menu is unavailable. Drag an item onto the selector instead."); return end
+				MenuUtil.CreateContextMenu(owner, function(_, menu)
+					local titles = { food = "Food & drink", flask = "Flasks & phials", rune = "Runes & other consumables", weapon = "Coatings & item enhancements" }
+					menu:SetScrollMode(300); menu:CreateTitle(allItems and "All items in your bags" or titles[key])
+					menu:CreateButton(allItems and "Show slot category only" or "Show all bag items", function() ChooseBagItem(owner, not allItems) end)
+					if #items == 0 then menu:CreateTitle("No matching items found") end
+					for _, item in ipairs(items) do
+						local id = item.id
+						local description = menu:CreateRadio(MenuIcon(item.icon or C_Item.GetItemIconByID(id)) .. item.name .. (item.count and (" ×" .. item.count) or ""), function() return feature:GetConfiguration(key).itemID == id end,
+							function() input:SetText(tostring(id)); SaveItem() end)
+						if description and description.SetTooltip then description:SetTooltip(function(tooltip) tooltip:SetItemByID(id) end) end
+					end
+				end)
+			end
+			bags:SetScript("OnClick", function(self) ChooseBagItem(self, false) end)
+			local function ReceiveItem()
+				local kind, id = GetCursorInfo()
+				if (issecretvalue and (issecretvalue(kind) or issecretvalue(id))) or kind ~= "item" or type(id) ~= "number" then
+					Message("Drag an inventory item here. Spells, mounts and other cursor types are not item selections."); return
+				end
+				input:SetText(tostring(id))
+				if SaveItem() then ClearCursor() end
+			end
+			drop:SetScript("OnReceiveDrag", ReceiveItem)
+			drop:SetScript("OnClick", function() if GetCursorInfo() then ReceiveItem() end end)
+			input:SetScript("OnReceiveDrag", ReceiveItem)
+			drop:SetScript("OnEnter", function(self)
+				GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+				local id = feature:GetConfiguration(key).itemID or 0
+				if id > 0 then GameTooltip:SetItemByID(id); GameTooltip:AddLine("Item ID: " .. id, 1, 1, 1)
+				else GameTooltip:SetText("Drop an item from your bags here") end
+				GameTooltip:Show()
+			end)
+			drop:SetScript("OnLeave", function() GameTooltip:Hide() end)
+			y = y - 38
+			local select = CreateFrame("Button", nil, content, "UIPanelButtonTemplate")
+			select:SetSize(190, 24); select:SetPoint("TOPLEFT", 32, y)
+			if key == "weapon" then
+				select:SetText("Learn current coating")
+				select:SetScript("OnClick", function()
+					local present, id = feature:GetWeaponEnchant(feature:GetConfiguration(key).targetSlot or 16)
+					if not present or type(id) ~= "number" or id <= 0 then Message("Apply the desired temporary coating to the selected hand outside combat, then try again."); return end
+					feature:SetConfiguration(key, { enchantID = id }); panel._buiRefreshDungeonPreparation(); Message("Matching coating saved.")
+				end)
+				local hand = CreateFrame("Button", nil, content, "UIPanelButtonTemplate")
+				hand:SetSize(190, 24); hand:SetPoint("LEFT", select, "RIGHT", 12, 0); row.hand = hand
+				hand:SetScript("OnClick", function()
+					local current = feature:GetConfiguration(key).targetSlot or 16
+					feature:SetConfiguration(key, { targetSlot = current == 16 and 17 or 16, enchantID = 0 })
+					panel._buiRefreshDungeonPreparation(); Message("Hand changed; learn its coating to require an exact match.")
+				end)
+			else
+				select:SetText((key == "food" or key == "flask") and "Add acceptable buffs" or "Select active buff")
+				select:SetScript("OnClick", function(self)
+					SelectBuff(self, key, "buffSpellID", (key == "food" or key == "flask") and "Accept any checked buff" or "Choose the resulting buff")
+				end)
+				if key == "food" then
+					local eating = CreateFrame("Button", nil, content, "UIPanelButtonTemplate")
+					eating:SetSize(190, 24); eating:SetPoint("LEFT", select, "RIGHT", 12, 0); eating:SetText("Select Eating effect")
+					eating:SetScript("OnClick", function(self) SelectBuff(self, key, "eatingSpellID", "Choose Eating, not Well Fed") end)
+				end
+			end
+			y = y - 32
+			row.buff = content:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+			row.buff:SetPoint("TOPLEFT", 32, y); row.buff:SetWidth(480); row.buff:SetJustifyH("LEFT")
+			y = y - 28
+			if key == "food" or key == "flask" then
+				row.scroll = CreateFrame("ScrollFrame", nil, content, "UIPanelScrollFrameTemplate")
+				row.scroll:SetSize(440, 90); row.scroll:SetPoint("TOPLEFT", 32, y)
+				row.list = CreateFrame("Frame", nil, row.scroll); row.list:SetSize(440, 90); row.scroll:SetScrollChild(row.list)
+				row.acceptedRows = {}
+				y = y - 102
+			end
+			if key == "food" then
+				row.eating = content:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+				row.eating:SetPoint("TOPLEFT", 32, y); row.eating:SetWidth(480); row.eating:SetJustifyH("LEFT")
+				y = y - 40
+			end
+			itemRows[key] = row
+		end
+		status:SetPoint("TOPLEFT", 32, y); status:SetWidth(480); status:SetJustifyH("LEFT")
+		y = y - 44
+		panel._buiRefreshDungeonPreparation = function(profileChanged)
+			local db = _G.BetterUIDB or NS.DB or {}
+			local enabled = db.enableDungeonPreparation == true
+			local specID, specName
+			if NS.GetDungeonPreparationSpecialization then specID, specName = NS.GetDungeonPreparationSpecialization() end
+			local scope = specID and ("Saved for " .. (specName or ("specialization " .. specID)) .. " on this character.")
+				or "Saved separately for each specialization on this character; an unchosen spec uses your existing setup."
+			if NS.CharacterSettingsPendingRestart then scope = "Restart WoW to activate specialization-specific storage." end
+			profileScope:SetText(scope .. " Item, acceptable buffs, triggers, minimum duration, appearance and position are independent for each spec. Setup is editable while reminders are off.")
+			for _, check in ipairs(checks) do check:SetChecked(db[check._key] and true or false) end
+			if profileChanged then
+				Message("")
+				checkResult:SetText("Specialization changed. These controls now edit this spec's setup; use Check now to check its buffs.")
+			end
+			for _, check in ipairs(dependents) do SetCheckboxEnabled(check, enabled) end
+			for _, slider in ipairs(sliders) do slider:RefreshResourceValue(enabled) end
+			checkNow:SetEnabled(enabled); reset:SetEnabled(enabled)
+			for key, row in pairs(itemRows) do
+				local config = feature:GetConfiguration(key)
+				local id = config.itemID or 0
+				if profileChanged then row.input:ClearFocus() end
+				if not row.input:HasFocus() then row.input:SetText(id > 0 and tostring(id) or "") end
+				local name = id > 0 and C_Item.GetItemNameByID and C_Item.GetItemNameByID(id)
+				row.name:SetText(id > 0 and ("Click reminder to use: " .. (name or "Loading item") .. " — Item ID: " .. id) or "Clickable item: choose from bags or drag an item onto its icon.")
+				row.icon:SetTexture(id > 0 and C_Item.GetItemIconByID(id) or 134400)
+				if row.eating then
+					local eatingID = config.eatingSpellID or 0
+					row.eating:SetText(eatingID > 0 and ("Eating timer: " .. (C_Spell.GetSpellName(eatingID) or "Unknown effect") .. " (" .. eatingID .. ")")
+						or "Eating timer: automatic Food / Food & Drink detection. Select Eating effect only for an unrecognized effect.")
+				end
+				if key == "weapon" then
+					row.hand:SetText((config.targetSlot or 16) == 16 and "Target: Main hand" or "Target: Off hand")
+					row.buff:SetText((config.enchantID or 0) > 0 and ("Required coating ID: " .. config.enchantID) or "Accepts any temporary coating until you learn an exact match.")
+				elseif row.acceptedRows then
+					local ids = feature:GetAcceptedBuffs(key)
+					row.buff:SetText(#ids > 0 and ("Acceptable " .. key .. " buffs (" .. #ids .. "): hide reminder when any one meets duration.")
+						or "No acceptable buffs yet. Add a genuine Well Fed / Flask effect while active.")
+					for index, buffID in ipairs(ids) do
+						local entry = row.acceptedRows[index]
+						if not entry then
+							entry = CreateFrame("Frame", nil, row.list); entry:SetSize(440, 24); entry:SetPoint("TOPLEFT", 0, -(index - 1) * 24)
+							entry.Name = entry:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+							entry.Name:SetPoint("LEFT", 2, 0); entry.Name:SetWidth(340); entry.Name:SetJustifyH("LEFT"); entry.Name:SetWordWrap(false)
+							local remove = CreateFrame("Button", nil, entry, "UIPanelButtonTemplate")
+							remove:SetSize(76, 22); remove:SetPoint("RIGHT", -2, 0); remove:SetText("Remove")
+							remove:SetScript("OnClick", function()
+								local kept = {}; for _, accepted in ipairs(feature:GetAcceptedBuffs(key)) do if accepted ~= entry.buffID then kept[#kept + 1] = accepted end end
+								feature:SetAcceptedBuffs(key, kept); panel._buiRefreshDungeonPreparation()
+							end)
+							row.acceptedRows[index] = entry
+						end
+						entry.buffID = buffID; entry.Name:SetText(MenuIcon(C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(buffID)) .. (C_Spell.GetSpellName(buffID) or "Unknown buff") .. " (" .. buffID .. ")"); entry:Show()
+					end
+					for index = #ids + 1, #row.acceptedRows do row.acceptedRows[index]:Hide() end
+					local height = math.max(90, #ids * 24); row.list:SetHeight(height)
+					row.scroll:SetVerticalScroll(math.min(row.scroll:GetVerticalScroll(), height - 90))
+				else
+					local buffID = config.buffSpellID or 0
+					row.buff:SetText(buffID > 0 and ("Acceptable buff: " .. (C_Spell.GetSpellName(buffID) or "Unknown spell") .. " (" .. buffID .. ")") or "No acceptable buff selected. Apply the desired item, then select its resulting buff.")
+				end
+			end
+		end
+		NS.RefreshDungeonPreparationSettings = panel._buiRefreshDungeonPreparation
+		panel._buiRefreshDungeonPreparation()
+		section:SetContentHeight(-y + 4)
+	end
+
 	do
 		local section = CreateCollapsibleSection(panel, root, "generalUtility", "General Utility")
 		local content = section.Content
@@ -2031,7 +2316,7 @@ local function BuildPanelUI(panel)
 		panel._buiChecks[#panel._buiChecks + 1] = CreateCheckbox(
 			content,
 			"Skip dungeon cinematics",
-			"Skips cancellable in-engine cinematics and pre-rendered movies in party instances. Vehicle camera scenes are unchanged.",
+			"Skips cancellable in-engine cinematics, cancellable scenes and pre-rendered movies in party instances. Non-cancellable scenes and vehicle rides are unchanged.",
 			"skipDungeonCinematics",
 			y
 		)
@@ -2039,7 +2324,7 @@ local function BuildPanelUI(panel)
 		panel._buiChecks[#panel._buiChecks + 1] = CreateCheckbox(
 			content,
 			"Skip raid cinematics",
-			"Skips cancellable in-engine cinematics and pre-rendered movies in raid instances. Vehicle camera scenes are unchanged.",
+			"Skips cancellable in-engine cinematics, cancellable scenes and pre-rendered movies in raid instances. Non-cancellable scenes and vehicle rides are unchanged.",
 			"skipRaidCinematics",
 			y
 		)
@@ -2208,16 +2493,8 @@ local function BuildPanelUI(panel)
 		if self._buiRefreshPRDSizes then self._buiRefreshPRDSizes() end
 		if self._buiRefreshStaggerEnabledState then self._buiRefreshStaggerEnabledState() end
 		if self._buiRefreshSegmentedEnabledState then self._buiRefreshSegmentedEnabledState() end
-		if self._buiPlayerCastBarWidth then
-			local value = tonumber(_G.BetterUIDB[self._buiPlayerCastBarWidth._key]) or 240
-			self._buiPlayerCastBarWidth:SetValue(value)
-			self._buiPlayerCastBarSetWidthLabel(value)
-		end
-		if self._buiPlayerCastBarHeight then
-			local value = tonumber(_G.BetterUIDB[self._buiPlayerCastBarHeight._key]) or 18
-			self._buiPlayerCastBarHeight:SetValue(value)
-			self._buiPlayerCastBarSetHeightLabel(value)
-		end
+		if self._buiRefreshUnitFramesEnabledState then self._buiRefreshUnitFramesEnabledState() end
+		if self._buiRefreshDungeonPreparation then self._buiRefreshDungeonPreparation() end
 		for i = 1, #self._buiActionBarChecks do
 			local cb = self._buiActionBarChecks[i]
 			local ids = ParseActionBarIDs(_G.BetterUIDB[cb._key])

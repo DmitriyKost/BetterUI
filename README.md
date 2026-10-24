@@ -197,10 +197,17 @@ Shows compact clickable poison icons when an applied poison has less than five m
 
 Under **Personal Resources & Class Tools → Rogue**, configure icon size and gap,
 lock/unlock placement, or reset the saved position. Icons use black borders,
-outlined white duration text, and separate amber (missing) / red (expiring)
-warning markers. Unlocked mode shows dim preview slots even with no warnings.
+centered white duration text and amber missing-poison markers. Short-duration
+warnings show remaining time without an overlapping warning glyph. Unlocked
+mode shows dim preview slots even with no warnings.
 Secure click behavior is preserved; appearance and positioning changes wait
 until combat ends. Preferences remain per-character.
+
+Poison and Dungeon Preparation reminders share one presentation helper:
+charcoal header strips, 22-unit headers with a 2-unit gap, opaque black icon
+edges, matching icon crops, native fonts and 40%-opacity previews. Icon size,
+spacing, saved positions, tracking and lock/header visibility remain controlled
+independently by each feature. The shared styling does not add timers or hooks.
 
 ---
 
@@ -220,9 +227,25 @@ Adds absorb value to health bars (requires Interface->Display->Status Text to be
 
 Optional rectangular styling for Blizzard's player cast bar. The spell name and remaining cast time are placed inside the bar, ornate artwork and the moving spark are removed, and flat semantic cast/channel colors are shown over a charcoal background. Width and height can be adjusted independently. Position and overall scale remain controlled by Blizzard Edit Mode.
 
+Account-wide controls under **Frames & Visuals → Player Cast Bar** are grouped
+into **Appearance** and **Placement**, with a shortcut to Blizzard Edit Mode.
+Size controls disable when styling is off without clearing saved dimensions.
+Opening or refreshing the settings panel does not save dimensions or restyle
+the bar. Manual edits refresh only Player Cast Bar through its existing queued
+apply and combat/empower/Edit Mode deferral path; dimensions are local UI units
+and Edit Mode scale changes their visible size.
+
 ---
 
 ## Unit Frames
+
+Under **Frames & Visuals → Unit Frames**, account-wide controls are grouped into
+**Player text**, **Level labels**, and **Party visibility**. Child controls are
+disabled when the reskin is off, retaining all saved choices. Hiding your level
+applies at any level on the Player frame; the 90+ filter applies across styled
+frames. Hiding your compact party frame also hides its ready-check indicator,
+without hiding your main Player frame. Manual edits refresh only Unit Frames;
+opening the panel or refreshing its dependency states does not apply styling.
 
 The Unit Frames settings include separate options to hide the Player frame's name or level, to hide your own compact frame while in a party, and to hide numeric levels 90 and above across reskinned unit frames (including level 91–93 enemies). These options are off by default; lower levels remain visible with only the 90+ filter enabled. The party option uses an alpha-only hide and leaves the slot reserved so Blizzard remains the sole owner of compact-frame ordering and anchors. Raid groups are unaffected.
 
@@ -240,11 +263,28 @@ Compact Party/Raid/Arena frames retain Blizzard's native health-color decisions.
 
 Optional portraitless styling for Blizzard's player, target, focus, target-of-target, focus-target, pet, party, boss, raid, and arena frames. Legacy frames use compact flat health and power bars while compact group frames retain their Blizzard-managed layout with matching textures, fonts, charcoal backgrounds, and four-pixel black borders. The Player frame's role icon is hidden. Legacy frames mirror Blizzard's damage-absorb fill with a pale blue overlay and a right-edge indicator for shields exceeding the available health-bar space, including at full health. Compact party/raid frames use matching flat blue shields, muted red heal absorbs, and small overflow indicators; Blizzard's debuff overlays render above character names. Attached Target, Focus, Boss, Pet, and Arena cast bars use the player cast bar's solid fill texture and color palette, minimalist chrome, and two-pixel borders. Non-interruptible casts render gray through Blizzard's secret-safe boolean color API. Unit binding, values, clicks, positioning, scaling, auras, and update timing remain Blizzard-owned; ornate heal-prediction artwork is suppressed on legacy frames.
 
-Talking Head dialogue can be dismissed independently in outdoor world content, dungeons, raids, delves, and instanced PvP. Cancellable cinematics and movies can also be skipped independently in dungeons and raids. Vehicle camera scenes and ordinary scenarios retain Blizzard's default behavior.
+Talking Head dialogue can be dismissed independently in outdoor world content, dungeons, raids, delves, and instanced PvP. Cancellable cinematics, cancellable in-game scenes and movies can also be skipped independently in dungeons and raids. Scene skipping requires Blizzard's CanCancelScene check and uses CancelScene; vehicle rides and non-cancellable scenes remain untouched. Ordinary scenarios retain Blizzard's default behavior.
 
 ---
 
 ## Player Aura Blacklist
+
+The independent **Tooltip details** checkbox adds **Spell ID** and **Aura secrecy**
+lines to your Player buff/debuff tooltips, even when filtering is off.
+It defaults off and is account-wide. Restricted/unknown identities show as
+unavailable. The native tooltip's public spell ID is used first; fallback aura
+queries require explicit permission from global and per-aura secrecy checks.
+The secrecy value is Blizzard's base classification (NeverSecret,
+ContextuallySecret, AlwaysSecret or Unknown), not a live filterability guarantee.
+
+Account-wide settings are grouped into **Active filtering** and **Saved lists**.
+The master toggle controls whether filtering runs; the Buff/Debuff application
+toggles are disabled while it is off, retaining their saved choices. Both list
+editors remain available, including Add, Remove, Clear and Restore defaults.
+Editing a disabled list never enables filtering. The selected list's status
+explains whether it is configured to apply and its restriction limits; it is
+not a live aura-access diagnostic. Checkbox changes refresh only the blacklist
+feature, and browsing/refreshing the editor does not apply filters or save values.
 
 Filters the default Player Buff and Debuff frames using independent lists and toggles. Find it under **Player Aura Blacklist** in BetterUI settings, then select **Buff blacklist** or **Debuff blacklist**. Entries show spell icons, localized names, secondary spell IDs, and hover tooltips. Add a spell by name or ID, or remove individual entries with **Remove**. Changes save immediately. **Restore defaults** and **Clear list** affect only the selected list.
 
@@ -265,6 +305,10 @@ Optional flat styling for the Boss Abilities Bars view. The fill color is custom
 ---
 
 ## Damage Meter
+
+Player labels use nickname-only text and the native value column's text scale,
+controlled by Edit Mode. Latin and Cyrillic names use the same sizing rules;
+there are no alphabet-specific size boosts or per-name glyph measurements.
 
 Optional lightweight styling for every Blizzard Damage Meter window, including secondary meters and spell-detail windows. Bars use smooth textured class/source-color fills, exact-bounds charcoal row backgrounds, outlined text, and two-pixel black borders. Headers use the Objective Tracker's subtle charcoal-strip treatment, while the full-window background follows Blizzard Edit Mode's background setting. Blizzard Edit Mode continues to control default, bordered, and thin layouts; frame and bar sizes; spacing; opacity; number formats; icons; class colors; and visibility.
 
@@ -341,6 +385,128 @@ manual glyph stretching. Previews use the same artwork. Bloodlust retains its go
 buff swipe, gray lockout state, drum fallback window and full-color ready state.
 
 ---
+
+## Dungeon Preparation
+
+An opt-in, specialization-specific consumable check under **Combat & Tracking → Dungeon
+Preparation**. Four stable clickable slots cover **Food**, **Flask**, **Augment
+Rune**, and **Weapon coating**. Each slot uses your chosen inventory item; no
+expansion-specific consumable catalogue is required. Unconfigured slots are
+ignored. These reminders do not check other players or raid/class buffs.
+
+**Clickable item and acceptable buffs are different controls:** the selected
+item is used only when you click its reminder. The acceptable-buff list decides
+whether that reminder hides. Any accepted buff can satisfy the check, including
+one from a different consumable, provided it meets the minimum remaining
+duration. Selecting a buff never changes the item used by the button.
+
+### Specialization profiles
+
+The section identifies the current specialization. Its enable state, items,
+acceptable buffs, Eating override, coating/hand selection, duration target,
+triggers, appearance and position are saved independently for each spec on
+this character. Other modules keep their existing account/character scope.
+Existing character-wide preparation settings become a frozen initial setup;
+each new spec receives its own deep copy, preserving current choices without
+inheriting later edits from another spec. Returning to a spec restores its
+saved setup, including explicit disabled options and a zero-duration target.
+
+Changing spec ends the previous check, cancels its timer, reloads placement
+and bindings, and starts the new spec's entry check only when applicable.
+An already-open settings section refreshes to the new profile; unsaved item
+input from the old spec is discarded. Protected changes still defer in combat.
+
+### Setup
+
+1. Use **Choose from bags** to pick a consumable by icon, name and quantity;
+   hover a menu item for its native tooltip. Slot filters use native item
+   metadata: food/drink, flasks/phials, runes/miscellaneous consumables, and
+   coatings/item enhancements. Rune/enhancement categories are broader than an
+   exact buff-type classification. The currently selected item and unknown
+   metadata remain accessible; **Show all bag items** bypasses category filters.
+   Or **drag an item from your
+   bags onto its icon or input field** to select and save it. No item ID lookup
+   is needed. Alternatively paste an item link or
+   enter an ID and click **Save item**. The selected item's name and ID appear
+   above the input; hover its icon for an item tooltip with the ID. Leave the
+   item field empty and save to disable that slot. Non-item cursor drops are
+   rejected without clearing your cursor.
+2. For Food/Flask, use **Add acceptable buffs** to check one or more active
+   effects. **Any** accepted buff meeting the remaining-duration requirement
+   satisfies the slot, even if it came from a different consumable. The
+   **Click reminder to use** selection remains independent
+   and is still the item a reminder click uses. Only add genuine Well Fed or
+   Flask effects; BetterUI does not infer their category from arbitrary buffs.
+   Buff menus and saved accepted lists show spell icons alongside names.
+   Visible accepted lists have Remove controls, including for inactive buffs.
+   Existing single-buff selections are retained as the first accepted entry.
+   Rune keeps its single **Select active buff** choice. For food, select final
+   Well Fed effects, not temporary Eating/Drinking. Choosing effects once is
+   necessary because item-use spells and resulting buff IDs can differ. List
+   choices require readable Player aura data.
+   Eating duration is detected automatically from the item-use effect and
+   generic **Food / Food & Drink** effects. Same-name variants are matched
+   using client-localized names, only when global and per-aura access permits.
+   No per-food Eating setup is normally required. **Select Eating effect** is
+   an optional override for an unrecognized effect and does not change the
+   final Well Fed selection.
+3. For coatings, choose **Main hand** or **Off hand**. Any temporary coating is
+   accepted initially; after applying the desired one, **Learn current coating**
+   records its enchant ID for exact matching. Permanent weapon enchants are not
+   part of this check. Clicking uses the item and targets the selected weapon
+   through Blizzard's secure `target-slot` handling.
+4. Unlock to preview all four slots and drag **PREPARATION**, then lock it.
+   Icon size, spacing and Reset position are available. Setup remains editable
+   while the feature is disabled.
+
+### Checks and states
+
+Dungeon entry (party instances before an active key) and group ready checks
+are independently selectable. **Check now** opens a manual check and shows
+its result beneath the button: all configured checks satisfied,
+missing/unverifiable effects, incomplete setup, or combat deferral. No icons
+are expected when all selected buffs meet the duration requirement. Saving an item is
+required to activate a slot; selecting a matching buff alone is not enough.
+While a check is open,
+Player aura, inventory and enchant events update it; there is no repeating
+timer. A ready check can open the row outside dungeons, including in raids.
+Leaving an instance, starting a key or clicking **X** ends the current check.
+
+Applied buffs meeting the duration requirement hide their reminder. Missing buffs show **!**; **0** means the
+buff is missing and the chosen item is absent from your bags. **?** means setup
+is incomplete or the buff cannot be verified under Blizzard's current aura
+restrictions—it is not a claim that the buff is missing. Inventory checks do
+not include bank supplies. **Required buff duration (minutes)** defaults to
+**34:00**, a configurable preparation target rather than an automatically
+detected dungeon timer. Present buffs and matching temporary coatings with
+less time remaining still warn; exactly the required duration passes. Food
+and Flask use the longest-lasting accepted buff, so a short alternative does
+not override a longer one. Buffs with no expiry satisfy the requirement;
+restricted or unavailable duration data shows **?**, not a missing-buff claim.
+Set the requirement to **0** to restore presence-only checks. Too-short effects
+replace the warning glyph with a native countdown of the actual remaining
+buff/coating duration; this is not the configured minimum or an item cooldown.
+Missing effects keep **!** or **0**; unverifiable effects keep **?** without a
+countdown. Hovering compares remaining and required duration.
+While a check is active, one cancellable timer targets the next duration
+threshold crossing, without periodic polling. It cancels on combat entry,
+disable, dismissal or the end of the check, and is recalculated after combat.
+While the selected food's Eating effect is active, its
+icon instead shows a native countdown and an **Eating** label, even if Well
+Fed is gained before eating ends. This is the Eating effect's remaining
+duration, not an assumed time until Well Fed. Interrupting the meal restores
+the missing-food reminder if Well Fed was not gained. Native fixed font
+objects are used without manual glyph stretching. Item usage requires a real
+player click.
+
+The PREPARATION header has the same subtle charcoal strip as the Objective
+Tracker and Damage Meter. Opaque black edges render above each icon and its
+cooldown to cover corner bleed; food cooldown completion bling is disabled.
+
+The secure row hides during combat. Protected creation, movement, action
+changes and show/hide operations defer until combat ends. A disabled pending
+check cannot reactivate itself after combat. Appearance, triggers, selected
+items/buffs, target hand and position are saved per specialization on this character.
 
 ## Performance Monitor
 

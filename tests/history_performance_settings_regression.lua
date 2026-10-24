@@ -48,21 +48,33 @@ local db = { enableSpellHistory = true, spellHistoryIconSize = 42, spellHistoryQ
 	spellHistoryLocked = false, spellHistoryRecordWorld = false, spellHistoryRecordDungeons = true,
 	enablePerformanceMonitor = true, perfShowFPS = true, perfShowHomeMS = false, perfShowWorldMS = true,
 	perfFontSize = 15, perfUpdateInterval = 0.73, perfLocked = false, perfUseClassColor = true, perfVertical = false }
-local calls = { SpellHistory = 0, Performance = 0, GeneralUtility = 0 }
+db.enableUnitFrames, db.unitFramesHidePlayerName, db.unitFramesHidePlayerLevel = false, true, false
+db.unitFramesHideHighLevels, db.unitFramesHidePlayerPartyFrame = true, true
+local calls = { SpellHistory = 0, Performance = 0, GeneralUtility = 0, PlayerCastBar = 0 }
+local unitEnables, unitDisables = 0, 0
 local ns = { DB = db, Features = {},
 	ApplySettings = function() error('Settings called addon-wide ApplySettings') end,
 	FireSettingChanged = function() error('Settings dispatched unrelated feature listeners') end,
 }
-for _, name in ipairs({ 'SpellHistory', 'Performance', 'GeneralUtility' }) do
+for _, name in ipairs({ 'SpellHistory', 'Performance', 'GeneralUtility', 'PlayerCastBar' }) do
 	ns.Features[name] = { RefreshSettings = function() calls[name] = calls[name] + 1 end }
 end
+ns.Features.UnitFrames = {
+	Enable = function() unitEnables = unitEnables + 1 end,
+	Disable = function() unitDisables = unitDisables + 1 end,
+}
 local env = setmetatable({ BetterUIDB = db,
+	InCombatLockdown = function() return false end,
 	CreateFrame = function(kind, _, parent) return Object(kind, parent) end,
 	CreateCollapsibleSection = function() local section = Object('Frame'); section.Content = Object('Frame'); return section end,
 }, { __index = _G }); env._G = env
 local settings = Read('Settings.lua')
 local helper = Section(settings, 'local ADDON_NAME, NS = ...', 'local function ParseActionBarIDs(')
-local body = Section(settings, '\tdo\n\t\tlocal section = CreateCollapsibleSection(panel, root, "generalUtility"',
+local body = Section(settings, '\tdo\n\t\tlocal section = CreateCollapsibleSection(panel, root, "unitFrames"',
+	'\tif NS.Features.PlayerAuraBlacklist then')
+	.. Section(settings, '\tdo\n\t\tlocal section = CreateCollapsibleSection(panel, root, "playerCastBar"',
+	'\tdo\n\t\tlocal section = CreateCollapsibleSection(panel, root, "bossAbilities"')
+	.. Section(settings, '\tdo\n\t\tlocal section = CreateCollapsibleSection(panel, root, "generalUtility"',
 	'\tdo\n\t\tlocal section = CreateCollapsibleSection(panel, root, "mythicPlus"')
 	.. Section(settings, '\tdo\n\t\tlocal section = CreateCollapsibleSection(panel, root, "performance"',
 	'\tdo\n\t\tlocal section = CreateCollapsibleSection(panel, root, "objectiveTracker"')
@@ -73,6 +85,18 @@ loader('BetterUI', ns)(panel, Object('Frame'))
 assert(calls.SpellHistory == 0 and calls.Performance == 0, 'Settings construction refreshed features')
 assert(calls.GeneralUtility == 0 and db.generalUtilityIconSize == nil and db.generalUtilitySpacing == nil,
 	'Utility initialization saved an override or refreshed trackers')
+assert(calls.PlayerCastBar == 0 and db.playerCastBarWidth == nil and db.playerCastBarHeight == nil,
+	'Cast bar settings construction wrote fallback dimensions or refreshed styling')
+assert(not panel._buiPlayerCastBarWidth.enabled and not panel._buiPlayerCastBarHeight.enabled)
+db.enablePlayerCastBar, db.playerCastBarWidth, db.playerCastBarHeight = true, 206, 17
+panel._buiRefreshPlayerCastBarEnabledState()
+assert(calls.PlayerCastBar == 0 and panel._buiPlayerCastBarWidth.value == 206 and panel._buiPlayerCastBarHeight.value == 17,
+	'Read-only cast bar refresh applied styling or changed saved sizes')
+panel._buiPlayerCastBarWidth:SetValue(207)
+assert(db.playerCastBarWidth == 207 and calls.PlayerCastBar == 1 and calls.Performance == 0,
+	'Cast width edit was not exact or refreshed another module')
+panel._buiPlayerCastBarHeight:SetValue(21)
+assert(db.playerCastBarHeight == 21 and calls.PlayerCastBar == 2)
 db.enableGeneralUtility = true
 db.generalUtilityPosition = { x = 123, y = -456 }
 panel._buiRefreshGeneralUtilityEnabledState()
@@ -80,6 +104,29 @@ assert(calls.GeneralUtility == 0, 'Utility read-only refresh triggered tracker u
 panel._buiGeneralUtilitySliders[1]:SetValue(48)
 assert(db.generalUtilityIconSize == 48 and calls.GeneralUtility == 1 and calls.SpellHistory == 0 and calls.Performance == 0)
 local checks = {}; for _, check in ipairs(panel._buiChecks) do checks[check._key] = check end
+checks.enablePlayerCastBar:SetChecked(false); checks.enablePlayerCastBar.scripts.OnClick(checks.enablePlayerCastBar)
+assert(calls.PlayerCastBar == 3 and not panel._buiPlayerCastBarWidth.enabled and not panel._buiPlayerCastBarHeight.enabled)
+assert(db.playerCastBarWidth == 207 and db.playerCastBarHeight == 21, 'Disabling cast styling cleared its dimensions')
+assert(not settings:find('_buiPlayerCastBarSetWidthLabel', 1, true), 'OnShow still uses an unguarded cast-width callback')
+local unitKeys = { 'unitFramesHidePlayerName', 'unitFramesHidePlayerLevel', 'unitFramesHideHighLevels', 'unitFramesHidePlayerPartyFrame' }
+assert(unitEnables == 0 and unitDisables == 0, 'Building Unit Frames controls applied styling')
+for _, key in ipairs(unitKeys) do
+	assert(checks[key].enabled == false, 'Unit Frames child remains enabled with parent off: ' .. key)
+	assert(checks[key].checked == db[key], 'Unit Frames initial preference was lost: ' .. key)
+end
+checks.enableUnitFrames:SetChecked(true); checks.enableUnitFrames.scripts.OnClick(checks.enableUnitFrames)
+assert(unitEnables == 1 and unitDisables == 0 and calls.GeneralUtility == 1, 'Unit Frames toggle refreshed unrelated features')
+for _, key in ipairs(unitKeys) do assert(checks[key].enabled) end
+panel._buiRefreshUnitFramesEnabledState()
+assert(unitEnables == 1, 'Refreshing Unit Frames dependencies reapplied styling')
+checks.unitFramesHidePlayerLevel:SetChecked(true)
+checks.unitFramesHidePlayerLevel.scripts.OnClick(checks.unitFramesHidePlayerLevel)
+assert(db.unitFramesHidePlayerLevel and unitEnables == 2 and calls.Performance == 0)
+checks.enableUnitFrames:SetChecked(false); checks.enableUnitFrames.scripts.OnClick(checks.enableUnitFrames)
+assert(unitDisables == 1 and unitEnables == 2)
+for _, key in ipairs(unitKeys) do
+	assert(not checks[key].enabled and db[key] == true, 'Disabling Unit Frames reset a saved child choice')
+end
 checks.cooldownManagerBloodlustLockout:SetChecked(false)
 checks.cooldownManagerBloodlustLockout.scripts.OnClick(checks.cooldownManagerBloodlustLockout)
 assert(db.cooldownManagerBloodlustLockout == false and calls.GeneralUtility == 2)
@@ -152,4 +199,34 @@ allowed = false; history:RefreshSettings()
 assert(clears == 1)
 db.enableSpellHistory = false; history:RefreshSettings()
 assert(not history._enabled)
-print('PASS history/performance settings: guarded refreshes, module-only callbacks, saved values, decimal interval, timer reuse/cancellation, content eligibility')
+-- Exercise the targeted cast-bar entry point with its actual queued apply.
+local castSource = Read('PlayerCastBar.lua')
+local cast = { _enabled = false }
+local castDB = { enablePlayerCastBar = true }
+local pending, blocked, applied, enabledCalls, disabledCalls = {}, false, 0, 0, 0
+function cast:Enable() enabledCalls = enabledCalls + 1; self._enabled = true; self._pendingDisable = false end
+function cast:Disable() disabledCalls = disabledCalls + 1; self._enabled = false end
+function cast:ApplyStyle() applied = applied + 1 end
+local castEnv = setmetatable({ Feature = cast, BetterUIDB = castDB, NS = {}, PlayerCastingBarFrame = {},
+	IsStructuralUpdateBlocked = function() return blocked end,
+	C_Timer = { After = function(_, fn) pending[#pending + 1] = fn end },
+}, { __index = _G }); castEnv._G = castEnv
+local castLoader = assert(loadstring(Section(castSource, 'local function QueueApply()', 'local function ArmRuntimeRefresh(')
+	.. Section(castSource, 'function Feature:RefreshSettings()', 'function Feature:Disable()')))
+setfenv(castLoader, castEnv); castLoader()
+local function DrainCast()
+	local callbacks = pending; pending = {}
+	for _, callback in ipairs(callbacks) do callback() end
+end
+cast:RefreshSettings(); assert(enabledCalls == 1)
+cast:RefreshSettings(); cast:RefreshSettings()
+assert(#pending == 1 and applied == 0, 'Cast size edits were not coalesced')
+blocked = true; DrainCast()
+assert(applied == 0 and cast._pendingApply, 'Deferred cast size edit mutated the bar while blocked')
+blocked = false; cast:RefreshSettings(); DrainCast()
+assert(applied == 1, 'Safe cast size edit did not reach native styling path')
+cast._pendingDisable = true; cast:RefreshSettings()
+assert(enabledCalls == 2 and not cast._pendingDisable, 'Reenable did not cancel pending disable')
+cast:RefreshSettings(); castDB.enablePlayerCastBar = false; cast:RefreshSettings(); DrainCast()
+assert(disabledCalls == 1 and applied == 1, 'Disabled cast bar was restyled by a pending callback')
+print('PASS unit/cast/history/performance settings: read-only controls, targeted callbacks, saved dimensions, queued combat/empower/Edit Mode guard, cancellation, sampling lifecycle')

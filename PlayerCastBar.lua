@@ -1100,6 +1100,17 @@ function Feature:Enable()
 	end
 end
 
+function Feature:RefreshSettings()
+	local db = _G.BetterUIDB or NS.DB or {}
+	if not db.enablePlayerCastBar then
+		self:Disable()
+	elseif not self._enabled or self._pendingDisable then
+		self:Enable()
+	else
+		QueueApply()
+	end
+end
+
 function Feature:Disable()
 	if not self._enabled then
 		return

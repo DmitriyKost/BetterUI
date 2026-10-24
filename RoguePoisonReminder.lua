@@ -4,12 +4,13 @@ NS.Features = NS.Features or {}
 
 local Feature = {}
 NS.Features.RoguePoisonReminder = Feature
+local Style = NS.ReminderStyle
 
 local WARNING_THRESHOLD = 5 * 60
 local BUTTON_SIZE = 36
 local BUTTON_SPACING = 6
 local MAX_POISON_SLOTS = 4
-local DRAG_HANDLE_HEIGHT = 14
+local DRAG_HANDLE_HEIGHT = Style.HEADER_HEIGHT + Style.HEADER_GAP
 
 local POISONS = {
 	{ spellID = 315584, name = "Instant Poison", category = "lethal" },
@@ -34,13 +35,6 @@ local function GetAppearance()
 	local db = GetDB()
 	return math.max(24, math.min(64, tonumber(db.roguePoisonIconSize) or BUTTON_SIZE)),
 		math.max(0, math.min(16, tonumber(db.roguePoisonSpacing) or BUTTON_SPACING))
-end
-
-local function StyleText(text, size)
-	text:SetFontObject(_G.SystemFont_NamePlateCastBar or _G.GameFontHighlightSmall)
-	text:SetTextHeight(size)
-	text:SetShadowOffset(0, 0)
-	text:SetTextColor(1, 1, 1, 1)
 end
 
 local function GetSpellTexture(spellID)
@@ -94,47 +88,16 @@ local function CreateButton(parent, poison)
 	button:SetAttribute("spell1", poison.spellID)
 	button.poison = poison
 
-	local background = button:CreateTexture(nil, "BACKGROUND")
-	background:SetAllPoints()
-	background:SetColorTexture(0.12, 0.12, 0.12, 0.9)
-
-	local icon = button:CreateTexture(nil, "ARTWORK")
-	icon:SetPoint("TOPLEFT", 2, -2)
-	icon:SetPoint("BOTTOMRIGHT", -2, 2)
+	local icon, border, edges = Style.Icon(button)
 	icon:SetTexture(GetSpellTexture(poison.spellID))
-	icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-	button.Icon = icon
+	button.Icon, button.BorderFrame, button.BorderEdges = icon, border, edges
 
-	button.Border = {}
-	local anchors = {
-		{ "TOPLEFT", "TOPRIGHT", "height" },
-		{ "BOTTOMLEFT", "BOTTOMRIGHT", "height" },
-		{ "TOPLEFT", "BOTTOMLEFT", "width" },
-		{ "TOPRIGHT", "BOTTOMRIGHT", "width" },
-	}
-	for index, points in ipairs(anchors) do
-		local edge = button:CreateTexture(nil, "OVERLAY")
-		edge:SetColorTexture(0, 0, 0, 1)
-		edge:SetPoint(points[1])
-		edge:SetPoint(points[2])
-		if points[3] == "width" then
-			edge:SetWidth(2)
-		else
-			edge:SetHeight(2)
-		end
-		button.Border[index] = edge
-	end
-
-	local remaining = button:CreateFontString(nil, "OVERLAY", "SystemFont_Shadow_Med1")
-	remaining:SetPoint("BOTTOM", button, "BOTTOM", 0, 2)
-	StyleText(remaining, 12)
+	local remaining = Style.Text(button, Style.COUNTDOWN_FONT)
+	remaining:SetPoint("CENTER", button, "CENTER")
 	button.Remaining = remaining
 
-	local marker = button:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-	marker:SetPoint("TOPRIGHT", button, "TOPRIGHT", -3, -1)
+	local marker = Style.Marker(button)
 	marker:SetText("!")
-	StyleText(marker, 14)
-	marker:SetTextColor(0.85, 0.65, 0)
 	button.Marker = marker
 
 	button:SetScript("OnEnter", function(self)
@@ -172,18 +135,8 @@ function Feature:EnsureFrame()
 	local dragHandle = CreateFrame("Button", nil, frame)
 	dragHandle:SetPoint("TOPLEFT")
 	dragHandle:SetPoint("TOPRIGHT")
-	dragHandle:SetHeight(DRAG_HANDLE_HEIGHT)
 	dragHandle:RegisterForDrag("LeftButton")
-
-	local dragLabel = dragHandle:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-	dragLabel:SetPoint("LEFT", 2, 0)
-	dragLabel:SetText("POISONS")
-	StyleText(dragLabel, 10)
-	dragHandle.Label = dragLabel
-
-	local dragHighlight = dragHandle:CreateTexture(nil, "HIGHLIGHT")
-	dragHighlight:SetAllPoints()
-	dragHighlight:SetColorTexture(1, 0.82, 0, 0.08)
+	Style.Header(dragHandle, "POISONS")
 
 	dragHandle:SetScript("OnDragStart", function()
 		if not InCombatLockdown() then
@@ -202,15 +155,11 @@ function Feature:EnsureFrame()
 	end
 	frame.Preview = {}
 	for index, spellID in ipairs({ 315584, 2823, 3408, 5761 }) do
-		local preview = CreateFrame("Frame", nil, frame, "BackdropTemplate")
-		preview:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 2 })
-		preview:SetBackdropColor(0.12, 0.12, 0.12, 0.9)
-		preview:SetBackdropBorderColor(0, 0, 0, 1)
-		local icon = preview:CreateTexture(nil, "ARTWORK")
-		icon:SetPoint("TOPLEFT", 2, -2); icon:SetPoint("BOTTOMRIGHT", -2, 2)
+		local preview = CreateFrame("Frame", nil, frame)
+		local icon, border, edges = Style.Icon(preview)
+		preview.Icon, preview.BorderFrame, preview.BorderEdges = icon, border, edges
 		icon:SetTexture(GetSpellTexture(spellID))
-		icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-		preview:SetAlpha(0.3)
+		preview:SetAlpha(Style.PREVIEW_ALPHA)
 		preview:Hide()
 		frame.Preview[index] = preview
 	end
@@ -240,7 +189,6 @@ function Feature:ApplyLock()
 		size + (locked and 0 or DRAG_HANDLE_HEIGHT))
 	for _, button in pairs(self.frame.Buttons) do
 		button:SetSize(size, size)
-		StyleText(button.Remaining, math.min(14, size / 3))
 	end
 	for index, preview in ipairs(self.frame.Preview) do
 		preview:SetSize(size, size)
@@ -514,12 +462,10 @@ function Feature:DisplayWarnings(warnings)
 				button.Remaining:SetText("")
 				button.Marker:Show()
 				button.Marker:SetText("!")
-				button.Marker:SetTextColor(0.85, 0.65, 0, 1)
+				button.Marker:SetTextColor(1, 0.75, 0.2, 1)
 			else
 				button.Remaining:SetText(FormatRemaining(warning.remaining))
-				button.Marker:Show()
-				button.Marker:SetText("!")
-				button.Marker:SetTextColor(0.70, 0.18, 0.16, 1)
+				button.Marker:Hide()
 			end
 			button:Show()
 		end

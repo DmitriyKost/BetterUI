@@ -25,11 +25,21 @@ local function InstallMovieHook()
 	hooksecurefunc(frame, "PlayMovie", FinishMovie)
 end
 
-local function StopCurrentCinematic()
+local function IsPublicTrue(value)
+	return not (issecretvalue and issecretvalue(value)) and value == true
+end
+
+local function StopCurrentCinematic(canBeCancelled)
 	if not Feature._enabled or not ShouldSkipCinematic() then return end
 	if _G.MovieFrame and MovieFrame:IsShown() then
 		MovieFrame:FinishMovie()
-	elseif InCinematic and InCinematic() then
+	elseif IsInCinematicScene and IsPublicTrue(IsInCinematicScene()) then
+		-- Scenes use the same UI/event as cinematics but report false for
+		-- canBeCancelled. Follow Blizzard's scene branch, never VehicleExit.
+		if CanCancelScene and CancelScene and IsPublicTrue(CanCancelScene()) then CancelScene() end
+	elseif InCinematic and IsPublicTrue(InCinematic()) and
+		(IsPublicTrue(canBeCancelled) or (canBeCancelled == nil and _G.CinematicFrame
+			and IsPublicTrue(CinematicFrame.isRealCinematic))) then
 		StopCinematic()
 	end
 end
@@ -37,9 +47,9 @@ end
 eventFrame:SetScript("OnEvent", function(_, event, canBeCancelled)
 	if event ~= "CINEMATIC_START" or not Feature._enabled or not ShouldSkipCinematic() then return end
 	if issecretvalue and issecretvalue(canBeCancelled) then return end
-	if canBeCancelled ~= true then return end
+	if type(canBeCancelled) ~= "boolean" then return end
 	C_Timer.After(0, function()
-		if Feature._enabled and ShouldSkipCinematic() and InCinematic and InCinematic() then StopCinematic() end
+		StopCurrentCinematic(canBeCancelled)
 	end)
 end)
 

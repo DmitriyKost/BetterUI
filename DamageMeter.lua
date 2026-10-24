@@ -26,7 +26,8 @@ local ownerNameMaps = setmetatable({}, { __mode = "k" })
 local entryNameTooltipHooks = setmetatable({}, { __mode = "k" })
 local ownerHooked = false
 local syncingWindowSizes = false
-local damageMeterFontProbe
+local sizedFontFamilies = setmetatable({}, { __mode = "k" })
+local sizedFontFamilyCount = 0
 
 local function CaptureFont(fontString)
 	if not fontString then
@@ -49,6 +50,26 @@ local function CaptureFont(fontString)
 	}
 end
 
+local function GetSizedFontFamily(base, height)
+	if not CreateFontFamily or not base.GetFontObjectForAlphabet then return nil end
+	local sizes = sizedFontFamilies[base]
+	if sizes and sizes[height] then return sizes[height] end
+	local members = {}
+	for _, alphabet in ipairs({ "roman", "russian", "korean", "simplifiedchinese", "traditionalchinese" }) do
+		local member = base:GetFontObjectForAlphabet(alphabet)
+		if member then
+			local file, _, flags = member:GetFont()
+			members[#members + 1] = { alphabet = alphabet, file = file, height = height, flags = flags or "" }
+		end
+	end
+	if #members == 0 then return nil end
+	sizedFontFamilyCount = sizedFontFamilyCount + 1
+	local family = CreateFontFamily("BetterUIDamageMeterFont" .. sizedFontFamilyCount, members)
+	if not sizes then sizes = {}; sizedFontFamilies[base] = sizes end
+	sizes[height] = family
+	return family
+end
+
 local function ApplyFont(fontString, state, heightScale)
 	if not fontString or not state or not state.size then
 		return
@@ -58,8 +79,12 @@ local function ApplyFont(fontString, state, heightScale)
 		-- Preserve Blizzard's alphabet-specific font family members. Copying only
 		-- GetFont()'s current file drops Cyrillic and other language fallbacks.
 		local justifyH, justifyV = fontString:GetJustifyH(), fontString:GetJustifyV()
-		fontString:SetFontObject(fontObject)
-		fontString:SetTextHeight(state.size * (heightScale or 1))
+		local height = state.size * (heightScale or 1)
+		local family = GetSizedFontFamily(fontObject, height)
+		fontString:SetFontObject(family or fontObject)
+		-- SetTextHeight alone can leave other alphabet members at the base
+		-- family's height (e.g. Russian 10 while Roman becomes 14).
+		if not family then fontString:SetTextHeight(height) end
 		fontString:SetJustifyH(justifyH)
 		fontString:SetJustifyV(justifyV)
 		fontString:SetShadowOffset(0, 0)
@@ -325,10 +350,6 @@ local function GetShortPlayerName(source)
 	return shortName, fullName
 end
 
-local function HasCyrillic(text)
-	return type(text) == "string" and text:find("[\208\209][\128-\191]") ~= nil
-end
-
 local function ApplyEntryNameFont(entry, force)
 	local visualState = entryStates[entry]
 	local fontState = visualState and (visualState.valueFont or visualState.nameFont)
@@ -339,33 +360,17 @@ local function ApplyEntryNameFont(entry, force)
 	if force or not nameState.fontApplied then
 		ApplyFont(name, fontState)
 		nameState.fontApplied = true
-		nameState.fontDirty = true
 	end
-end
-
-local function NormalizeEntryNameHeight(entry, displayName)
-	local visualState = entryStates[entry]
-	local fontState = visualState and (visualState.valueFont or visualState.nameFont)
-	local name = entry and entry.StatusBar and entry.StatusBar.Name
-	if not fontState or not fontState.size or not name or not UIParent then return end
-	if not HasCyrillic(displayName) then
-		name:SetTextHeight(fontState.size)
-		return
+	-- Pooled rows can retain a different local text scale. The numeric column
+	-- follows native Edit Mode sizing and is authoritative for every alphabet.
+	local value = entry.StatusBar.Value
+	local scale = value and value.GetTextScale and value:GetTextScale()
+	local nameScale = name.GetTextScale and name:GetTextScale()
+	if not (issecretvalue and (issecretvalue(scale) or issecretvalue(nameScale)))
+		and type(scale) == "number" and scale > 0 and name.SetTextScale
+		and scale ~= nameScale then
+		name:SetTextScale(scale)
 	end
-	if not damageMeterFontProbe then
-		damageMeterFontProbe = UIParent:CreateFontString(nil, "OVERLAY")
-	end
-	ApplyFont(damageMeterFontProbe, fontState)
-	damageMeterFontProbe:SetText("3. Dancingwind")
-	local targetHeight = damageMeterFontProbe:GetStringHeight()
-	damageMeterFontProbe:SetText(displayName)
-	local actualHeight = damageMeterFontProbe:GetStringHeight()
-	if (issecretvalue and (issecretvalue(targetHeight) or issecretvalue(actualHeight)))
-		or type(targetHeight) ~= "number" or type(actualHeight) ~= "number" or actualHeight <= 0 then
-		return
-	end
-	local correction = math.max(0.85, math.min(1.25, targetHeight / actualHeight))
-	name:SetTextHeight(fontState.size * correction)
 end
 
 local function RebuildOwnerNameMap(owner)
@@ -458,7 +463,7 @@ local function FormatEntryLabel(entry, index, deathRecapID, name)
 	return ("%d. %s"):format(index, name)
 end
 
-local function RenderEntryName(entry, map, shortName, fullName, index, deathRecapID, syncScale)
+local function RenderEntryName(entry, map, shortName, fullName, index, deathRecapID, syncScale, nativeNameUpdated)
 	if not Feature._enabled or not entry or not entry.StatusBar or not entry.StatusBar.Name then
 		return
 	end
@@ -468,23 +473,18 @@ local function RenderEntryName(entry, map, shortName, fullName, index, deathReca
 	local replacement = shortName
 	local state = entryNameStates[entry] or {}
 	entryNameStates[entry] = state
-	local textChanged = false
-	if state.renderedSourceName ~= fullName
+	local textChanged = state.renderedSourceName ~= fullName
 		or state.renderedIndex ~= index or state.renderedDeathRecapID ~= deathRecapID
-		or state.renderedGeneration ~= map.generation then
+		or state.renderedGeneration ~= map.generation
+	if textChanged or nativeNameUpdated then
 		entry.StatusBar.Name:SetText(FormatEntryLabel(entry, index, deathRecapID, replacement))
 		state.renderedSourceName = fullName
 		state.renderedIndex = index
 		state.renderedDeathRecapID = deathRecapID
 		state.renderedGeneration = map.generation
-		textChanged = true
 	end
 	state.hasCollision = hasCollision
 	state.nativeLabel = FormatEntryLabel(entry, index, deathRecapID, fullName)
-	if textChanged or state.fontDirty then
-		NormalizeEntryNameHeight(entry, replacement)
-		state.fontDirty = nil
-	end
 end
 
 local function EnsureEntryNameTooltip(entry)
@@ -510,7 +510,7 @@ local function RemoveEntryName(entry)
 	entryNameStates[entry] = nil
 end
 
-local function UpdateEntryName(entry, syncScale)
+local function UpdateEntryName(entry, syncScale, nativeNameUpdated)
 	local owner = entryNameOwners[entry]
 	local shortName, fullName = GetShortPlayerName(entry)
 	local index, deathRecapID = GetEntryLabelState(entry)
@@ -524,7 +524,9 @@ local function UpdateEntryName(entry, syncScale)
 	local state = entryNameStates[entry]
 	if state and state.map == map and state.shortName == shortName and state.fullName == fullName
 		and state.index == index and state.deathRecapID == deathRecapID and state.generation == map.generation then
-		if syncScale then RenderEntryName(entry, map, shortName, fullName, index, deathRecapID, true) end
+		if syncScale or nativeNameUpdated then
+			RenderEntryName(entry, map, shortName, fullName, index, deathRecapID, syncScale, nativeNameUpdated)
+		end
 		return
 	end
 	if state and state.map == map then RemoveEntryName(entry) else entryNameStates[entry] = nil end
@@ -533,7 +535,7 @@ local function UpdateEntryName(entry, syncScale)
 	state.index, state.deathRecapID, state.generation = index, deathRecapID, map.generation
 	entryNameStates[entry] = state
 	map.entries[entry] = true
-	RenderEntryName(entry, map, shortName, fullName, index, deathRecapID, syncScale)
+	RenderEntryName(entry, map, shortName, fullName, index, deathRecapID, syncScale, nativeNameUpdated)
 end
 
 local function StyleEntry(entry, refreshNativeStyle)
@@ -563,8 +565,13 @@ local function StyleEntry(entry, refreshNativeStyle)
 	if bar.BackgroundEdge then
 		bar.BackgroundEdge:SetAlpha(0)
 	end
-	ApplyEntryNameFont(entry, true)
+	local valueScale = bar.Value and bar.Value.GetTextScale and bar.Value:GetTextScale()
 	ApplyFont(bar.Value, state.valueFont)
+	if not (issecretvalue and issecretvalue(valueScale)) and type(valueScale) == "number"
+		and valueScale > 0 and bar.Value.SetTextScale then
+		bar.Value:SetTextScale(valueScale)
+	end
+	ApplyEntryNameFont(entry, true)
 	UpdateEntryName(entry, true)
 	local regions = EnsureEntryRegions(entry)
 	regions.background:Show()
@@ -638,7 +645,9 @@ local function HookEntry(entry)
 	if type(entry.UpdateName) == "function" then
 		hooksecurefunc(entry, "UpdateName", function(frame)
 			if Feature._enabled then
-				UpdateEntryName(frame)
+				-- Blizzard may have replaced the label even when our public
+				-- identity cache is unchanged. Repair text, not font metrics.
+				UpdateEntryName(frame, false, true)
 			end
 		end)
 	end

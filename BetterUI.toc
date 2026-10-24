@@ -17,10 +17,13 @@ PersonalResourceBars.lua
 StaggerBar.lua
 ClassResourceBars.lua
 BlackOxStatueRemoval.lua
+ReminderStyle.lua
 RoguePoisonReminder.lua
+DungeonPreparation.lua
 HealthBar.lua
 UnitFrames.lua
 PlayerAuraBlacklist.lua
+PlayerAuraTooltip.lua
 SocialFriends.lua
 Performance.lua
 SpellHistory.lua

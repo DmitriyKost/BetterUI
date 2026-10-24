@@ -29,7 +29,9 @@ local function Object(kind, parent)
 	function o:IsShown() return self.shown end
 	function o:CreateTexture() return Object('Texture', self) end
 	function o:CreateMaskTexture() return Object('Mask', self) end
-	function o:CreateFontString() return Object('FontString', self) end
+	function o:CreateFontString(_, _, font) local text = Object('FontString', self); text.font = font; return text end
+	function o:GetFrameLevel() return self.level or 1 end
+	function o:SetFrameLevel(level) self.level = level end
 	function o:SetFontObject(font) self.font = font end
 	function o:GetFontObject() return self.font end
 	function o:GetFont() return 'test-font', self.fontSize, '' end
@@ -86,6 +88,8 @@ local function Fire(event)
 	for _, frame in ipairs(frames) do if frame.scripts.OnEvent then frame.scripts.OnEvent(frame, event) end end
 	Drain()
 end
+Load('ReminderStyle.lua')
+assert(#frames == 0 and #listeners == 0 and #pending == 0, 'Loading shared styling started runtime work')
 Load('RoguePoisonReminder.lua')
 local poison = ns.Features.RoguePoisonReminder
 local warnings = {}
@@ -99,7 +103,15 @@ assert(button.clicks[1] == 'AnyUp' and button.clicks[2] == 'AnyDown', 'Secure cl
 warnings = { { spellID = 315584, missing = true } }
 poison:Refresh()
 assert(button.shown and button.Marker.shown and not poison.frame.Preview[1].shown)
-assert(button.Border[1].color[1] == 0 and button.Border[1].color[2] == 0, 'Warning recolored black border')
+assert(button.BorderEdges[1].color[1] == 0 and button.BorderEdges[1].color[2] == 0, 'Warning recolored black border')
+assert(poison.frame.DragHandle.Background.color[1] == 0.10 and poison.frame.DragHandle.Background.color[4] == 0.65
+	and poison.frame.DragHandle.height == 22, 'Poison header does not match shared charcoal treatment')
+assert(button.BorderFrame:GetFrameLevel() > button:GetFrameLevel() and button.Icon.coords[1] == 0.06
+	and button.Icon.allPoints == button, 'Poison icon is not using the shared overlaid border/crop')
+assert(button.Marker.font == 'NumberFontNormalSmall' and button.Remaining.font == 'GameFontHighlightOutline'
+	and poison.frame.DragHandle.Label.font == 'SystemFont_NamePlateCastBar', 'Poison reminder does not use shared native fonts')
+assert(poison.frame.Preview[2].alpha == 0.4 and poison.frame.Preview[2].BorderFrame,
+	'Poison previews do not share reminder art and opacity')
 combat = true
 db.roguePoisonIconSize, db.roguePoisonSpacing, db.roguePoisonReminderLocked = 48, 8, true
 for _, callback in ipairs(listeners) do callback() end
@@ -112,7 +124,7 @@ assert(not poison.frame.Preview[2].shown and not poison.frame.DragHandle.shown)
 assert(not db.roguePoisonReminderPosition)
 warnings = { { spellID = 315584, remaining = 120 } }
 poison:Refresh()
-assert(button.Remaining.text == '2m' and button.Remaining.color[1] == 1 and button.Marker.shown)
+assert(button.Remaining.text == '2m' and button.Remaining.color[1] == 1 and not button.Marker.shown)
 poison:Disable()
 assert(not poison.frame.shown and not poison.ticker, 'Disabled reminder left preview/ticker active')
 
