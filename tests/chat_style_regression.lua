@@ -1,0 +1,385 @@
+local root = (arg[1] or "."):gsub("/$", "") .. "/"
+local function Read(path) local file = assert(io.open(path)); local text = file:read("*a"); file:close(); return text end
+local source = Read(root .. "ChatStyle.lua")
+local combat, hooks, callbacks, objects = false, {}, {}, {}
+local function Object()
+	local object = { alpha = 0.4, shown = true, scripts = {}, events = {}, file = "Native.ttf", fontHeight = 16, flags = "", textColor = { 1, 0.82, 0, 1 }, horizontal = "LEFT", vertical = "BOTTOM", points = {} }
+	function object:GetAlpha() return self.alpha end
+	function object:SetAlpha(alpha) self.alpha = alpha end
+	function object:CreateTexture() local texture = Object(); texture.parent = self; objects[#objects + 1] = texture; return texture end
+	function object:CreateFontString() local label = Object(); label.parent = self; objects[#objects + 1] = label; return label end
+	function object:GetFrameLevel() return self.level or 5 end
+	function object:SetFrameLevel(value) self.level = value end
+	function object:GetFrameStrata() return self.strata or "LOW" end
+	function object:SetFrameStrata(value) self.strata = value end
+	function object:GetParent() return self.parent end
+	function object:SetParent(parent) self.parent = parent end
+	function object:EnableMouse(value) self.mouse = value end
+	function object:SetClipsChildren(value) self.clips = value end
+	function object:SetPoint(...) self.point = { ... }; self.points[#self.points + 1] = self.point end
+	function object:ClearAllPoints() self.points = {} end
+	function object:GetNumPoints() return self.secretPointCount or #self.points end
+	function object:GetPoint(index) return unpack(self.points[index], 1, 5) end
+	function object:IsForbidden() return self.forbidden or false end
+	function object:SetAllPoints(target) self.target = target end
+	function object:SetColorTexture(...) self.color = { ... } end
+	function object:SetHeight(height) self.height = height end
+	function object:SetSize(width, height) self.width, self.height = width, height end
+	function object:Show() self.shown = true end
+	function object:Hide() self.shown = false end
+	function object:IsShown() return self.shown end
+	function object:IsVisible() return self.shown end
+	function object:GetEffectiveAlpha() return self.ignoreAlpha and self.alpha or self.alpha * (self.parent and self.parent:GetEffectiveAlpha() or 1) end
+	function object:SetShown(value) self.shown = value end
+	function object:SetText(value) self.text = value end
+	function object:GetText() return self.text end
+	function object:SetWordWrap() end
+	function object:SetScript(event, callback) self.scripts[event] = callback end
+	function object:RegisterEvent(event) self.events[event] = true end
+	function object:UnregisterEvent(event) self.events[event] = nil end
+	function object:GetFont() return self.file, self.fontHeight, self.flags end
+	function object:GetFontObject() return self.fontObject end
+	function object:GetSpacing() return self.spacing or 0 end
+	function object:SetSpacing(value) self.spacing = value end
+	function object:SetFontObject(font)
+		self.fontObject = font; self.file, self.fontHeight, self.flags = font.members[1].file, font.members[1].height, font.members[1].flags
+		-- Reproduce native FontObject inheritance resetting text formatting.
+		self.horizontal, self.vertical = "CENTER", "MIDDLE"
+		self.spacing = 0
+	end
+	function object:GetJustifyH() return self.horizontal end
+	function object:GetJustifyV() return self.vertical end
+	function object:SetJustifyH(value) self.horizontal = value end
+	function object:SetJustifyV(value) self.vertical = value end
+	function object:SetFont(file, height, flags) self.file, self.fontHeight, self.flags = file, height, flags end
+	function object:GetTextColor() return unpack(self.textColor) end
+	function object:SetTextColor(...) self.textColor = { ... } end
+	function object:IsIgnoringParentAlpha() return self.ignoreAlpha or false end
+	function object:SetIgnoreParentAlpha(value) self.ignoreAlpha = value end
+	return object
+end
+local diagnostics = {}
+local ns = { Features = {}, DB = { enableChatStyle = false }, Print = function(text) diagnostics[#diagnostics + 1] = text end }
+local env = setmetatable({
+	NUM_CHAT_WINDOWS = 3, InCombatLockdown = function() return combat end,
+	issecretvalue = function(value) return type(value) == "table" and value.secret end,
+	C_Timer = { After = function(_, callback) callbacks[#callbacks + 1] = callback end },
+	CreateFrame = function(_, _, parent) local frame = Object(); frame.parent = parent; objects[#objects + 1] = frame; return frame end,
+	FCF_OpenNewWindow = function() end, FCF_OpenTemporaryWindow = function() end,
+	FCF_Close = function() end, FCF_DockUpdate = function() end, FCFDock_SelectWindow = function() end,
+	GENERAL_CHAT_DOCK = Object(),
+	FCFTab_UpdateColors = function() end, FCF_SetChatWindowFontSize = function() end,
+	SystemFont_NamePlateCastBar = { GetFontObjectForAlphabet = function(_, alphabet)
+		return { GetFont = function() return alphabet .. ".ttf", 10, "OUTLINE, SLUG" end }
+	end },
+	CreateFontFamily = function(_, members) return { members = members } end,
+	SetCVar = function() error("Chat styling changed routing") end,
+	UIParent = Object(),
+	GameFontHighlight = { members = { { file = "Native.ttf", height = 14, flags = "" } } },
+	GameFontHighlightSmall = { members = { { file = "Native.ttf", height = 12, flags = "" } } },
+}, { __index = _G }); env._G = env
+env.hooksecurefunc = function(owner, method, callback)
+	if type(owner) == "string" then hooks[owner] = method; return end
+	local original = owner[method]
+	owner[method] = function(self, ...) original(self, ...); callback(self, ...) end
+end
+local suffixes = { "Background", "TopLeftTexture", "TopRightTexture", "BottomLeftTexture", "BottomRightTexture",
+	"LeftTexture", "RightTexture", "TopTexture", "BottomTexture" }
+for index = 1, 3 do
+	local frame = Object()
+	frame.isDocked = true
+	frame.FontStringContainer = Object()
+	frame.FontStringContainer:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, 0)
+	frame.FontStringContainer:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", 0, 0)
+	frame.isTemporary = index == 2
+	if index == 3 then frame.isTemporary = { secret = true } end
+	frame.CreateTexture = index == 1 and frame.CreateTexture or function() error("Touched temporary/restricted frame") end
+	frame.SetAlpha = function() error("Changed chat frame visibility") end
+	if index ~= 1 then frame.GetFont = function() error("Inspected restricted message font") end end
+	frame.HasFocus = function() error("Read protected focus") end
+	frame.editBox = setmetatable({}, { __index = function() error("Touched chat input") end })
+	env["ChatFrame" .. index] = frame
+	for _, suffix in ipairs(suffixes) do env["ChatFrame" .. index .. suffix] = Object() end
+	local tab = Object()
+	tab.parent = env.GENERAL_CHAT_DOCK
+	tab.Text = Object()
+	local setNativeFont = tab.Text.SetFontObject
+	function tab.Text:SetFontObject(font) setNativeFont(self, font); self.alpha = 1 end
+	tab.Text:SetText("Window " .. index)
+	function tab:SetText(value) self.Text.text = value end
+	for _, kind in ipairs({ "Normal", "Highlight", "Disabled" }) do
+		local field = kind .. "Font"
+		tab[field] = { members = { { file = "Native" .. kind .. ".ttf", height = kind == "Highlight" and 18 or 12, flags = "" } }, GetFont = function(self) return self.members[1].file, self.members[1].height, self.members[1].flags end }
+		tab["Get" .. kind .. "FontObject"] = function(self) return self[field] end
+		tab["Set" .. kind .. "FontObject"] = function(self, font) self[field] = font; self.Text:SetFontObject(font) end
+	end
+	for _, key in ipairs({ "Left", "Middle", "Right", "ActiveLeft", "ActiveMiddle", "ActiveRight", "HighlightLeft", "HighlightMiddle", "HighlightRight", "glow" }) do
+		tab[key] = Object()
+	end
+	env["ChatFrame" .. index .. "Tab"] = tab
+	local editBox = Object()
+	editBox.HasFocus = function() error("Read protected focus") end
+	editBox.GetNumPoints = function() error("Read restricted geometry") end
+	editBox.GetText = function() error("Read private input") end
+	editBox.header = Object()
+	env["ChatFrame" .. index .. "EditBox"] = editBox
+	for _, suffix in ipairs({ "Left", "Mid", "Right", "FocusLeft", "FocusMid", "FocusRight" }) do
+		env["ChatFrame" .. index .. "EditBox" .. suffix] = Object()
+	end
+end
+env.FCFDock_GetSelectedWindow = function() return env.ChatFrame1 end
+local load = assert(loadstring(source)); setfenv(load, env); load("BetterUI", ns)
+local feature, eventFrame = ns.Features.ChatStyle, objects[1]
+local allocations = #objects
+feature:Disable()
+assert(#objects == allocations and not next(hooks), "Disabled startup installed hooks/regions")
+ns.DB.enableChatStyle = true; feature:RefreshSettings()
+assert(#callbacks == 1 and eventFrame.events.PLAYER_ENTERING_WORLD, "Startup did not schedule settling unselected tabs")
+callbacks[1](); callbacks = {}
+assert(env.ChatFrame1Background.alpha == 0 and env.ChatFrame1Tab.Left.alpha == 0)
+assert(env.ChatFrame2Background.alpha == 0.4 and env.ChatFrame3Background.alpha == 0.4)
+assert(env.ChatFrame1Tab.glow.alpha == 0.4, "Removed native message alert glow")
+assert(env.ChatFrame1.fontHeight == 16 and env.ChatFrame1.flags == "OUTLINE, SLUG")
+assert(env.ChatFrame1:GetSpacing() == 2 and env.ChatFrame2:GetSpacing() == 0,
+	"Message rows lack outline spacing or temporary whisper spacing was changed")
+assert(env.ChatFrame1.horizontal == "LEFT" and env.ChatFrame1.vertical == "BOTTOM", "Font setup centered chat messages")
+assert(objects[3].height == 28 and objects[3].points[1][1] == "BOTTOMLEFT"
+	and objects[3].points[1][2] == objects[2] and objects[3].points[1][3] == "TOPLEFT"
+	and objects[3].points[2][1] == "BOTTOMRIGHT" and objects[3].points[2][3] == "TOPRIGHT",
+	"Header does not meet the body exactly")
+assert(objects[2].points[1][2] == env.ChatFrame1, "Body follows expanding Combat Log background")
+assert(objects[2].points[1][5] == 0, "Header includes empty overscan above the message viewport")
+local clipping = env.ChatFrame1.FontStringContainer
+assert(clipping.points[1][5] == 0 and clipping.points[2][5] == -2,
+	"Lower clipping edge lacks descender allowance or top clipping changed")
+assert(objects[2].points[2][5] == -2, "Unused bottom body padding still leaves space before input")
+assert(env.ChatFrame2.FontStringContainer.points[2][5] == 0, "Changed temporary whisper clipping")
+for _, member in ipairs(env.ChatFrame1.fontObject.members) do assert(member.height == 16 and member.flags == "OUTLINE, SLUG") end
+local tab = env.ChatFrame1Tab
+local label, underline
+for _, object in ipairs(objects) do
+	if object.target == tab.Text then label = object end
+	if object.color and object.color[1] == 1 and object.color[2] == 0.82 then underline = object end
+end
+assert(label and underline and label.ignoreAlpha and label.alpha == 1 and label.fontHeight == 12)
+local headerLayer = label.parent.parent
+assert(label.parent ~= tab and headerLayer.parent == env.UIParent and headerLayer.target == tab:GetParent()
+	and headerLayer.clips and headerLayer.ignoreAlpha and not label.parent.mouse,
+	"Header still inherits the native dock's rendering context")
+assert(headerLayer.strata == "MEDIUM" and label.parent.strata == "MEDIUM"
+	and env.ChatFrame1:GetFrameStrata() == "LOW", "Visual header remains in the attenuated LOW rendering layer")
+env.GENERAL_CHAT_DOCK:SetAlpha(0.1)
+assert(headerLayer:GetEffectiveAlpha() == 1 and label.parent:GetEffectiveAlpha() == 1,
+	"Native dock attenuation affects independent header layer")
+env.GENERAL_CHAT_DOCK:Hide()
+assert(not headerLayer.shown, "Independent header ignores native container visibility")
+env.GENERAL_CHAT_DOCK:Show()
+assert(headerLayer.shown, "Independent header did not follow container Show")
+assert(underline.parent == label.parent and label.parent.level > tab:GetFrameLevel()
+	and label.parent.level > env.ChatFrame1:GetFrameLevel())
+tab:SetAlpha(0.1)
+assert(label.parent.ignoreAlpha and label.alpha == 1 and underline.alpha == 1,
+	"Native tab fade can dim the selected highlight")
+assert(not tab.Text.shown and label.text == "Window 1", "Native text was not replaced visually")
+assert(underline.shown and underline.height == 2, "Initially selected tab has no highlight")
+tab:Hide()
+assert(not label.parent.shown, "Independent header remains visible over a hidden tab")
+tab:Show()
+assert(label.parent.shown, "Independent header did not follow native tab Show")
+assert(label.textColor[1] == 1 and label.textColor[2] == 0.82 and label.textColor[3] == 0.20,
+	"Selected tab text is not bright gold")
+local beforeDiagnostics = #objects
+feature:PrintDiagnostics()
+assert(#objects == beforeDiagnostics and #diagnostics == 5 and diagnostics[2]:find("nativeSelected=true", 1, true)
+	and diagnostics[3]:find("RGBA=1.000,0.820,0.200,1.000", 1, true), "Live diagnostics missing selection/alpha/color evidence")
+assert(tab.NormalFont ~= tab.HighlightFont, "Skin changed native button font objects")
+local lateHighlight = { members = { { file = "LateNativeHighlight.ttf", height = 20, flags = "" } } }
+tab:SetHighlightFontObject(lateHighlight)
+assert(tab.Text.fontHeight == 20, "Failed to reproduce native setup after initial styling")
+assert(label.fontHeight == 12, "Late native initialization changed the visible label")
+assert(not tab.Text.shown and tab.Text.alpha == 1, "Font inheritance exposed native label beneath addon text")
+tab.Text:Show()
+assert(not tab.Text.shown and label.shown, "Native Show escaped label suppression")
+for _ = 1, 10 do eventFrame.scripts.OnEvent(eventFrame, "UPDATE_CHAT_WINDOWS") end
+eventFrame.scripts.OnEvent(eventFrame, "PLAYER_ENTERING_WORLD")
+assert(#callbacks == 1, "Setup events were not coalesced")
+callbacks[1](); callbacks = {}
+assert(label.fontHeight == 12 and tab.HighlightFont == lateHighlight,
+	"Unselected tab needed its first click to get the correct font")
+for _, kind in ipairs({ "Normal", "Highlight", "Disabled" }) do
+	tab.Text:SetFontObject(tab[kind .. "Font"])
+	assert(label.fontHeight == 12, "Hover/selected state changed visible tab text size")
+end
+tab:SetText("Renamed tab")
+assert(label.text == "Renamed tab", "Button:SetText did not update addon label")
+tab.Text:SetText("Direct label")
+assert(label.text == "Direct label", "FontString:SetText did not update addon label")
+tab:SetText({ secret = true })
+assert(not label.shown and tab.Text.shown, "Restricted label did not fall back to native rendering")
+tab:SetText("Readable again")
+assert(label.shown and not tab.Text.shown and label.text == "Readable again")
+assert(env.ChatFrame1EditBoxLeft.alpha == 0 and env.ChatFrame1EditBox.fontHeight == 16)
+local inputPanel
+for _, object in ipairs(objects) do
+	if object.color and object.color[1] == 0.10 and object.color[4] == 0.85 then inputPanel = object end
+end
+assert(inputPanel and inputPanel.height == 28 and not inputPanel.target, "Input panel lacks padding for descenders/outline")
+assert(objects[3].height == inputPanel.height, "Header and input heights differ")
+assert(inputPanel.points[1][1] == "TOPLEFT" and inputPanel.points[1][2] == objects[2]
+	and inputPanel.points[1][3] == "BOTTOMLEFT" and inputPanel.points[1][5] == 0
+	and inputPanel.points[2][1] == "TOPRIGHT" and inputPanel.points[2][2] == objects[2]
+	and inputPanel.points[2][3] == "BOTTOMRIGHT" and inputPanel.points[2][5] == 0,
+	"Input panel does not share the body edges without a gap")
+assert(not source:find("state.separator", 1, true) and not source:find("state.inputLine", 1, true),
+	"Black panel separator was reintroduced")
+assert(env.ChatFrame1EditBox.header.flags == "OUTLINE, SLUG" and env.ChatFrame2EditBox.header.flags == "")
+assert(env.ChatFrame2EditBoxLeft.alpha == 0.4 and env.ChatFrame3EditBoxLeft.alpha == 0.4)
+env.ChatFrame1Tab.Text:SetTextColor(1, 0.82, 0, 1)
+hooks.FCFTab_UpdateColors(env.ChatFrame1Tab, false)
+assert(label.textColor[1] == 0.85 and label.textColor[3] == 0.85 and not underline.shown)
+hooks.FCFTab_UpdateColors(tab, true)
+assert(underline.shown and label.textColor[1] == 1 and label.textColor[2] == 0.82,
+	"Selected tab highlight did not track native selection")
+allocations = #objects
+env.ChatFrame1Background:SetAlpha(0.7)
+assert(env.ChatFrame1Background.alpha == 0 and objects[2].alpha == 0.7, "Native opacity did not reach skin")
+for _ = 1, 20 do hooks.FCF_DockUpdate() end
+assert(#callbacks == 1, "Dock burst did not coalesce")
+callbacks[1](); callbacks = {}
+assert(#objects == allocations, "Repeated styling leaked regions")
+assert(env.ChatFrame1:GetSpacing() == 2, "Repeated styling accumulated extra line spacing")
+local unknownClip = Object(); unknownClip.secretPointCount = { secret = true }
+env.ChatFrame1.FontStringContainer = unknownClip
+feature:Apply()
+assert(clipping.points[2][5] == 0 and #unknownClip.points == 0,
+	"Restricted clipping snapshot was queried/mutated or superseded container was not restored")
+env.ChatFrame1.FontStringContainer = clipping
+feature:Apply()
+assert(clipping.points[2][5] == -2)
+env.ChatFrame1Background:SetPoint("TOPLEFT", env.ChatFrame1, "TOPLEFT", -2, 27)
+-- Top-level chat selection can raise the window above the tab dock while
+-- leaving a custom child overlay's original explicit frame level stale.
+env.ChatFrame1:SetFrameLevel(40)
+env.ChatFrame1:SetFrameStrata("MEDIUM")
+hooks.FCFDock_SelectWindow()
+callbacks[1](); callbacks = {}
+assert(label.parent.level > 40, "Selected window header still renders above the label/highlight")
+assert(label.parent.strata == "MEDIUM" and tab:GetFrameStrata() == "LOW",
+	"Header in a higher strata can still dim the custom tab label")
+assert(objects[3].height == inputPanel.height and objects[3].points[1][2] == objects[2],
+	"Combat Log background expansion broke the joined header/body")
+assert(env.ChatFrame1.horizontal == "LEFT" and env.ChatFrame1.vertical == "BOTTOM")
+local newContainer = Object()
+local beforeReparent = #objects
+tab:SetParent(newContainer)
+assert(not label.parent.shown and #callbacks == 1, "Reparented tab retained an overlay in its old container")
+callbacks[1](); callbacks = {}
+assert(label.parent.parent.target == newContainer and label.parent.parent.parent == env.UIParent and label.parent.shown,
+	"Independent header did not follow native docking/clipping container")
+assert(#objects == beforeReparent + 1, "Docking allocated more than one cached independent clip layer")
+allocations = #objects
+local viewport, scrollChild = Object(), Object()
+viewport.GetScrollChild = function() return scrollChild end
+env.GENERAL_CHAT_DOCK.scrollFrame = viewport
+tab:SetParent(scrollChild); callbacks[1](); callbacks = {}
+assert(label.parent.parent.target == viewport and label.parent.parent.clips,
+	"Scrollable tabs are clipped to full scroll child instead of native viewport")
+allocations = #objects
+env.ChatFrame1:SetFont("roman.ttf", 18, "OUTLINE")
+hooks.FCF_SetChatWindowFontSize(nil, env.ChatFrame1)
+callbacks[1](); callbacks = {}
+assert(env.ChatFrame1.fontHeight == 18 and env.ChatFrame1.flags == "OUTLINE, SLUG", "Native size change did not reach family")
+combat = true
+eventFrame.scripts.OnEvent(eventFrame, "UPDATE_FLOATING_CHAT_WINDOWS")
+assert(#callbacks == 0, "Combat setup events scheduled avoidable wakeups")
+env.ChatFrame1Background:SetAlpha(0.6)
+assert(feature._pending and env.ChatFrame1Background.alpha == 0.6)
+ns.DB.enableChatStyle = false; feature:RefreshSettings()
+assert(not eventFrame.events.UPDATE_CHAT_WINDOWS and not eventFrame.events.PLAYER_ENTERING_WORLD, "Disabled skin retained setup listeners")
+assert(feature._pending and eventFrame.events.PLAYER_REGEN_ENABLED)
+combat = false; eventFrame.scripts.OnEvent(eventFrame, "PLAYER_REGEN_ENABLED")
+assert(env.ChatFrame1Background.alpha == 0.6 and env.ChatFrame1Tab.Left.alpha == 0.4)
+assert(env.ChatFrame1.file == "Native.ttf" and env.ChatFrame1.fontHeight == 18 and env.ChatFrame1.flags == "")
+assert(env.ChatFrame1:GetSpacing() == 0, "Disabling did not restore native message spacing")
+assert(clipping.points[1][5] == 0 and clipping.points[2][5] == 0,
+	"Native clip bounds were not restored after combat-deferred disabling")
+assert(env.ChatFrame1.horizontal == "LEFT" and env.ChatFrame1.vertical == "BOTTOM")
+assert(tab.HighlightFont == lateHighlight and tab.NormalFont.members[1].height == 12, "Latest native button fonts did not restore")
+assert(tab.Text.shown and not label.shown and not underline.shown)
+assert(env.ChatFrame1EditBoxLeft.alpha == 0.4 and env.ChatFrame1EditBox.file == "Native.ttf")
+assert(not eventFrame.events.PLAYER_REGEN_ENABLED and not feature._pending)
+ns.DB.enableChatStyle = true; feature:RefreshSettings()
+callbacks[1](); callbacks = {}
+env.ChatFrame1.isTemporary = true
+hooks.FCF_OpenTemporaryWindow(); callbacks[1](); callbacks = {}
+assert(env.ChatFrame1Background.alpha == 0.6, "Reused temporary frame retained skin")
+for index = 2, 4 do assert(not objects[index].shown, "Reused temporary frame retained custom region") end
+env.ChatFrame1.isTemporary = false
+hooks.FCF_OpenNewWindow(); callbacks[1](); callbacks = {}
+assert(env.ChatFrame1Background.alpha == 0 and #objects == allocations)
+hooks.FCF_Close(); feature:Disable(); callbacks[1]()
+assert(env.ChatFrame1Background.alpha == 0.6 and not feature._enabled, "Stale callback restored disabled skin")
+feature:Enable(); callbacks[1](); callbacks = {}
+feature:ToggleFontProbe()
+local comparison
+for _, object in ipairs(objects) do if object.strata == "TOOLTIP" then comparison = object end end
+assert(comparison and comparison.shown and comparison.mouse == false, "Visual comparison is missing or intercepts input")
+feature:ToggleFontProbe()
+assert(not comparison.shown, "Visual comparison toggle did not hide")
+feature:ToggleFontProbe(); feature:Disable()
+assert(not comparison.shown, "Disabling skin retained temporary comparison")
+env.ChatFrame1:SetSpacing(3)
+feature:Enable(); callbacks[1](); callbacks = {}
+assert(env.ChatFrame1:GetSpacing() == 5, "Existing nonzero native spacing was not preserved plus outline allowance")
+feature:Apply()
+assert(env.ChatFrame1:GetSpacing() == 5)
+feature:Disable()
+assert(env.ChatFrame1:GetSpacing() == 3, "Nonzero native spacing did not restore")
+local secretSpacing = { secret = true }
+env.ChatFrame1:SetSpacing(secretSpacing)
+feature:Enable(); callbacks[1](); callbacks = {}
+assert(env.ChatFrame1:GetSpacing() == secretSpacing and env.ChatFrame1.file == "Native.ttf",
+	"Unknown spacing did not preserve native message font/layout")
+feature:Disable()
+assert(env.ChatFrame1:GetSpacing() == secretSpacing)
+assert(not source:find("CHAT_MSG_") and not source:find("SetCVar") and not source:find("NewTicker")
+	and not source:find("HookScript") and not source:find("HasFocus"), "Chat skin touches forbidden lifecycle paths")
+print("PASS chat style: UIParent header/clipping mirror, selection, joined panels, descender allowance/secret-safe restoration, alignment, fonts and routing isolation")
+
+-- Execute the real panel prefix and section constructor together. Isolated
+-- control tests cannot catch a section inserted before panel initialization.
+local settings = Read(root .. "Settings.lua")
+local sectionStart = assert(settings:find("local function CreateCollapsibleSection", 1, true))
+local buildStart = assert(settings:find("local function BuildPanelUI", sectionStart, true))
+local buildEnd = assert(settings:find('\n\tdo\n\t\tlocal section = CreateCollapsibleSection(panel, root, "continuousResources"', buildStart, true))
+local function Widget()
+	local object = Object()
+	object.CreateFontString = Widget; object.CreateTexture = Widget
+	function object:SetText(text) self.text = text end
+	function object:SetWidth(width) self.width = width end
+	function object:SetJustifyH() end
+	function object:SetShown(shown) self.shown = shown end
+	function object:GetHeight() return self.height or 0 end
+	function object:ClearAllPoints() end
+	return object
+end
+local panel, settingsRoot = {}, Widget()
+local saved = { enableChatStyle = false }
+local uiEnv = setmetatable({
+	CreateFrame = Widget, CreateScrollableContent = function() return settingsRoot end,
+	SECTION_HEADER_HEIGHT = 24, SECTION_CONTENT_OFFSET = 28, SECTION_SPACING = 8,
+	LEGACY_SECTION_KEYS = {}, BetterUIDB = saved, ADDON_NAME = "BetterUI", NS = ns,
+	CreateCheckbox = function(_, _, _, key)
+		assert(panel._buiSections and panel._buiRefreshSectionLayout, "Section was constructed before panel layout initialization")
+		return { key = key }
+	end,
+	ResourceNote = function(_, _, y, height) return y - height end,
+}, { __index = _G }); uiEnv._G = uiEnv
+local prefix = settings:sub(sectionStart, buildStart - 1) .. settings:sub(buildStart, buildEnd - 1)
+	.. "\nend\nreturn BuildPanelUI"
+local construct = assert(loadstring(prefix)); setfenv(construct, uiEnv)
+construct()(panel)
+assert(#panel._buiSections == 1 and panel._buiSections[1].key == "chat")
+assert(#panel._buiChecks == 1 and panel._buiChecks[1].key == "enableChatStyle")
+assert(panel._buiSections[1].collapsed and saved.settingsCollapsedSections == nil)
+print("PASS chat settings: real panel/section construction order, visible registered section, read-only saved state")

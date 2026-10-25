@@ -25,6 +25,7 @@ UnitFrames.lua
 PlayerAuraBlacklist.lua
 PlayerAuraTooltip.lua
 SocialFriends.lua
+ChatStyle.lua
 Performance.lua
 SpellHistory.lua
 PlayerCastBar.lua

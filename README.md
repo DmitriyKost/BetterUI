@@ -237,6 +237,60 @@ and Edit Mode scale changes their visible size.
 
 ---
 
+## Chat
+
+**Frames & Visuals → Chat → Style permanent chat windows** is an opt-in,
+account-wide presentation layer: joined charcoal background/header and input artwork,
+simplified native tab/border artwork, bright tab labels and
+outlined BetterUI text. Message fonts use a cached multilingual family at your
+chosen native chat size; alphabet members have the same explicit height. Native
+text alignment is preserved. Tabs use addon-owned labels with one fixed font,
+independent of native button-state fonts, plus a thin gold selected-tab underline.
+Selected labels are bright gold; inactive labels are light gray. The
+replacement label and underline live in an addon-owned layer under UIParent,
+outside both native Button and dock parenting. The layer follows the native
+container's bounds and visibility, with its own child clipping; scrolling tabs
+use the scroll viewport, not the full scroll child. The native tab keeps
+click/menu/drag behavior, while visibility and docking changes synchronize the
+noninteractive visual mirror.
+The native label is explicitly hidden while the public replacement is shown, preventing
+font inheritance from exposing overlapping text. Its latest native visibility
+is restored on disable or restricted-label fallback.
+Native labels still determine layout; public name changes are mirrored and
+restricted labels fall back to native rendering. Native button fonts are untouched,
+and the header matches the input panel's padded height (28 units at 16px input
+font) and meets the body directly rather than following
+the Combat Log's expanded native background. There is no black header separator.
+The body/header boundary matches the text viewport with no native-art overscan;
+Blizzard retains its normal clipping of partially visible oldest message rows.
+The lower message clip edge extends by 2 UI units for outline/descender pixels;
+body padding uses the same 2 units, meeting the input without the former
+6-unit blank strip. Native clip anchors are captured only when public and
+restored on disable or temporary-frame reuse; message baselines/history are
+not moved or rebuilt.
+Custom tab labels remain above the chat panels' frame levels as windows are
+selected or docked, with a minimum MEDIUM stratum
+for the noninteractive header mirror. Native message fonts get a reversible
+2-unit line gap in addition to existing spacing so outlined descenders have
+room between rows; restricted spacing leaves message typography unchanged.
+Blizzard still controls message colors, native background opacity/fading, tabs, alerts,
+docking, hyperlinks, input behavior and Edit Mode placement. No message-event filters, CVar
+changes, chat-frame field writes or recurring updates are used. Changes defer
+during combat, and disabling restores the latest observed native art alpha.
+Temporary whisper windows retain native styling. Input changes are cosmetic:
+a compact background joined directly to the body, no black underline,
+and no focus/text/geometry queries or script/mixin hooks. A full client
+restart is needed when first installing the new module.
+Header, body and input artwork share exact left/right bounds and meet without
+overlap or an input gap; native edit-box placement and hit area are unchanged.
+
+For missing whispers, verify Blizzard's whisper mode independently of styling.
+`/console whisperMode inline` followed by `/reload` keeps whispers in normal
+chat tabs; `popout` deliberately suppresses them there in favor of temporary
+conversation windows. Existing chat-tab message filters still apply in inline
+mode. Changing this CVar is a manual troubleshooting step, not an automatic
+effect of enabling BetterUI's chat appearance.
+
 ## Unit Frames
 
 Under **Frames & Visuals → Unit Frames**, account-wide controls are grouped into

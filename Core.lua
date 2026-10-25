@@ -39,6 +39,7 @@ local defaults = {
 	enableHealthBar = false,
 	enableUnitFrames = false,
 	enablePlayerAuraBlacklist = false,
+	enableChatStyle = false,
 	enablePlayerAuraTooltip = false,
 	enableSocialFriendClassColors = false,
 	playerAuraBlacklistBuffs = true,
@@ -370,6 +371,7 @@ function NS.ApplySettings()
 	ApplyFeature("HealthBar", db.enableHealthBar)
 	ApplyFeature("UnitFrames", db.enableUnitFrames)
 	ApplyFeature("PlayerAuraBlacklist", db.enablePlayerAuraBlacklist)
+	ApplyFeature("ChatStyle", db.enableChatStyle)
 	ApplyFeature("PlayerAuraTooltip", db.enablePlayerAuraTooltip)
 	ApplyFeature("DungeonPreparation", db.enableDungeonPreparation)
 	ApplyFeature("SocialFriends", db.enableSocialFriendClassColors)

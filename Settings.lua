@@ -325,7 +325,7 @@ local LEGACY_SECTION_KEYS = {
 local SETTINGS_GROUPS = {
 	{
 		title = "Frames & Visuals",
-		sections = { "unitFrames", "playerCastBar", "bossAbilities", "damageMeter", "objectiveTracker", "totemFrame", "actionBars", "social" },
+		sections = { "unitFrames", "playerCastBar", "bossAbilities", "damageMeter", "objectiveTracker", "totemFrame", "chat", "actionBars", "social" },
 	},
 	{
 		title = "Combat & Tracking",
@@ -513,6 +513,16 @@ local function BuildPanelUI(panel)
 				scroll:SetVerticalScroll(maxScroll)
 			end
 		end
+	end
+
+	do
+		local section = CreateCollapsibleSection(panel, root, "chat", "Chat")
+		local content, y = section.Content, -4
+		panel._buiChecks[#panel._buiChecks + 1] = CreateCheckbox(content, "Style permanent chat windows",
+			"Charcoal panels and input artwork, bright flat tabs and BetterUI outlined fonts. Preserves message colors, text size, routing, chat filters, docking and input behavior. Temporary whisper windows keep native styling.",
+			"enableChatStyle", y, 16, function() NS.Features.ChatStyle:RefreshSettings() end)
+		y = ResourceNote(content, "Account-wide. Native chat settings control text size and background opacity; Edit Mode controls placement. Appearance changes wait until combat ends. New whispers are not rerouted by this option.", y - 34, 60)
+		section:SetContentHeight(-y + 4)
 	end
 
 	do
@@ -2552,7 +2562,17 @@ local function RegisterSettingsCategory()
 end
 
 SLASH_BETTERUI1 = "/bui"
-SlashCmdList.BETTERUI = function()
+SlashCmdList.BETTERUI = function(message)
+	if message and message:lower():match("^%s*chattest%s*$") then
+		local feature = NS.Features.ChatStyle
+		if feature and feature.ToggleFontProbe then feature:ToggleFontProbe() end
+		return
+	end
+	if message and message:lower():match("^%s*chatdebug%s*$") then
+		local feature = NS.Features.ChatStyle
+		if feature and feature.PrintDiagnostics then feature:PrintDiagnostics() end
+		return
+	end
 	if Settings and Settings.OpenToCategory and NS.SettingsCategoryID then
 		Settings.OpenToCategory(NS.SettingsCategoryID)
 	end
