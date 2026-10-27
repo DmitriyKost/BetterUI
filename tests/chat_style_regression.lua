@@ -25,6 +25,7 @@ local function Object()
 	function object:SetColorTexture(...) self.color = { ... } end
 	function object:SetHeight(height) self.height = height end
 	function object:SetSize(width, height) self.width, self.height = width, height end
+	function object:SetEnabled(value) self.enabled = value end
 	function object:Show() self.shown = true end
 	function object:Hide() self.shown = false end
 	function object:IsShown() return self.shown end
@@ -78,6 +79,12 @@ local env = setmetatable({
 	GameFontHighlight = { members = { { file = "Native.ttf", height = 14, flags = "" } } },
 	GameFontHighlightSmall = { members = { { file = "Native.ttf", height = 12, flags = "" } } },
 }, { __index = _G }); env._G = env
+for _, name in ipairs({ "Number12Font", "QuestFont_Large", "NumberFont_Outline_Huge" }) do
+	local fontName = name
+	env[fontName] = { GetFontObjectForAlphabet = function(_, alphabet)
+		return { GetFont = function() return fontName .. "-" .. alphabet .. ".ttf", 14, "SLUG" end }
+	end }
+end
 env.hooksecurefunc = function(owner, method, callback)
 	if type(owner) == "string" then hooks[owner] = method; return end
 	local original = owner[method]
@@ -342,6 +349,24 @@ assert(env.ChatFrame1:GetSpacing() == secretSpacing and env.ChatFrame1.file == "
 	"Unknown spacing did not preserve native message font/layout")
 feature:Disable()
 assert(env.ChatFrame1:GetSpacing() == secretSpacing)
+env.ChatFrame1:SetSpacing(0)
+ns.DB.chatFont = "arial"
+feature:Enable(); callbacks[1](); callbacks = {}
+assert(env.ChatFrame1.file == "Number12Font-roman.ttf" and env.ChatFrame1.fontHeight == 18
+	and label.file == "Number12Font-roman.ttf" and label.fontHeight == 12
+	and env.ChatFrame1EditBox.file == "Number12Font-roman.ttf", "Font choice did not reach all chat typography")
+local arialFamily = label.fontObject
+for _, member in ipairs(arialFamily.members) do assert(member.height == 12 and member.flags:find("SLUG", 1, true)) end
+combat = true; ns.DB.chatFont = "morpheus"; feature:RefreshSettings()
+assert(label.fontObject == arialFamily, "Combat font selection applied immediately")
+combat = false; eventFrame.scripts.OnEvent(eventFrame, "PLAYER_REGEN_ENABLED")
+assert(label.file == "QuestFont_Large-roman.ttf" and env.ChatFrame1.fontHeight == 18)
+ns.DB.chatFont = "arial"; feature:RefreshSettings(); callbacks[1](); callbacks = {}
+assert(label.fontObject == arialFamily, "Font family cache was not reused")
+ns.DB.chatFont = "invalid"; feature:RefreshSettings(); callbacks[1](); callbacks = {}
+assert(feature:GetFontKey() == "default" and label.file == "roman.ttf", "Unknown saved font did not fall back")
+feature:Disable()
+assert(env.ChatFrame1.file == "Native.ttf" and env.ChatFrame1:GetSpacing() == 0)
 assert(not source:find("CHAT_MSG_") and not source:find("SetCVar") and not source:find("NewTicker")
 	and not source:find("HookScript") and not source:find("HasFocus"), "Chat skin touches forbidden lifecycle paths")
 print("PASS chat style: UIParent header/clipping mirror, selection, joined panels, descender allowance/secret-safe restoration, alignment, fonts and routing isolation")
@@ -365,8 +390,20 @@ local function Widget()
 end
 local panel, settingsRoot = {}, Widget()
 local saved = { enableChatStyle = false }
+ns.DB.enableChatStyle = false
+local fontButton, menuChoices
 local uiEnv = setmetatable({
-	CreateFrame = Widget, CreateScrollableContent = function() return settingsRoot end,
+	CreateFrame = function(_, _, _, template)
+		local widget = Widget()
+		if template == "UIPanelButtonTemplate" then fontButton = widget end
+		return widget
+	end, CreateScrollableContent = function() return settingsRoot end,
+	MenuUtil = { CreateContextMenu = function(_, build)
+		menuChoices = {}
+		build(nil, { CreateTitle = function() end, CreateRadio = function(_, name, selected, choose)
+			menuChoices[#menuChoices + 1] = { name = name, selected = selected, choose = choose }
+		end })
+	end },
 	SECTION_HEADER_HEIGHT = 24, SECTION_CONTENT_OFFSET = 28, SECTION_SPACING = 8,
 	LEGACY_SECTION_KEYS = {}, BetterUIDB = saved, ADDON_NAME = "BetterUI", NS = ns,
 	CreateCheckbox = function(_, _, _, key)
@@ -382,4 +419,19 @@ construct()(panel)
 assert(#panel._buiSections == 1 and panel._buiSections[1].key == "chat")
 assert(#panel._buiChecks == 1 and panel._buiChecks[1].key == "enableChatStyle")
 assert(panel._buiSections[1].collapsed and saved.settingsCollapsedSections == nil)
+assert(fontButton and not fontButton.enabled and ns.DB.chatFont == "invalid",
+	"Building font selector enabled a disabled control or changed saved preference")
+ns.DB.enableChatStyle = true
+panel._buiRefreshChatEnabledState()
+assert(fontButton.enabled and not feature._enabled, "Read-only font refresh restyled chat")
+fontButton.scripts.OnClick(fontButton)
+assert(#menuChoices == 4 and menuChoices[1].selected() and menuChoices[2].name == "Arial Narrow")
+menuChoices[2].choose()
+callbacks[1](); callbacks = {}
+assert(ns.DB.chatFont == "arial" and fontButton.text == "Arial Narrow" and menuChoices[2].selected()
+	and label.file == "Number12Font-roman.ttf", "Font menu did not save/apply selected choice")
+ns.DB.enableChatStyle = false
+panel._buiRefreshChatEnabledState()
+assert(not fontButton.enabled and ns.DB.chatFont == "arial", "Disabling cleared font preference")
+feature:Disable()
 print("PASS chat settings: real panel/section construction order, visible registered section, read-only saved state")

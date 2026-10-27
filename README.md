@@ -243,8 +243,13 @@ and Edit Mode scale changes their visible size.
 account-wide presentation layer: joined charcoal background/header and input artwork,
 simplified native tab/border artwork, bright tab labels and
 outlined BetterUI text. Message fonts use a cached multilingual family at your
-chosen native chat size; alphabet members have the same explicit height. Native
-text alignment is preserved. Tabs use addon-owned labels with one fixed font,
+chosen native chat size; alphabet members have the same explicit height.
+Bundled font choices are **BetterUI default (Friz Quadrata)**, **Arial Narrow**,
+**Morpheus**, and **Skurri**, under **Frames & Visuals → Chat → Font**. The choice
+is account-wide and applies to messages, tab labels, and input while preserving
+native text size and locale-specific alphabet files. Changes defer in combat;
+the selector disables with the skin without clearing its saved choice.
+Native text alignment is preserved. Tabs use addon-owned labels with one fixed size,
 independent of native button-state fonts, plus a thin gold selected-tab underline.
 Selected labels are bright gold; inactive labels are light gray. The
 replacement label and underline live in an addon-owned layer under UIParent,

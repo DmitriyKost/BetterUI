@@ -40,6 +40,7 @@ local defaults = {
 	enableUnitFrames = false,
 	enablePlayerAuraBlacklist = false,
 	enableChatStyle = false,
+	chatFont = "default",
 	enablePlayerAuraTooltip = false,
 	enableSocialFriendClassColors = false,
 	playerAuraBlacklistBuffs = true,

@@ -26,13 +26,31 @@ local tabArt = { "Left", "Middle", "Right", "ActiveLeft", "ActiveMiddle", "Activ
 local setupEvents = { "PLAYER_ENTERING_WORLD", "UPDATE_CHAT_WINDOWS", "UPDATE_FLOATING_CHAT_WINDOWS" }
 local BOTTOM_ALLOWANCE = 2
 local MESSAGE_LINE_GAP = 2
+local fontChoices = {
+	{ key = "default", name = "BetterUI default (Friz Quadrata)", object = "SystemFont_NamePlateCastBar" },
+	{ key = "arial", name = "Arial Narrow", object = "Number12Font" },
+	{ key = "morpheus", name = "Morpheus", object = "QuestFont_Large" },
+	{ key = "skurri", name = "Skurri", object = "NumberFont_Outline_Huge" },
+}
+
+local function SelectedFont()
+	local key = (NS.DB or _G.BetterUIDB or {}).chatFont
+	for _, choice in ipairs(fontChoices) do if key == choice.key then return choice end end
+	return fontChoices[1]
+end
+
+function Feature:GetFontChoices() return fontChoices end
+function Feature:GetFontKey() return SelectedFont().key end
+function Feature:GetFontLabel() return SelectedFont().name end
 
 local function Secret(value) return issecretvalue and issecretvalue(value) end
 local function PublicNumber(value) return not Secret(value) and type(value) == "number" end
 
 local function Family(height)
-	if families[height] then return families[height] end
-	local base = _G.SystemFont_NamePlateCastBar
+	local choice = SelectedFont()
+	local cacheKey = choice.key .. ":" .. height
+	if families[cacheKey] then return families[cacheKey] end
+	local base = _G[choice.object] or _G.SystemFont_NamePlateCastBar
 	if not base or not base.GetFontObjectForAlphabet or not CreateFontFamily then return nil end
 	local members = {}
 	for _, alphabet in ipairs({ "roman", "russian", "korean", "simplifiedchinese", "traditionalchinese" }) do
@@ -51,8 +69,8 @@ local function Family(height)
 	end
 	if #members == 0 then return nil end
 	familyCount = familyCount + 1
-	families[height] = CreateFontFamily("BetterUIChatFont" .. familyCount, members)
-	return families[height]
+	families[cacheKey] = CreateFontFamily("BetterUIChatFont" .. familyCount, members)
+	return families[cacheKey]
 end
 
 local function CaptureFont(object)
@@ -274,11 +292,12 @@ local function StyleTab(tab, text, frame)
 	local parent = tab:GetParent()
 	if Secret(parent) or not parent or (parent.IsForbidden and parent:IsForbidden()) then return end
 	local layer = HeaderLayer(parent)
+	local family = Family(12)
+	if not family then return end
 	local state = tabs[tab]
 	if not state then
-		local family = Family(12)
 		local nativeShown = text:IsShown()
-		if not family or Secret(nativeShown) then return end
+		if Secret(nativeShown) then return end
 		local view = CreateFrame("Frame", nil, layer)
 		view:SetAllPoints(tab)
 		local level = tab:GetFrameLevel()
@@ -325,6 +344,8 @@ local function StyleTab(tab, text, frame)
 			Queue()
 		end)
 	end
+	state.label:SetFontObject(family)
+	state.label:SetJustifyH("CENTER"); state.label:SetJustifyV("MIDDLE")
 	if state.view:GetParent() ~= layer then state.view:SetParent(layer) end
 	-- Chat windows are top-level frames: selection can raise them above the
 	-- tab dock. Keep our labels above the highest styled window's header,
@@ -475,13 +496,15 @@ function Feature:ToggleFontProbe()
 			return label
 		end
 		Label(GameFontHighlight, "Gold rendering comparison", -12)
-		Label(Family(12) or GameFontHighlight, "Chat family: General — party/raid", -45)
+		fontProbe.sample = Label(Family(12) or GameFontHighlight, "Chat family: General — party/raid", -45)
 		Label(GameFontHighlight, "Native font: General — party/raid", -75)
 		Label(GameFontHighlightSmall, "Toggle with /bui chattest", -120)
 		local square = fontProbe:CreateTexture(nil, "OVERLAY")
 		square:SetSize(16, 16); square:SetPoint("TOPRIGHT", -16, -12)
 		square:SetColorTexture(1, 0.82, 0.20, 1)
 	end
+	fontProbe.sample:SetFontObject(Family(12) or GameFontHighlight)
+	fontProbe.sample:SetTextColor(1, 0.82, 0.20, 1)
 	fontProbe:Show()
 	for _, state in pairs(tabs) do
 		if state.active and state.view:IsVisible() then

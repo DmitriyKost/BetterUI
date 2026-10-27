@@ -518,10 +518,40 @@ local function BuildPanelUI(panel)
 	do
 		local section = CreateCollapsibleSection(panel, root, "chat", "Chat")
 		local content, y = section.Content, -4
+		local RefreshFont
 		panel._buiChecks[#panel._buiChecks + 1] = CreateCheckbox(content, "Style permanent chat windows",
 			"Charcoal panels and input artwork, bright flat tabs and BetterUI outlined fonts. Preserves message colors, text size, routing, chat filters, docking and input behavior. Temporary whisper windows keep native styling.",
-			"enableChatStyle", y, 16, function() NS.Features.ChatStyle:RefreshSettings() end)
+			"enableChatStyle", y, 16, function()
+				NS.Features.ChatStyle:RefreshSettings()
+				if RefreshFont then RefreshFont() end
+			end)
 		y = ResourceNote(content, "Account-wide. Native chat settings control text size and background opacity; Edit Mode controls placement. Appearance changes wait until combat ends. New whispers are not rerouted by this option.", y - 34, 60)
+		local label = content:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+		label:SetPoint("TOPLEFT", content, "TOPLEFT", 16, y)
+		label:SetText("Font (messages, tabs and input)")
+		local button = CreateFrame("Button", nil, content, "UIPanelButtonTemplate")
+		button:SetSize(280, 24)
+		button:SetPoint("TOPLEFT", content, "TOPLEFT", 16, y - 20)
+		RefreshFont = function()
+			button:SetText(NS.Features.ChatStyle:GetFontLabel())
+			button:SetEnabled((NS.DB or BetterUIDB or {}).enableChatStyle == true)
+		end
+		button:SetScript("OnClick", function(self)
+			MenuUtil.CreateContextMenu(self, function(_, menu)
+				menu:CreateTitle("Blizzard fonts")
+				for _, choice in ipairs(NS.Features.ChatStyle:GetFontChoices()) do
+					local key = choice.key
+					menu:CreateRadio(choice.name, function() return NS.Features.ChatStyle:GetFontKey() == key end, function()
+						(NS.DB or BetterUIDB).chatFont = key
+						NS.Features.ChatStyle:RefreshSettings()
+						RefreshFont()
+					end)
+				end
+			end)
+		end)
+		panel._buiRefreshChatEnabledState = RefreshFont
+		RefreshFont()
+		y = ResourceNote(content, "Uses bundled fonts with native language fallbacks. Size is unchanged; font changes wait until combat ends. Decorative fonts may be harder to read at small sizes.", y - 52, 44)
 		section:SetContentHeight(-y + 4)
 	end
 
@@ -2504,6 +2534,7 @@ local function BuildPanelUI(panel)
 		if self._buiRefreshStaggerEnabledState then self._buiRefreshStaggerEnabledState() end
 		if self._buiRefreshSegmentedEnabledState then self._buiRefreshSegmentedEnabledState() end
 		if self._buiRefreshUnitFramesEnabledState then self._buiRefreshUnitFramesEnabledState() end
+		if self._buiRefreshChatEnabledState then self._buiRefreshChatEnabledState() end
 		if self._buiRefreshDungeonPreparation then self._buiRefreshDungeonPreparation() end
 		for i = 1, #self._buiActionBarChecks do
 			local cb = self._buiActionBarChecks[i]
