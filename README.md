@@ -20,6 +20,10 @@ General unit/cast-frame styling, objective/damage meters, aura blacklists,
 merchant/social tools, and other general options remain account-wide in
 `BetterUIDB`.
 
+Custom Utility Displays and Dungeon Preparation use separate specialization
+profiles within that character storage. Switching their profiles does not
+change the scope of CDM, General Utility, resources, or other class tools.
+
 On first login after this update, each character receives a deep copy of the
 previous account-wide class/combat settings. An account-side `characterDefaults`
 snapshot preserves those original choices for characters not yet migrated;
@@ -126,6 +130,13 @@ before treating this coverage as release-validated.
 **Version 2.0:** Better UI is no longer limited to small default-UI tweaks. It now also reskins selected interface elements while preserving Blizzard's underlying behavior, positioning systems, and update logic.
 
 The addon is modular, so individual features can be enabled or disabled from the in-game settings panel.
+
+Type **`/bui`** to open the movable standalone BetterUI editor. It can stay open
+beside bags, the character window and spellbook, allowing item/spell drag-and-drop.
+**Esc → Options → AddOns → BetterUI** contains an **Open BetterUI settings**
+launcher; it closes Blizzard Options when opening the independent editor.
+Escape or the close button hides the editor. Controls are built once on first
+open and reused, with hidden-panel refresh callbacks suspended.
 
 ---
 
@@ -396,7 +407,7 @@ appearance when styling or the feature is disabled.
 Optional refinements for Blizzard's Cooldown Manager:
 
 * Shows tenths of a second on tracked buff cooldowns below ten seconds.
-* Tightens proc glow animations around Essential and Utility cooldown icons while preserving Blizzard's animation timing.
+* Replaces expanding/animated proc flashes on Essential and Utility CDM icons with a steady, icon-local glow. Native proc visibility is preserved; action-bar buttons are unchanged. Disable **Steady proc glow** to restore Blizzard's animation.
 * Restyles tracked buff bars with neutral gray flat fills, charcoal backgrounds, black borders, configurable outlined text, and persistent per-buff custom or class-color overrides.
 * Fixes Heart of the Jade Serpent countdowns for Windwalker Monks.
 * Adds active Power Infusion on the left of Buff CDM and talented Windwalker
@@ -421,6 +432,105 @@ BetterUI does not reconfigure restricted aura buttons afterward.
 Whirling Dragon Punch and Unity Within Heart of the Jade Serpent procs are not additive, so they share the upper timer. Unity Within takes visual priority when they overlap and uses a Monk-green countdown because its effect is empowered to 200% of the regular proc. Zenith is additive with either primary proc, so it keeps an independent lower timer. This makes the duration of the strongest overlapping Heart of the Jade Serpent window visible while replacing Blizzard's ambiguous native countdown.
 
 ---
+
+## Custom Utility Displays
+
+**Combat & Tracking → Custom Utility Displays → Manage groups and cooldowns**
+opens one editor for display-only spells/items. It starts with **Group 1** and
+**Group 2**, with **Add group** supporting up to eight groups. It is opt-in and saved
+per specialization on each character, independently of the CDM tweaks and Bloodlust/CR utility row.
+Each group supports up to 16 entries, chosen from bags/equipment, the active
+spellbook, or **CDM presets**; bag/spellbook drag-and-drop is also supported. The integrated
+picker searches names or IDs, shows icons/quantities/equipped labels and native
+tooltips, and reuses six visible rows when scrolling. Use **Refresh** to reload
+bag/spellbook choices. External ID lookups are unnecessary.
+
+The **Items** list includes **Trinket 1 / Trinket 2** equipment-slot choices,
+even when a slot is empty. These track inventory slots 13/14: swapping gear
+updates the icon, tooltip and inventory cooldown automatically. Missing or
+restricted slot identities never produce a Ready glow, and a swap does not
+manufacture a brief-ready transition. Bag selections remain specific item IDs.
+For an existing item-based equipped trinket, select its icon and choose
+**Track equipped trinket slot…** to convert it without losing order/glow settings.
+
+All Custom Utility preferences—including enable state, groups, entries, glows,
+appearance, positions and global options—are independent per specialization.
+The current setup is deep-copied into a frozen character baseline for each
+spec's first visit; later edits never seed another spec. Existing profile data,
+false/zero values, and the last valid profile during login API gaps are preserved.
+The manager identifies the active spec. A switch cancels old timers/dragging,
+hides the old displays and refreshes only Custom Utility's runtime/editor.
+Combat-time structural setup waits until combat ends. Other modules retain
+their existing storage scope.
+
+**CDM consumables** uses Blizzard's own shared categories for **Combat potions**,
+**Health potions**, **Healthstones**, and **Demonic Healthstones**. There is no
+maintained item/rank catalogue: category cooldowns follow the native last-source
+API and native duration objects even when the source spell identifier is secret.
+Like native generic categories, these show the shared cooldown, not inventory
+stock/individual-item quantities. Pick a specific item if stock-sensitive glow
+or quantity display is needed. Existing specific item entries remain unchanged.
+
+Select a group header in the manager to adjust its visibility, size, spacing and column count:
+one column is vertical; enough columns creates a single row. Unlocked groups
+have draggable charcoal headers and empty preview slots. They initially anchor
+beside Essential CDM when available; dragging saves independent UIParent offsets.
+**Reset position** restores the default placement. Locking hides movers and
+empty previews. Configure entries with the feature disabled if preferred.
+
+There is no separate Left/Right switch or duplicate list editor. Group boards,
+search, appearance and selected-icon glow controls live together in one manager.
+Drag icons to reorder or transfer; **+** and empty group space append. Click
+**+** to select a group for adding entries on the right. Full destinations
+reject moves without data loss. Drop outside or close to cancel. Click an icon
+for glow/removal controls. The fixed arrangement grid does not replace
+your in-game column settings. Changes can be saved while displays are disabled;
+live layout changes still defer during combat.
+
+Dragging uses an addon-owned visual ghost with native frame movement, without
+Lua OnUpdate or game item/spell cursor operations. Only the custom configuration
+is changed, not Blizzard CDM layouts, spells, action slots or keybinds. The cached
+editor supports Escape and hides its drag preview on close. Hit-testing uses
+the supported frame `IsMouseOver()` method; a `GLOBAL_MOUSE_UP` listener exists
+only while dragging to finalize or cancel even when release misses a button.
+Original `left`/`right` saved IDs remain internal, preserving existing items,
+positions and legacy appearance values. Added empty groups can be removed;
+the original groups can be hidden instead of deleting their configuration.
+
+The selected entry's inspector controls glow: **Off**, **Ready**,
+**Ready in combat**, or **Always**, with a steady or gentle-pulse style. For a
+combat potion, select **CDM presets → Combat potions** and choose **Ready** or
+**Ready in combat**. Specific missing items do not glow; generic category Ready
+does not assert ownership. Ready describes cooldown/available charges, not mana,
+range or valid targets. Secret charge counts still display through native
+widgets, but unknown charge availability does not produce a Ready glow.
+Cooldown/charge durations are passed to Blizzard's native widgets; potentially
+secret readiness booleans go directly to native alpha setters without Lua
+comparisons. GCD is ignored for spell-ready checks.
+
+Icons desaturate on active cooldowns like CDM; known usable charges retain
+color while the next charge recharges. Restricted cooldown flags are forwarded
+directly to native desaturation, never read back. **Show icon tooltips** is a
+separate checkbox, off by default; icons remain click-through.
+
+**Briefly when ready** glows only after becoming ready, not merely on enabling
+or refreshing the display. **Brief ready glow (seconds)** defaults to 3, with
+a 1–10 second range. Public cooldown transitions and native cooldown-completion
+notifications arm one cancellable timer; restricted readiness remains gated
+through native alpha. The timer stops on a readable cooldown restart, removal/rebinding,
+group hiding, or disable; pulse animations stop after the brief window too.
+
+Generic potions default to Midnight artwork: **Silvermoon Health Potion** for
+health and **Light's Potential** for combat. Uncheck **Use Midnight potion icons** for Blizzard's
+generic icons. This only changes presentation, not tracked categories.
+
+Runtime updates coalesce cooldown, charge, bag and equipment events. Native
+cooldown completion refreshes availability without a Lua ticker/OnUpdate.
+Gentle pulse is an optional native animation; steady glow is the default.
+Layout/entry edits defer during combat while existing displays keep updating.
+Disabling unregisters events, hides groups and stops animations/cooldowns.
+No casts, item uses, keybind changes, action-slot changes, or native CDM frame
+mutations are performed. Fully restart WoW when first installing this module.
 
 ## General Utility
 

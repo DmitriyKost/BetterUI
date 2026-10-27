@@ -298,7 +298,7 @@ local function CreateScrollableContent(panel)
 	scroll:SetPoint("BOTTOMRIGHT", panel, "BOTTOMRIGHT", -32, 8)
 
 	local content = CreateFrame("Frame", nil, scroll)
-	content:SetSize(1, 1)
+	content:SetSize(math.max(1, panel:GetWidth() - 48), 1)
 	scroll:SetScrollChild(content)
 
 	panel._buiScrollFrame = scroll
@@ -329,7 +329,7 @@ local SETTINGS_GROUPS = {
 	},
 	{
 		title = "Combat & Tracking",
-		sections = { "playerAuras", "cooldownManager", "generalUtility", "dungeonPreparation", "spellHistory", "mythicPlus" },
+		sections = { "playerAuras", "cooldownManager", "generalUtility", "customUtility", "dungeonPreparation", "spellHistory", "mythicPlus" },
 	},
 	{
 		title = "Personal Resources & Class Tools",
@@ -1422,8 +1422,8 @@ local function BuildPanelUI(panel)
 
 		panel._buiCooldownManagerReduceGlow = CreateCheckbox(
 			content,
-			"Tighten proc glow",
-			"Keeps Blizzard's proc animation intact, but tightens the glow closer to the icon.",
+			"Steady proc glow",
+			"Replaces the expanding burst and animated proc flash with a steady glow around Essential and Utility CDM icons. Blizzard still controls when procs appear and disappear. Action-bar buttons are unchanged.",
 			"cooldownManagerReduceGlowAnimation",
 			y,
 			32
@@ -2035,6 +2035,42 @@ local function BuildPanelUI(panel)
 		section:SetContentHeight(-y + 4)
 	end
 
+	if NS.Features.CustomUtility then
+		local section = CreateCollapsibleSection(panel, root, "customUtility", "Custom Utility Displays")
+		local feature, content, y = NS.Features.CustomUtility, section.Content, -4
+		local dependents = {}
+		local RefreshControls
+		local function Changed() feature:RefreshSettings() end
+		local function Check(label, tooltip, key, dependent)
+			local check = CreateCheckbox(content, label, tooltip, key, y, 16, Changed)
+			panel._buiChecks[#panel._buiChecks + 1] = check
+			if dependent then dependents[#dependents + 1] = check end
+			y = y - 30
+		end
+		Check("Enable custom utility displays", "Independent display-only spell/item trackers. Your existing action bars and keybinds are unchanged.", "enableCustomUtility")
+		local scope
+		y, scope = ResourceNote(content, feature:GetScopeText() .. " Manage groups, entries, appearance and glow settings in one editor. Unlock to move displays in-game.", y, 52)
+		Check("Lock group positions", "Hides drag headers and empty preview slots. Existing entries still show cooldowns and glows.", "customUtilityLocked", true)
+		Check("Show icon tooltips", "Allows hover tooltips on custom utility icons. The displays remain click-through and never cast/use anything.", "customUtilityShowTooltips", true)
+		Check("Use Midnight potion icons", "Uses Silvermoon Health Potion and Light's Potential artwork for generic Health/Combat potion categories. Uncheck to restore Blizzard's generic icons. Cooldown tracking is unchanged.", "customUtilityModernPotionIcons", true)
+		local briefDuration = CreateResourceSlider(content, "customUtilityReadyGlowSeconds", "Brief ready glow (seconds)", 1, 10, 3, y - 10, Changed, { targeted = true })
+		y = y - 62
+		local manage = CreateFrame("Button", nil, content, "UIPanelButtonTemplate")
+		manage:SetPoint("TOPLEFT", 16, y); manage:SetSize(260, 28); manage:SetText("Manage groups and cooldowns")
+		manage:SetScript("OnClick", function() feature:OpenEditor() end)
+		y = ResourceNote(content, "One editor contains Group 1, Group 2 and any groups you add. Select a group to change its layout; select an icon to change its glow. Search and add entries in the same window.", y - 38, 60)
+		RefreshControls = function()
+			scope:SetText(feature:GetScopeText() .. " Manage groups, entries, appearance and glow settings in one editor. Unlock to move displays in-game.")
+			local enabled = (NS.DB or BetterUIDB or {}).enableCustomUtility and true or false
+			briefDuration:RefreshResourceValue(enabled)
+			for _, check in ipairs(dependents) do SetCheckboxEnabled(check, enabled) end
+		end
+		section:SetContentHeight(-y + 8)
+		feature.settingsRefresh = function() if panel:IsShown() then RefreshControls() end end
+		panel._buiRefreshCustomUtility = RefreshControls
+		RefreshControls()
+	end
+
 	do
 		local section = CreateCollapsibleSection(panel, root, "spellHistory", "Spell History")
 		local content = section.Content
@@ -2535,6 +2571,7 @@ local function BuildPanelUI(panel)
 		if self._buiRefreshSegmentedEnabledState then self._buiRefreshSegmentedEnabledState() end
 		if self._buiRefreshUnitFramesEnabledState then self._buiRefreshUnitFramesEnabledState() end
 		if self._buiRefreshChatEnabledState then self._buiRefreshChatEnabledState() end
+		if self._buiRefreshCustomUtility then self._buiRefreshCustomUtility() end
 		if self._buiRefreshDungeonPreparation then self._buiRefreshDungeonPreparation() end
 		for i = 1, #self._buiActionBarChecks do
 			local cb = self._buiActionBarChecks[i]
@@ -2577,6 +2614,46 @@ local function BuildPanelUI(panel)
 	end)
 end
 
+local standaloneWindow
+local function OpenStandaloneSettings()
+	if not standaloneWindow then
+		local window = CreateFrame("Frame", "BetterUIOptionsFrame", UIParent)
+		window:Hide()
+		window:SetFrameStrata("HIGH")
+		window:SetSize(math.min(760, UIParent:GetWidth() - 40), math.min(760, UIParent:GetHeight() - 60))
+		window:SetPoint("CENTER", UIParent, "CENTER")
+		window:SetClampedToScreen(true); window:SetMovable(true); window:EnableMouse(true)
+		local background = window:CreateTexture(nil, "BACKGROUND")
+		background:SetAllPoints(window); background:SetColorTexture(0.06, 0.06, 0.06, 0.98)
+		local header = CreateFrame("Button", nil, window)
+		header:SetPoint("TOPLEFT", 0, 0); header:SetPoint("TOPRIGHT", 0, 0); header:SetHeight(32)
+		local strip = header:CreateTexture(nil, "BACKGROUND")
+		strip:SetAllPoints(header); strip:SetColorTexture(0.12, 0.12, 0.12, 1)
+		local title = header:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+		title:SetPoint("LEFT", 12, 0); title:SetText("BetterUI")
+		header:RegisterForDrag("LeftButton")
+		header:SetScript("OnDragStart", function() window:StartMoving() end)
+		header:SetScript("OnDragStop", function() window:StopMovingOrSizing() end)
+		local close = CreateFrame("Button", nil, window, "UIPanelCloseButton")
+		close:SetPoint("TOPRIGHT", -2, -2)
+		close:SetScript("OnClick", function() window:Hide() end)
+		local panel = CreateFrame("Frame", nil, window)
+		panel:SetPoint("TOPLEFT", 8, -36); panel:SetPoint("BOTTOMRIGHT", -8, 8)
+		panel:Hide()
+		BuildPanelUI(panel)
+		window:SetScript("OnShow", function() panel:Show() end)
+		window:SetScript("OnHide", function() panel:Hide() end)
+		UISpecialFrames[#UISpecialFrames + 1] = "BetterUIOptionsFrame"
+		standaloneWindow = window
+	end
+	-- The editor is not a UIPanel: bags, character and spellbook windows can
+	-- coexist with it. The Blizzard category below is only a launcher.
+	if SettingsPanel and SettingsPanel:IsShown() then SettingsPanel:Hide() end
+	standaloneWindow:Show()
+	return standaloneWindow
+end
+NS.OpenSettings = OpenStandaloneSettings
+
 local function RegisterSettingsCategory()
 	if not Settings or not Settings.RegisterCanvasLayoutCategory or not Settings.RegisterAddOnCategory then
 		C_Timer.After(0.5, RegisterSettingsCategory)
@@ -2584,7 +2661,15 @@ local function RegisterSettingsCategory()
 	end
 
 	local panel = CreateFrame("Frame")
-	BuildPanelUI(panel)
+	local title = panel:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
+	title:SetPoint("TOPLEFT", 16, -16); title:SetText("BetterUI")
+	local description = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+	description:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -16)
+	description:SetWidth(540); description:SetJustifyH("LEFT")
+	description:SetText("Open the movable BetterUI editor to configure settings alongside your bags, spellbook and character window. You can also type /bui.")
+	local open = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
+	open:SetSize(240, 28); open:SetPoint("TOPLEFT", description, "BOTTOMLEFT", 0, -20)
+	open:SetText("Open BetterUI settings"); open:SetScript("OnClick", OpenStandaloneSettings)
 
 	local category = Settings.RegisterCanvasLayoutCategory(panel, ADDON_NAME, ADDON_NAME)
 	Settings.RegisterAddOnCategory(category)
@@ -2604,9 +2689,7 @@ SlashCmdList.BETTERUI = function(message)
 		if feature and feature.PrintDiagnostics then feature:PrintDiagnostics() end
 		return
 	end
-	if Settings and Settings.OpenToCategory and NS.SettingsCategoryID then
-		Settings.OpenToCategory(NS.SettingsCategoryID)
-	end
+	OpenStandaloneSettings()
 end
 
 local f = CreateFrame("Frame")

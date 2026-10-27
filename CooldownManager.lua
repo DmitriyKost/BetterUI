@@ -2,8 +2,8 @@ local ADDON_NAME, NS = ...
 
 local FEATURE_NAME = "CooldownManager"
 local DECIMAL_THRESHOLD = 10
-local PROC_GLOW_MASK_TEXTURE = "Interface\\AddOns\\BetterUI\\ProcGlowMask"
-local PROC_GLOW_MASK_INSET = 3
+local STEADY_PROC_GLOW_ATLAS = "UI-HUD-RotationHelper-ProcAltGlow"
+local STEADY_PROC_GLOW_PADDING = 2
 local WINDWALKER_SPEC_ID = 269
 
 -- Heart of the Jade Serpent
@@ -111,7 +111,8 @@ local generalUtilityLayout
 local hitComboApplicationFormatter
 local originalCountdownThresholds = setmetatable({}, { __mode = "k" })
 local originalGlowStates = setmetatable({}, { __mode = "k" })
-local procGlowMasks = setmetatable({}, { __mode = "k" })
+local steadyProcGlows = setmetatable({}, { __mode = "k" })
+local procTextureVisibility = setmetatable({}, { __mode = "k" })
 local originalTrackedBarStates = setmetatable({}, { __mode = "k" })
 local trackedBarRegions = setmetatable({}, { __mode = "k" })
 local trackedBarSpellIDsByCooldownID = {}
@@ -318,23 +319,42 @@ local function RestoreCountdownThresholds()
 	wipe(originalCountdownThresholds)
 end
 
-local function GetOrCreateProcGlowMask(item, glow)
-	local mask = procGlowMasks[glow]
-
-	if not mask then
-		mask = glow:CreateMaskTexture()
-		mask:SetTexture(PROC_GLOW_MASK_TEXTURE)
-		procGlowMasks[glow] = mask
+local function SuppressProcTexture(texture)
+	local state = procTextureVisibility[texture]
+	if not state or not state.active then
+		local shown = texture:IsShown()
+		if IsSecret(shown) then return false end
+		if not state then
+			state = {}
+			procTextureVisibility[texture] = state
+			local function Visibility(shown)
+				if not state.active or state.setting then return end
+				if not IsSecret(shown) then state.shown = shown and true or false end
+				state.setting = true
+				texture:Hide()
+				state.setting = false
+			end
+			hooksecurefunc(texture, "Show", function() Visibility(true) end)
+			hooksecurefunc(texture, "Hide", function() Visibility(false) end)
+			hooksecurefunc(texture, "SetShown", function(_, shown) Visibility(shown) end)
+		end
+		state.shown = shown
 	end
+	state.active, state.setting = true, true
+	texture:Hide()
+	state.setting = false
+	return true
+end
 
-	mask:ClearAllPoints()
-	mask:SetPoint("TOPLEFT", item, "TOPLEFT", PROC_GLOW_MASK_INSET, -PROC_GLOW_MASK_INSET)
-	mask:SetPoint("BOTTOMRIGHT", item, "BOTTOMRIGHT", -PROC_GLOW_MASK_INSET, PROC_GLOW_MASK_INSET)
-
-	return mask
+local function RestoreProcTexture(texture)
+	local state = texture and procTextureVisibility[texture]
+	if not state or not state.active then return end
+	state.active = false
+	texture:SetShown(state.shown)
 end
 
 local function ApplyReducedGlow(item)
+	if IsSecret(item) or not item or (item.IsForbidden and item:IsForbidden()) then return end
 	local glow = item and item.SpellActivationAlert
 
 	if not glow or not glow.ProcStartFlipbook or not glow.ProcLoopFlipbook then
@@ -344,11 +364,14 @@ local function ApplyReducedGlow(item)
 	local state = originalGlowStates[glow]
 
 	if not state then
+		local frameLevel = glow:GetFrameLevel()
+		if IsSecret(frameLevel) then return end
+		local startShown, loopShown = glow.ProcStartFlipbook:IsShown(), glow.ProcLoopFlipbook:IsShown()
+		if IsSecret(startShown) or IsSecret(loopShown) then return end
 		state = {
-			frameLevel = glow:GetFrameLevel(),
-			procStartBlendMode = glow.ProcStartFlipbook:GetBlendMode(),
-			procLoopBlendMode = glow.ProcLoopFlipbook:GetBlendMode(),
-			maskApplied = false,
+			frameLevel = frameLevel,
+			startTexture = glow.ProcStartFlipbook,
+			loopTexture = glow.ProcLoopFlipbook,
 		}
 
 		originalGlowStates[glow] = state
@@ -356,44 +379,57 @@ local function ApplyReducedGlow(item)
 
 	-- Proc state should remain visible while the GCD/cooldown swipe is active.
 	if item.Cooldown then
-		glow:SetFrameLevel(item.Cooldown:GetFrameLevel() + 1)
+		local level = item.Cooldown:GetFrameLevel()
+		if not IsSecret(level) then glow:SetFrameLevel(level + 1) end
 	end
 
-	-- Preserve Blizzard's native SpellActivationAlert geometry and both
-	-- FlipBook animations. Only constrain their visible pixels to the thin
-	-- Cooldown Manager icon-border shape.
-	local mask = GetOrCreateProcGlowMask(item, glow)
-
-	if not state.maskApplied then
-		glow.ProcStartFlipbook:AddMaskTexture(mask)
-		glow.ProcLoopFlipbook:AddMaskTexture(mask)
-		state.maskApplied = true
+	-- Tinting animation frames black still draws a black animated silhouette.
+	-- Explicitly suppress visibility instead; alpha animation cannot show a
+	-- hidden texture, and guarded hooks cover later native Show/SetShown calls.
+	SuppressProcTexture(state.startTexture)
+	SuppressProcTexture(state.loopTexture)
+	local steady = steadyProcGlows[glow]
+	if not steady then
+		steady = glow:CreateTexture(nil, "OVERLAY")
+		steady:SetAtlas(STEADY_PROC_GLOW_ATLAS)
+		steady:SetBlendMode("ADD")
+		steadyProcGlows[glow] = steady
 	end
+	steady:ClearAllPoints()
+	steady:SetPoint("TOPLEFT", item, "TOPLEFT", -STEADY_PROC_GLOW_PADDING, STEADY_PROC_GLOW_PADDING)
+	steady:SetPoint("BOTTOMRIGHT", item, "BOTTOMRIGHT", STEADY_PROC_GLOW_PADDING, -STEADY_PROC_GLOW_PADDING)
+	-- Inherits native alert visibility, including hide/release and proc loss.
+	steady:Show()
+end
 
-	-- The custom mask has a fully opaque ring, so it constrains the native
-	-- flipbook without attenuating its alpha. ADD keeps proc highlights easy
-	-- to notice while preserving Blizzard's original animation frames/timing.
-	glow.ProcStartFlipbook:SetBlendMode("ADD")
-	glow.ProcLoopFlipbook:SetBlendMode("ADD")
+local function IsProcGlowViewerItem(item)
+	if IsSecret(item) or not item or (item.IsForbidden and item:IsForbidden()) then return false end
+	local parent = item:GetParent()
+	if IsSecret(parent) then return false end
+	return (_G.EssentialCooldownViewer and parent == _G.EssentialCooldownViewer)
+		or (_G.UtilityCooldownViewer and parent == _G.UtilityCooldownViewer)
+end
+
+local function InstallProcGlowHook()
+	local manager = _G.ActionButtonSpellAlertManager
+	if not manager or type(manager.ShowAlert) ~= "function" then return false end
+	if Feature._procGlowHookOwner == manager then return true end
+	hooksecurefunc(manager, "ShowAlert", function(_, item)
+		if Feature._enabled and ReducedGlowEnabled() and IsProcGlowViewerItem(item) then
+			ApplyReducedGlow(item)
+		end
+	end)
+	Feature._procGlowHookOwner = manager
+	return true, true
 end
 
 local function RestoreReducedGlows()
 	for glow, state in pairs(originalGlowStates) do
 		glow:SetFrameLevel(state.frameLevel)
 
-		local mask = procGlowMasks[glow]
-
-		if mask and state.maskApplied then
-			if glow.ProcStartFlipbook then
-				glow.ProcStartFlipbook:RemoveMaskTexture(mask)
-				glow.ProcStartFlipbook:SetBlendMode(state.procStartBlendMode)
-			end
-
-			if glow.ProcLoopFlipbook then
-				glow.ProcLoopFlipbook:RemoveMaskTexture(mask)
-				glow.ProcLoopFlipbook:SetBlendMode(state.procLoopBlendMode)
-			end
-		end
+		if steadyProcGlows[glow] then steadyProcGlows[glow]:Hide() end
+		RestoreProcTexture(state.startTexture)
+		RestoreProcTexture(state.loopTexture)
 	end
 
 	wipe(originalGlowStates)
@@ -1997,6 +2033,7 @@ local function ScanCooldownManager()
 	end
 
 	if reducedGlowEnabled then
+		InstallProcGlowHook()
 		RefreshReducedGlows()
 	end
 
@@ -2207,6 +2244,7 @@ editModeRefreshDriver:SetScript("OnUpdate", function(self, elapsed)
 end)
 
 function Feature:Enable()
+	if ReducedGlowEnabled() then InstallProcGlowHook() end
 	if self._enabled then
 		QueueScan(true)
 		return
@@ -2290,9 +2328,10 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1)
 
 	if event == "SPELL_ACTIVATION_OVERLAY_GLOW_SHOW" then
 		if ReducedGlowEnabled() then
-			-- Blizzard creates SpellActivationAlert lazily while handling this
-			-- event. Defer one UI tick so the frame exists before styling it.
-			QueueGlowRefresh()
+			local hooked, newlyInstalled = InstallProcGlowHook()
+			-- Normally the exact alert is styled synchronously by ShowAlert.
+			-- Keep one deferred fallback for late manager loading or older UI.
+			if not hooked or newlyInstalled then QueueGlowRefresh() end
 		end
 
 		return

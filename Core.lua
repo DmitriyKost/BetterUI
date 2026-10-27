@@ -96,6 +96,21 @@ local defaults = {
 	cooldownManagerBloodlustLockout = true,
 	cooldownManagerBattleRes = true,
 	enableGeneralUtility = false,
+	enableCustomUtility = false,
+	customUtilityLocked = false,
+	customUtilityShowTooltips = false,
+	customUtilityModernPotionIcons = true,
+	customUtilityReadyGlowSeconds = 3,
+	customUtilityLeftEnabled = true,
+	customUtilityRightEnabled = true,
+	customUtilityLeftSize = 40,
+	customUtilityRightSize = 40,
+	customUtilityLeftSpacing = 4,
+	customUtilityRightSpacing = 4,
+	customUtilityLeftColumns = 2,
+	customUtilityRightColumns = 2,
+	customUtilityGroups = { left = { entries = {} }, right = { entries = {} } },
+	customUtilityGroupOrder = { "left", "right" },
 	generalUtilityLocked = true,
 	generalUtilityIconSize = 40,
 	generalUtilitySpacing = 4,
@@ -166,12 +181,14 @@ local CHARACTER_ENABLE_KEYS = {
 	enableCooldownManager = true, enableGeneralUtility = true, enableSpellHistory = true,
 	enableRoguePoisonReminder = true, enableStatueKill = true,
 	enableTotemFrame = true,
+	enableCustomUtility = true,
 	enableDungeonPreparation = true,
 }
 local CHARACTER_PREFIXES = {
 	"staggerBar", "chiBar", "comboPointBar", "classResourceBar", "segmentedResourceBar",
 	"personalResource", "cooldownManager", "generalUtility", "spellHistory", "roguePoison", "totemFrame",
 	"dungeonPrep",
+	"customUtility",
 }
 local characterKeyCache = {}
 
@@ -194,10 +211,13 @@ local function CopySetting(value)
 	return copy
 end
 
--- Only preparation changes scope. Other class tools remain character-wide.
+-- These two feature families use independent spec profiles; other class tools
+-- remain character-wide.
 local preparationKeys = { dungeonPrepPosition = true }
+local utilityKeys = {}
 for key in pairs(defaults) do
 	if key == "enableDungeonPreparation" or key:sub(1, 11) == "dungeonPrep" then preparationKeys[key] = true end
+	if key == "enableCustomUtility" or key:sub(1, 13) == "customUtility" then utilityKeys[key] = true end
 end
 
 local function CurrentSpecialization()
@@ -233,53 +253,59 @@ local function InitializeCharacterSettings(account)
 		if IsCharacterSetting(key) then rawset(account, key, nil) end
 	end
 	local character = _G.BetterUICharDB
-	local preparation, preparationSpecID, preparationSpecName
-	local prepared = {}
-	local function ActivatePreparationProfile()
-		local id, name = CurrentSpecialization()
-		local storage = character.preparationSpecializations
-		-- Keep the last saved profile during transient login/spec API gaps.
-		if not id and type(storage) == "table" then id = storage.lastSpecID end
-		local selected = character
-		if type(id) == "number" and id > 0 then
-			if type(storage) ~= "table" then
-				local legacy = {}
-				for key in pairs(preparationKeys) do
-					local value = character[key]
-					if value == nil then value = defaults[key] end
-					legacy[key] = CopySetting(value)
+	local function SpecProfiles(storageKey, keys)
+		local profile, specID, specName
+		local prepared = {}
+		local function Activate()
+			local id, name = CurrentSpecialization()
+			local storage = character[storageKey]
+			-- Keep the last saved profile during transient login/spec API gaps.
+			if not id and type(storage) == "table" then id = storage.lastSpecID end
+			local selected = character
+			if type(id) == "number" and id > 0 then
+				if type(storage) ~= "table" then
+					local legacy = {}
+					for key in pairs(keys) do
+						local value = character[key]
+						if value == nil then value = defaults[key] end
+						legacy[key] = CopySetting(value)
+					end
+					storage = { defaults = legacy, profiles = {} }
+					character[storageKey] = storage
+					for key in pairs(keys) do character[key] = nil end
 				end
-				storage = { defaults = legacy, profiles = {} }
-				character.preparationSpecializations = storage
-				for key in pairs(preparationKeys) do character[key] = nil end
+				storage.profiles = storage.profiles or {}
+				selected = storage.profiles[id]
+				if not selected then selected = CopySetting(storage.defaults or {}); storage.profiles[id] = selected end
+				storage.lastSpecID = id
 			end
-			storage.profiles = storage.profiles or {}
-			selected = storage.profiles[id]
-			if not selected then selected = CopySetting(storage.defaults or {}); storage.profiles[id] = selected end
-			storage.lastSpecID = id
-		end
-		if not prepared[selected] then
-			for key in pairs(preparationKeys) do
-				if selected[key] == nil then selected[key] = CopySetting(defaults[key]) end
+			if not prepared[selected] then
+				for key in pairs(keys) do
+					if selected[key] == nil then selected[key] = CopySetting(defaults[key]) end
+				end
+				prepared[selected] = true
 			end
-			prepared[selected] = true
+			local changed = profile ~= selected
+			profile, specID, specName = selected, id, name
+			return changed
 		end
-		local changed = preparation ~= selected
-		preparation, preparationSpecID, preparationSpecName = selected, id, name
-		return changed
+		Activate()
+		return Activate, function() return profile end, function() return specID, specName end
 	end
-	NS.RefreshDungeonPreparationProfile = ActivatePreparationProfile
-	NS.GetDungeonPreparationSpecialization = function() return preparationSpecID, preparationSpecName end
-	ActivatePreparationProfile()
+	local preparation, utility
+	NS.RefreshDungeonPreparationProfile, preparation, NS.GetDungeonPreparationSpecialization = SpecProfiles("preparationSpecializations", preparationKeys)
+	NS.RefreshCustomUtilityProfile, utility, NS.GetCustomUtilitySpecialization = SpecProfiles("utilitySpecializations", utilityKeys)
 	-- Existing modules keep one DB interface; saved account data contains only
 	-- raw account keys, and WoW persists the character table separately.
 	setmetatable(account, {
 		__index = function(_, key)
-			if preparationKeys[key] then return preparation[key] end
+			if preparationKeys[key] then return preparation()[key] end
+			if utilityKeys[key] then return utility()[key] end
 			if IsCharacterSetting(key) then return character[key] end
 		end,
 		__newindex = function(self, key, value)
-			if preparationKeys[key] then preparation[key] = value
+			if preparationKeys[key] then preparation()[key] = value
+			elseif utilityKeys[key] then utility()[key] = value
 			elseif IsCharacterSetting(key) then character[key] = value
 			else rawset(self, key, value) end
 		end,
@@ -300,10 +326,17 @@ f:SetScript("OnEvent", function(_, event, addon)
 		preparationRefreshQueued = true
 		C_Timer.After(0, function()
 			preparationRefreshQueued = false
-			if not NS.RefreshDungeonPreparationProfile() then return end
-			local feature = NS.Features.DungeonPreparation
-			if feature and feature.RefreshSpecialization then feature:RefreshSpecialization() end
-			if NS.RefreshDungeonPreparationSettings then NS.RefreshDungeonPreparationSettings(true) end
+			local preparationChanged = NS.RefreshDungeonPreparationProfile()
+			local utilityChanged = NS.RefreshCustomUtilityProfile and NS.RefreshCustomUtilityProfile()
+			if preparationChanged then
+				local feature = NS.Features.DungeonPreparation
+				if feature and feature.RefreshSpecialization then feature:RefreshSpecialization() end
+				if NS.RefreshDungeonPreparationSettings then NS.RefreshDungeonPreparationSettings(true) end
+			end
+			if utilityChanged then
+				local feature = NS.Features.CustomUtility
+				if feature and feature.RefreshSpecialization then feature:RefreshSpecialization() end
+			end
 		end)
 		return
 	end
@@ -386,6 +419,7 @@ function NS.ApplySettings()
 	ApplyFeature("TotemFrame", db.enableTotemFrame)
 	ApplyFeature("CooldownManager", db.enableCooldownManager)
 	ApplyFeature("GeneralUtility", db.enableGeneralUtility)
+	ApplyFeature("CustomUtility", db.enableCustomUtility)
 	ApplyFeature("ActionBarBorders", true)
 	ApplyFeature("ActionBarMacroText", true)
 	ApplyFeature("ActionBarClickThrough", true)

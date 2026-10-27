@@ -41,4 +41,5 @@ MerchantAssistant.lua
 MythicPlusTweaks.lua
 ObjectiveTracker.lua
 CooldownManager.lua
+CustomUtility.lua
 BetterBlizzPlatesCompat.lua

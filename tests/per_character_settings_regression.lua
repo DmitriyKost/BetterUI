@@ -57,10 +57,16 @@ local legacy = {
 	generalUtilityPosition = { x = 12, y = -34 },
 	playerAuraBuffBlacklist = '456',
 	enableDungeonPreparation = true,
+	enableCustomUtility = true, customUtilityLeftColumns = 1,
+	customUtilityGroups = { left = { entries = { { kind = 'item', id = 100, glow = 'ready' } }, position = { x = 10, y = 20 } } },
 	dungeonPrepMinimumMinutes = 38,
 	dungeonPrepSlots = { food = { itemID = 100, buffSpellID = 200 } },
 }
 local account, first = Login(legacy)
+assert(first.enableCustomUtility and first.customUtilityLeftColumns == 1 and rawget(account, 'customUtilityGroups') == nil)
+account.customUtilityGroups.left.entries[1].id = 555
+account.customUtilityGroups.left.position.x = 90
+assert(account.characterDefaults.customUtilityGroups.left.entries[1].id == 100, 'Custom entries alias frozen character defaults')
 assert(first.enableCooldownManager and first.enableChiBar == false and first.personalResourceHealth == false,
 	'Existing class-dependent choices were not migrated')
 assert(account.enableUnitFrames and account.unitFramesHidePlayerName and account.playerAuraBuffBlacklist == '456',
@@ -94,6 +100,8 @@ assert(first.dungeonPrepMinimumMinutes == 0 and rawget(account, 'dungeonPrepMini
 
 local savedAccount, savedFirst = Copy(account), Copy(first)
 local secondAccount, second = Login(Copy(savedAccount))
+assert(second.customUtilityGroups.left.entries[1].id == 100 and second.customUtilityGroups.left.position.x == 10,
+	'Custom utility entries or positions leaked across characters')
 assert(second.enableCooldownManager and second.personalResourceHealth == false and second.generalUtilityPosition.x == 12,
 	'Another character inherited the last character edits instead of the original account configuration')
 secondAccount.generalUtilityPosition.y = -99
@@ -103,6 +111,7 @@ assert(second.enableDungeonPreparation and second.dungeonPrepSlots.food.itemID =
 	'Another character inherited mutable preparation items')
 assert(second.dungeonPrepMinimumMinutes == 38, 'Duration target was inherited from another character instead of the legacy seed')
 local reloadedAccount, reloadedFirst = Login(Copy(savedAccount), Copy(savedFirst))
+assert(reloadedFirst.customUtilityGroups.left.entries[1].id == 555 and reloadedFirst.customUtilityGroups.left.position.x == 90)
 assert(not reloadedFirst.enableCooldownManager and reloadedFirst.generalUtilityPosition.x == 88,
 	'Existing character values were overwritten on reload')
 assert(reloadedAccount.personalResourceHealth == true)
@@ -112,6 +121,8 @@ local _, existing = Login(Copy(savedAccount), partial)
 assert(existing == partial and existing.enableCooldownManager == false, 'Explicit per-character false was overwritten')
 
 local freshAccount, fresh = Login({})
+assert(fresh.enableCustomUtility == false and #fresh.customUtilityGroups.left.entries == 0,
+	'Custom utility is not opt-in with empty independent groups')
 assert(fresh.enableCooldownManager == false and fresh.enableChiBar == false
 	and fresh.enablePersonalResourceBars == false, 'Fresh installs are no longer opt-in')
 assert(freshAccount.enableUnitFrames == false)
@@ -179,5 +190,56 @@ starterSpec.id, starterSpec.name = 264, 'Restoration'
 starterDispatch('PLAYER_SPECIALIZATION_CHANGED', 'player')
 assert(starter.dungeonPrepMinimumMinutes == 39 and starter.dungeonPrepSlots.flask.itemID == 999,
 	'Choosing the first spec lost the pre-specialization setup')
+local utilitySpec = { id = 268, name = 'Brewmaster' }
+local utility, utilitySaved, utilityNS, utilityDispatch = Login({
+	enableCustomUtility = true, enableCooldownManager = true, enableUnitFrames = true,
+	customUtilityShowTooltips = false, customUtilityReadyGlowSeconds = 3,
+	customUtilityGroupOrder = { 'left', 'right', 'group3' },
+	customUtilityGroups = { left = { position = { x = 50, y = -90 }, entries = { { kind = 'slot', id = 13, glow = 'brief', pulse = true } } },
+		right = { entries = {} }, group3 = { size = 47, spacing = 0, entries = {} } },
+}, nil, true, utilitySpec)
+local utilityRefreshes = 0
+utilityNS.Features.CustomUtility = { Enable = function() end, Disable = function() end,
+	RefreshSpecialization = function()
+		utilityRefreshes = utilityRefreshes + 1
+		assert(utilityNS.GetCustomUtilitySpecialization() == utilitySpec.id, 'Runtime refreshed before profile activation')
+	end }
+utilityDispatch('PLAYER_LOGIN')
+assert(utility.enableCustomUtility and utility.customUtilityGroups.left.entries[1].id == 13)
+assert(utilitySaved.customUtilityGroups == nil and utilitySaved.enableCustomUtility == nil
+	and utilitySaved.customUtilityReadyGlowSeconds == nil, 'Flat character keys shadow utility spec profiles')
+local utilityBrew = utility.customUtilityGroups
+utility.customUtilityGroups.left.entries[1].id = 14
+utility.customUtilityGroups.left.position.x = 99
+utility.customUtilityReadyGlowSeconds = 5
+utility.enableCooldownManager = false
+utilitySpec.id, utilitySpec.name = 269, 'Windwalker'
+utilityDispatch('PLAYER_SPECIALIZATION_CHANGED', 'player', 3)
+assert(utilityRefreshes == 1 and utility.customUtilityGroups.left.entries[1].id == 13
+	and utility.customUtilityGroups.left.position.x == 50 and utility.customUtilityReadyGlowSeconds == 3,
+	'New utility spec inherited edits instead of the frozen original setup')
+assert(utility.customUtilityGroups.group3.size == 47 and utility.customUtilityGroups.group3.spacing == 0
+	and not utility.customUtilityShowTooltips and #utility.customUtilityGroupOrder == 3)
+utility.customUtilityGroups.left.entries[1].glow = 'off'
+utility.customUtilityGroupOrder[3] = nil
+utility.enableCustomUtility = false
+assert(utilityBrew.left.entries[1].glow == 'brief'
+	and utilitySaved.utilitySpecializations.defaults.customUtilityGroups.left.entries[1].id == 13,
+	'Utility nested data or seed aliases across specs')
+utilityDispatch('PLAYER_SPECIALIZATION_CHANGED', 'party1'); assert(utilityRefreshes == 1)
+utilitySpec.id, utilitySpec.name = 268, 'Brewmaster'
+utilityDispatch('PLAYER_SPECIALIZATION_CHANGED', 'player')
+assert(utility.enableCustomUtility and utility.customUtilityGroups.left.entries[1].id == 14
+	and utility.customUtilityGroups.left.position.x == 99 and utility.customUtilityReadyGlowSeconds == 5
+	and #utility.customUtilityGroupOrder == 3 and not utility.enableCooldownManager and utility.enableUnitFrames,
+	'Returning to utility spec lost choices or changed unrelated module scopes')
+utilityDispatch('PLAYER_SPECIALIZATION_CHANGED', 'player'); assert(utilityRefreshes == 2)
+local utilityReload = Login(Copy(utility), Copy(utilitySaved), true, utilitySpec)
+assert(utilityReload.customUtilityGroups.left.entries[1].id == 14 and utilityReload.customUtilityReadyGlowSeconds == 5)
+utilitySpec.id = nil; utilityDispatch('PLAYER_ENTERING_WORLD')
+assert(utilityRefreshes == 2 and utility.customUtilityGroups.left.entries[1].id == 14)
+local utilityGap = Login(Copy(utility), Copy(utilitySaved), true, utilitySpec)
+assert(utilityGap.customUtilityGroups.left.entries[1].id == 14, 'Spec API gap discarded last utility profile')
 print('PASS per-character settings: frozen legacy migration, isolated nested tables, routed runtime reads/writes, shared general settings, reload persistence, explicit false, and fresh opt-in defaults')
 print('PASS preparation specializations: frozen character seed, independent items/buffs/enable/appearance/position/threshold, coalesced targeted switch, reload, API gaps and first spec')
+print('PASS custom utility specializations: independent groups/slots/glows/position/appearance/options, frozen seed, targeted coalescing, unchanged other scopes, reload and API gaps')
