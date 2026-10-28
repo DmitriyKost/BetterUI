@@ -2,9 +2,9 @@
 
 ## Scope and baseline
 
-Work branch: `refactor/blizzard-native-updates`. `main` remains at `970dbe1`.
+Work branch: `refactor/blizzard-native-updates`. `main` remains at `5cdef4d`.
 The existing uncommitted General Utility implementation was preserved separately
-as `09ff86c`; performance comparisons below use that commit, not the older
+as `ae1019b`; performance comparisons below use that commit, not the older
 `main` without the utility layout. Configuration defaults and saved-variable
 formats were not changed by the performance commits.
 
@@ -243,20 +243,20 @@ CPU savings. The equipment-driver change only saves disabled-feature callbacks.
 
 ## Performance commits
 
-* `42702da` — targeted compact updates and traversal deduplication.
-* `9712cdb` — one settled CDM scan, retaining initialization recovery.
-* `4260395` — coalesced HP overlays and bounded owned attachment retry.
-* `391cfa6` — batched action-bar cosmetics and selective restoration.
-* `e596b4b` — relevant-power filtering and public Stagger-sample deduplication.
-* `96e310f` — targeted portal cooldown and batched bag updates.
-* `2f14933` — duplicate visual traversals and disabled equipment driver.
-* `30de187` — retain original action-bar combat cosmetic timing during final review.
-* `5c9289b` — reproducible development-only regression checks and this report.
-* `d1b3d65` — rely on native player-event filtering rather than re-testing unit tokens.
+* `37f99c6` — targeted compact updates and traversal deduplication.
+* `8e66d31` — one settled CDM scan, retaining initialization recovery.
+* `a47931b` — coalesced HP overlays and bounded owned attachment retry.
+* `4163cc9` — batched action-bar cosmetics and selective restoration.
+* `d1e62f6` — relevant-power filtering and public Stagger-sample deduplication.
+* `a0a1fd0` — targeted portal cooldown and batched bag updates.
+* `6d7f284` — duplicate visual traversals and disabled equipment driver.
+* `0ea044e` — retain original action-bar combat cosmetic timing during final review.
+* `4aee5a4` — reproducible development-only regression checks and this report.
+* `4ccbd66` — rely on native player-event filtering rather than re-testing unit tokens.
 
 The final review additionally preserves action-bar combat cosmetic timing rather
 than imposing a new post-combat deferral.
 
-`09ff86c` is the separate pre-existing feature baseline, not a performance claim.
+`ae1019b` is the separate pre-existing feature baseline, not a performance claim.
 The test/report artifacts are excluded from addon packaging. Later documentation
 updates only clarify the completed review and verification.

@@ -5,4 +5,5 @@ ignore:
   - .opencode
   - .gitignore
   - tests
+  - tools
   - PERFORMANCE_REVIEW.md

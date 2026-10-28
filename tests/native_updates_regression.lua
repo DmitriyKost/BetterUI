@@ -2,7 +2,7 @@
 -- Counts production callback/setter work against the preserved review baseline.
 -- Mocks do not validate WoW rendering, protected execution, or actual CPU time.
 local root = (arg[1] or '.') .. '/'
-local baseline = '09ff86c'
+local baseline = 'ae1019b3506d7278673c0f1e95d231b0cb14c8a3'
 local function read(path)
 	local file = assert(io.open(path)); local text = file:read('*a'); file:close(); return text
 end
