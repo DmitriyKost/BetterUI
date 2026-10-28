@@ -825,6 +825,14 @@ local function BuildPanelUI(panel)
 			y
 		)
 		y = y - 30
+		panel._buiChecks[#panel._buiChecks + 1] = CreateCheckbox(
+			content,
+			"Replace WoW game icons with class icons",
+			"Shows the online WoW character's class in place of the game icon in Friends and Social windows. Other games, offline friends and unavailable class data retain native icons. Summon buttons and Blizzard's icon visibility/fading are unchanged.",
+			"socialFriendClassIcons",
+			y
+		)
+		y = y - 30
 		section:SetContentHeight(-y + 4)
 	end
 

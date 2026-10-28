@@ -54,6 +54,7 @@ local defaults = {
 	chatFont = "default",
 	enablePlayerAuraTooltip = false,
 	enableSocialFriendClassColors = false,
+	socialFriendClassIcons = false,
 	playerAuraBlacklistBuffs = true,
 	playerAuraBlacklistDebuffs = true,
 	playerAuraBlacklist = NS.DefaultPlayerAuraBlacklist,
@@ -420,7 +421,7 @@ function NS.ApplySettings()
 	ApplyFeature("ChatStyle", db.enableChatStyle)
 	ApplyFeature("PlayerAuraTooltip", db.enablePlayerAuraTooltip)
 	ApplyFeature("DungeonPreparation", db.enableDungeonPreparation)
-	ApplyFeature("SocialFriends", db.enableSocialFriendClassColors)
+	ApplyFeature("SocialFriends", db.enableSocialFriendClassColors or db.socialFriendClassIcons)
 	ApplyFeature("StatueKill", db.enableStatueKill)
 	ApplyFeature("RoguePoisonReminder", db.enableRoguePoisonReminder)
 	ApplyFeature("Performance", db.enablePerformanceMonitor)

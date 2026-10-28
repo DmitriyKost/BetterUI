@@ -169,6 +169,14 @@ settings section is visible, rather than rebuilding closed panels in combat.
 
 Class-colors online WoW character names in Blizzard's Friends and Social windows. BattleTags, offline entries, and characters without reliable class data retain Blizzard's native colors. Both legacy and newer Social UI layouts are supported.
 
+The independent **Replace WoW game icons with class icons** option replaces an
+online WoW character's game logo with Blizzard's native class icon, circular
+portrait mask, and portrait-ring trim when reliable
+class data is available. Other games and unknown/offline character data retain
+native artwork. Icon dimensions, fading, visibility, summon-button priority and
+click behavior remain Blizzard-controlled. Turning the option off restores the
+native artwork; no polling, message events, or extra icon files are needed.
+
 ---
 
 ## Brewmaster Monk Tools
