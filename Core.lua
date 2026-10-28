@@ -18,6 +18,17 @@ function NS.FireSettingChanged()
 end
 
 local defaults = {
+	enablePartyDefensives = false,
+	partyDefensiveDisabledSpells = {},
+	partyDefensiveExtraSpells = {},
+	partyDefensiveIconSize = 20,
+	partyDefensiveMaxIcons = 8,
+	partyDefensiveColumns = 12,
+	partyDefensiveFillOrder = "row",
+	partyDefensivePlacement = "inside",
+	partyDefensiveReplaceNative = true,
+	partyDefensiveOffsetX = 0,
+	partyDefensiveOffsetY = 0,
 	enableStaggerBar = false,
 	staggerBarWidth = 200,
 	staggerBarHeight = 14,
@@ -404,6 +415,7 @@ function NS.ApplySettings()
 	ApplyFeature("PersonalResourceBars", db.enablePersonalResourceBars)
 	ApplyFeature("HealthBar", db.enableHealthBar)
 	ApplyFeature("UnitFrames", db.enableUnitFrames)
+	ApplyFeature("PartyDefensives", db.enablePartyDefensives)
 	ApplyFeature("PlayerAuraBlacklist", db.enablePlayerAuraBlacklist)
 	ApplyFeature("ChatStyle", db.enableChatStyle)
 	ApplyFeature("PlayerAuraTooltip", db.enablePlayerAuraTooltip)

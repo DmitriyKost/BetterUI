@@ -325,7 +325,7 @@ local LEGACY_SECTION_KEYS = {
 local SETTINGS_GROUPS = {
 	{
 		title = "Frames & Visuals",
-		sections = { "unitFrames", "playerCastBar", "bossAbilities", "damageMeter", "objectiveTracker", "totemFrame", "chat", "actionBars", "social" },
+		sections = { "unitFrames", "partyDefensives", "playerCastBar", "bossAbilities", "damageMeter", "objectiveTracker", "totemFrame", "chat", "actionBars", "social" },
 	},
 	{
 		title = "Combat & Tracking",
@@ -1049,13 +1049,18 @@ local function BuildPanelUI(panel)
 			scroll:SetVerticalScroll(math.min(scroll:GetVerticalScroll(), height - 200))
 		end
 		local loader = CreateFrame("Frame", nil, content)
-		loader:RegisterEvent("SPELL_DATA_LOAD_RESULT")
 		loader:SetScript("OnEvent", function(_, _, id, success)
 			if requested[id] and success then
 				requested[id] = nil
-				panel._buiRefreshPlayerAuraBlacklist()
+				if panel:IsShown() and not (InCombatLockdown and InCombatLockdown()) then panel._buiRefreshPlayerAuraBlacklist() end
 			end
 		end)
+		content:HookScript("OnShow", function()
+			if (InCombatLockdown and InCombatLockdown()) or not panel:IsShown() then return end
+			loader:RegisterEvent("SPELL_DATA_LOAD_RESULT")
+			panel._buiRefreshPlayerAuraBlacklist()
+		end)
+		content:HookScript("OnHide", function() loader:UnregisterEvent("SPELL_DATA_LOAD_RESULT") end)
 
 		y = y - 214
 		local addLabel = content:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
@@ -1626,6 +1631,7 @@ local function BuildPanelUI(panel)
 		end
 
 		panel._buiRefreshTrackedBarColors = function()
+			if InCombatLockdown and InCombatLockdown() then return end
 			local feature = NS.Features and NS.Features.CooldownManager
 			local buffs = feature and feature.GetTrackedBarBuffs and feature:GetTrackedBarBuffs() or {}
 			local rows = panel._buiTrackedBarColorRows
@@ -1696,7 +1702,23 @@ local function BuildPanelUI(panel)
 			panel._buiCooldownManagerHitCombo:HookScript("OnClick", panel._buiRefreshCooldownManagerEnabledState)
 		end
 		panel._buiRefreshCooldownManagerEnabledState()
-		EventRegistry:RegisterCallback("BetterUI.TrackedBarListChanged", panel._buiRefreshTrackedBarColors, panel)
+		local trackedColorsRegistered
+		local function RefreshVisibleTrackedColors()
+			if (InCombatLockdown and InCombatLockdown()) or not panel:IsShown() or not content:IsVisible() then return end
+			if not trackedColorsRegistered then
+				EventRegistry:RegisterCallback("BetterUI.TrackedBarListChanged", RefreshVisibleTrackedColors, panel)
+				trackedColorsRegistered = true
+			end
+			panel._buiRefreshTrackedBarColors()
+		end
+		content:HookScript("OnShow", RefreshVisibleTrackedColors)
+		content:HookScript("OnHide", function()
+			if trackedColorsRegistered then
+				EventRegistry:UnregisterCallback("BetterUI.TrackedBarListChanged", panel)
+				trackedColorsRegistered = nil
+			end
+		end)
+		RefreshVisibleTrackedColors()
 		panel._buiRefreshTrackedBarColors()
 	end
 
@@ -2033,6 +2055,112 @@ local function BuildPanelUI(panel)
 		end
 		panel._buiRefreshGeneralUtilityEnabledState()
 		section:SetContentHeight(-y + 4)
+	end
+
+	if NS.Features.PartyDefensives then
+		local feature = NS.Features.PartyDefensives
+		local section = CreateCollapsibleSection(panel, root, "partyDefensives", "Party Defensives")
+		local content, y = section.Content, -4
+		local selected, rows, sliders = "ROGUE", {}, {}
+		local RefreshControls
+		local function Changed() feature:RefreshSettings(); if RefreshControls then RefreshControls() end end
+		local enable = CreateCheckbox(content, "Show selected active party defensives", "Shows selected defensive buffs on compact (raid-style) party frames. Works without the unit-frame reskin. Regular party frames and raid groups are excluded.", "enablePartyDefensives", y, 16, Changed)
+		panel._buiChecks[#panel._buiChecks + 1] = enable
+		y = ResourceNote(content, "Requires raid-style party frames. Account-wide 12.1.5 presets for all classes, including Cloak, Feint and Evasion. Edit Mode previews work solo with Party Frames enabled. These track active buffs, not cooldown availability.", y - 34, 64)
+		local replace = CreateCheckbox(content, "Replace Blizzard's centered defensive icon", "Suppresses only the native centered defensive indicator on compact party members. Other native buff/debuff slots remain unchanged. Restores the native setting on disable; combat changes wait until combat ends.", "partyDefensiveReplaceNative", y, 16, Changed)
+		panel._buiChecks[#panel._buiChecks + 1] = replace
+		y = y - 38
+		for _, option in ipairs({ { "partyDefensiveIconSize", "Icon size", 12, 36, 20 }, { "partyDefensiveMaxIcons", "Maximum simultaneous icons", 1, 12, 8 }, { "partyDefensiveColumns", "Columns", 1, 12, 12 }, { "partyDefensiveOffsetX", "Horizontal offset from chosen placement", -200, 200, 0 }, { "partyDefensiveOffsetY", "Vertical offset", -200, 200, 0 } }) do
+			sliders[#sliders + 1] = CreateResourceSlider(content, option[1], option[2], option[3], option[4], option[5], y - 8, Changed, { targeted = true })
+			y = y - 52
+		end
+		local function Button(text, width, x, offset, callback)
+			local button = CreateFrame("Button", nil, content, "UIPanelButtonTemplate")
+			button:SetPoint("TOPLEFT", content, "TOPLEFT", x, offset); button:SetSize(width, 24); button:SetText(text); button:SetScript("OnClick", callback); return button
+		end
+		local fillOrder = Button("Fill order: row first", 240, 16, y, function(self)
+			MenuUtil.CreateContextMenu(self, function(_, menu)
+				for _, option in ipairs({ { "row", "Row first (across, then down)" }, { "column", "Column first (down, then across)" } }) do
+					local value = option[1]
+					menu:CreateRadio(option[2], function() return ((NS.DB or BetterUIDB or {}).partyDefensiveFillOrder or "row") == value end, function()
+						local db = NS.DB or BetterUIDB
+						if db.partyDefensiveFillOrder ~= value then db.partyDefensiveFillOrder = value; Changed() end
+					end)
+				end
+			end)
+		end)
+		local placement = Button("Placement: inside frame", 240, 268, y, function(self)
+			MenuUtil.CreateContextMenu(self, function(_, menu)
+				for _, option in ipairs({ { "inside", "Inside frame (centered grid)" }, { "outside", "Outside frame (right edge)" } }) do
+					local value = option[1]
+					menu:CreateRadio(option[2], function() return ((NS.DB or BetterUIDB or {}).partyDefensivePlacement or "inside") == value end,
+						function() local db = NS.DB or BetterUIDB; if db.partyDefensivePlacement ~= value then db.partyDefensivePlacement = value; Changed() end end)
+				end
+			end)
+		end)
+		y = ResourceNote(content, "Row first fills across your columns, then down. Column first fills down, then across; rows per column = maximum icons divided by columns, rounded up. Both layouts appear in Edit Mode's Party Frames preview.", y - 34, 56)
+		y = ResourceHeading(content, "Defensive selection", y - 8)
+		local chooseClass = Button("Rogue", 200, 16, y, function(self)
+			MenuUtil.CreateContextMenu(self, function(_, menu)
+				for _, class in ipairs(feature.classes) do
+					local key = class[1]
+					menu:CreateRadio((LOCALIZED_CLASS_NAMES_MALE and LOCALIZED_CLASS_NAMES_MALE[key]) or class[2], function() return selected == key end,
+						function() selected = key; RefreshControls() end)
+				end
+				menu:CreateRadio("Additional spells", function() return selected == "CUSTOM" end, function() selected = "CUSTOM"; RefreshControls() end)
+			end)
+		end)
+		Button("Select all", 100, 228, y, function() feature:SelectClass(selected, true); RefreshControls() end)
+		Button("Select none", 100, 340, y, function() feature:SelectClass(selected, false); RefreshControls() end)
+		y = y - 36
+		local input = CreateFrame("EditBox", nil, content, "InputBoxTemplate"); input:SetPoint("TOPLEFT", 20, y); input:SetSize(280, 24); input:SetAutoFocus(false)
+		local status = content:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall"); status:SetPoint("TOPLEFT", 20, y - 28); status:SetPoint("RIGHT", content, "RIGHT", -16, 0); status:SetJustifyH("LEFT")
+		Button("Add buff name / spell link / ID", 220, 316, y, function()
+			if feature:AddSpell(input:GetText()) then selected = "CUSTOM"; input:SetText(""); input:ClearFocus(); status:SetText("Added to Additional spells."); RefreshControls()
+			else status:SetText("Unknown spell or 64 custom-spell limit; your input is unchanged.") end
+		end)
+		input:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+		y = ResourceNote(content, "Choose a class to configure its presets; the row uses your combined selections for every party member. Add missing helpful buff effects by name/link/ID. Instant heals with no lasting buff cannot appear as active defensives. Settings edits during combat apply after combat.", y - 58, 60)
+		local top = y
+		RefreshControls = function()
+			local db = NS.DB or BetterUIDB or {}
+			for _, slider in ipairs(sliders) do slider:RefreshResourceValue(db.enablePartyDefensives and true or false) end
+			fillOrder:SetText("Fill order: " .. (db.partyDefensiveFillOrder == "column" and "column first" or "row first"))
+			fillOrder:SetEnabled(db.enablePartyDefensives and true or false)
+			placement:SetText("Placement: " .. (db.partyDefensivePlacement == "outside" and "outside frame" or "inside frame"))
+			placement:SetEnabled(db.enablePartyDefensives and true or false)
+			SetCheckboxEnabled(replace, db.enablePartyDefensives and true or false)
+			local className = "Additional spells"
+			for _, class in ipairs(feature.classes) do if class[1] == selected then className = (LOCALIZED_CLASS_NAMES_MALE and LOCALIZED_CLASS_NAMES_MALE[selected]) or class[2] end end
+			chooseClass:SetText(className)
+			local spells = feature:GetSpells(selected)
+			for index, spell in ipairs(spells) do
+				local row = rows[index]
+				if not row then
+					row = CreateFrame("Frame", nil, content); rows[index] = row
+					row:SetPoint("TOPLEFT", 16, top - (index - 1) * 32); row:SetSize(540, 30)
+					row.check = CreateFrame("CheckButton", nil, row, "UICheckButtonTemplate"); row.check:SetPoint("LEFT", 0, 0)
+					row.icon = row:CreateTexture(nil, "ARTWORK"); row.icon:SetSize(24, 24); row.icon:SetPoint("LEFT", 32, 0)
+					row.label = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall"); row.label:SetPoint("LEFT", 62, 0); row.label:SetJustifyH("LEFT")
+					row.remove = CreateFrame("Button", nil, row, "UIPanelButtonTemplate"); row.remove:SetPoint("RIGHT"); row.remove:SetSize(80, 24); row.remove:SetText("Remove")
+				end
+				local id = spell[1]
+				local info = C_Spell.GetSpellInfo(id)
+				local name, icon = "Spell #" .. id, 134400
+				if not (issecretvalue and issecretvalue(info)) and info then
+					if not (issecretvalue and issecretvalue(info.name)) and type(info.name) == "string" then name = info.name end
+					if not (issecretvalue and issecretvalue(info.iconID)) then icon = info.iconID or icon end
+				end
+				row.check:SetChecked(feature:IsSelected(id)); row.icon:SetTexture(icon); row.label:SetText(name)
+				row.check:SetScript("OnClick", function(self) feature:SetSelected(id, self:GetChecked() and true or false) end)
+				row.remove:SetShown(selected == "CUSTOM"); row.remove:SetScript("OnClick", function() feature:RemoveSpell(id); RefreshControls() end)
+				row:Show()
+			end
+			for index = #spells + 1, #rows do rows[index]:Hide() end
+			section:SetContentHeight(-top + math.max(1, #spells) * 32 + 8)
+		end
+		panel._buiRefreshPartyDefensives = RefreshControls
+		RefreshControls()
 	end
 
 	if NS.Features.CustomUtility then
@@ -2572,6 +2700,7 @@ local function BuildPanelUI(panel)
 		if self._buiRefreshUnitFramesEnabledState then self._buiRefreshUnitFramesEnabledState() end
 		if self._buiRefreshChatEnabledState then self._buiRefreshChatEnabledState() end
 		if self._buiRefreshCustomUtility then self._buiRefreshCustomUtility() end
+		if self._buiRefreshPartyDefensives then self._buiRefreshPartyDefensives() end
 		if self._buiRefreshDungeonPreparation then self._buiRefreshDungeonPreparation() end
 		for i = 1, #self._buiActionBarChecks do
 			local cb = self._buiActionBarChecks[i]
@@ -2615,12 +2744,23 @@ local function BuildPanelUI(panel)
 end
 
 local standaloneWindow
+local function FitStandaloneSettings(window)
+	-- Keep a usable layout width rather than clipping fixed-width controls
+	-- on narrow displays. This runs on explicit open, never during combat.
+	local scale = math.min(1, math.max(1, UIParent:GetWidth() - 40) / 760)
+	window:SetScale(scale)
+	window:SetSize(760, math.min(760, math.max(1, UIParent:GetHeight() - 60) / scale))
+end
 local function OpenStandaloneSettings()
+	if InCombatLockdown() then
+		if NS.Print then NS.Print("Settings are unavailable during combat.") end
+		return
+	end
 	if not standaloneWindow then
 		local window = CreateFrame("Frame", "BetterUIOptionsFrame", UIParent)
 		window:Hide()
 		window:SetFrameStrata("HIGH")
-		window:SetSize(math.min(760, UIParent:GetWidth() - 40), math.min(760, UIParent:GetHeight() - 60))
+		FitStandaloneSettings(window)
 		window:SetPoint("CENTER", UIParent, "CENTER")
 		window:SetClampedToScreen(true); window:SetMovable(true); window:EnableMouse(true)
 		local background = window:CreateTexture(nil, "BACKGROUND")
@@ -2641,18 +2781,26 @@ local function OpenStandaloneSettings()
 		panel:SetPoint("TOPLEFT", 8, -36); panel:SetPoint("BOTTOMRIGHT", -8, 8)
 		panel:Hide()
 		BuildPanelUI(panel)
-		window:SetScript("OnShow", function() panel:Show() end)
-		window:SetScript("OnHide", function() panel:Hide() end)
+		window:SetScript("OnShow", function(self)
+			if InCombatLockdown() then self:Hide(); return end
+			self:RegisterEvent("PLAYER_REGEN_DISABLED"); panel:Show()
+		end)
+		window:SetScript("OnHide", function(self)
+			self:UnregisterEvent("PLAYER_REGEN_DISABLED"); self:StopMovingOrSizing(); panel:Hide()
+		end)
+		window:SetScript("OnEvent", function(self) self:Hide() end)
 		UISpecialFrames[#UISpecialFrames + 1] = "BetterUIOptionsFrame"
 		standaloneWindow = window
 	end
 	-- The editor is not a UIPanel: bags, character and spellbook windows can
 	-- coexist with it. The Blizzard category below is only a launcher.
 	if SettingsPanel and SettingsPanel:IsShown() then SettingsPanel:Hide() end
+	FitStandaloneSettings(standaloneWindow)
 	standaloneWindow:Show()
 	return standaloneWindow
 end
 NS.OpenSettings = OpenStandaloneSettings
+NS.IsSettingsOpen = function() return standaloneWindow and standaloneWindow:IsShown() or false end
 
 local function RegisterSettingsCategory()
 	if not Settings or not Settings.RegisterCanvasLayoutCategory or not Settings.RegisterAddOnCategory then
@@ -2679,6 +2827,11 @@ end
 
 SLASH_BETTERUI1 = "/bui"
 SlashCmdList.BETTERUI = function(message)
+	if message and message:lower():match("^%s*absorbdebug%s*$") then
+		local feature = NS.Features.UnitFrames
+		if feature and feature.PrintAbsorbDiagnostics then feature:PrintAbsorbDiagnostics() end
+		return
+	end
 	if message and message:lower():match("^%s*chattest%s*$") then
 		local feature = NS.Features.ChatStyle
 		if feature and feature.ToggleFontProbe then feature:ToggleFontProbe() end

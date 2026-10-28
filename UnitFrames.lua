@@ -721,6 +721,29 @@ local function MirrorRegionVisibility(source, target)
 	end)
 end
 
+local function CreateOverflowAbsorb(parent, healthBar, level)
+	if type(UnitGetTotalAbsorbs) ~= "function" or type(UnitHealthMax) ~= "function" then return nil end
+	local bar = CreateFrame("StatusBar", nil, parent)
+	bar:EnableMouse(false); bar:SetAllPoints(healthBar); bar:SetFrameLevel(level)
+	bar:SetReverseFill(true); bar:SetStatusBarTexture(CAST_FILL_TEXTURE)
+	bar:GetStatusBarTexture():SetDrawLayer("BORDER", 5)
+	bar:SetStatusBarColor(unpack(ABSORB_COLOR)); bar:SetAlpha(0)
+	return bar
+end
+local function UpdateOverflowAbsorb(bar, gate, glowSource, unit, normalAlpha)
+	if not bar then return end
+	unit = Scrub(unit)
+	if type(unit) ~= "string" or unit == "" then
+		bar:SetAlpha(0); gate:SetAlpha(normalAlpha or 1); return
+	end
+	-- Both amounts and the native overflow predicate may be secret. Forward
+	-- directly to C widgets; no comparisons, arithmetic, or value snapshots.
+	bar:SetMinMaxValues(0, UnitHealthMax(unit))
+	bar:SetValue(UnitGetTotalAbsorbs(unit))
+	local overflowing = glowSource:IsShown()
+	bar:SetAlphaFromBoolean(overflowing)
+	gate:SetAlphaFromBoolean(overflowing, 0, normalAlpha or 1)
+end
 local function SyncOneAbsorbMirror(state, mirror)
 	if not mirror then return end
 	-- Treat native geometry as opaque status-bar values. In particular, never
@@ -729,6 +752,7 @@ local function SyncOneAbsorbMirror(state, mirror)
 	mirror.bar:SetValue(mirror.mask:GetWidth())
 	mirror.bar:SetAlphaFromBoolean(mirror.source:IsShown())
 	if mirror.glow then mirror.glow:SetAlphaFromBoolean(mirror.glowSource:IsShown()) end
+	UpdateOverflowAbsorb(mirror.overflowBar, mirror.normalGate, mirror.glowSource, state.unit)
 end
 
 local function SyncAbsorbMirror(state)
@@ -742,7 +766,9 @@ local function CreateAbsorbMirror(state, spec)
 		return
 	end
 
-	local bar = CreateFrame("StatusBar", nil, state.healthBar)
+	local normalGate = CreateFrame("Frame", nil, state.healthBar)
+	normalGate:SetAllPoints(state.healthBar); normalGate:SetFrameLevel(state.healthBar:GetFrameLevel() + 1); normalGate:EnableMouse(false)
+	local bar = CreateFrame("StatusBar", nil, normalGate)
 	bar:EnableMouse(false)
 	bar:SetFrameLevel(state.healthBar:GetFrameLevel() + 1)
 	local healthFill = state.healthBar:GetStatusBarTexture()
@@ -751,7 +777,7 @@ local function CreateAbsorbMirror(state, spec)
 	bar:SetWidth(spec.width)
 	bar:SetStatusBarTexture(CAST_FILL_TEXTURE)
 	bar:SetStatusBarColor(unpack(ABSORB_COLOR))
-	local mirror = { source = source, mask = source.FillMask, bar = bar }
+	local mirror = { source = source, mask = source.FillMask, bar = bar, normalGate = normalGate }
 	state.absorbMirror = mirror
 	MirrorRegionVisibility(source, bar)
 	hooksecurefunc(source.FillMask, "SetWidth", function(_, width)
@@ -763,6 +789,7 @@ local function CreateAbsorbMirror(state, spec)
 
 	local glowSource = spec.healthBar.OverAbsorbGlow or state.root.overAbsorbGlow
 	if glowSource then
+		mirror.overflowBar = CreateOverflowAbsorb(state.healthBar, state.healthBar, bar:GetFrameLevel())
 		local glow = state.healthBar:CreateTexture(nil, "OVERLAY", nil, 7)
 		glow:SetColorTexture(ABSORB_COLOR[1], ABSORB_COLOR[2], ABSORB_COLOR[3], 0.9)
 		mirror.glow, mirror.glowSource = glow, glowSource
@@ -1222,6 +1249,7 @@ local function GetPlayerSpec()
 		return nil
 	end
 	return {
+		unit = "player",
 		healthBar = healthBar,
 		powerBar = powerBar,
 		width = 186,
@@ -1897,6 +1925,27 @@ local function StyleCompactAbsorbs(frame, state)
 	state.absorbTextures = state.absorbTextures or {}
 	StyleCompactAbsorbTexture(frame.totalAbsorb, ABSORB_COLOR, state, "raidframe-shield-fill")
 	StyleCompactAbsorbTexture(frame.myHealAbsorb, HEAL_ABSORB_COLOR, state, "raidframe-absorb-fill")
+	if not state.overflowAbsorb and frame.totalAbsorb and frame.overAbsorbGlow then
+		-- This is only restoration metadata, not an input to shield sizing.
+		-- Native region alpha may be secret even out of combat in an instance;
+		-- never let an unreadable snapshot veto creating the independent bar.
+		-- CompactUnitFrame.xml gives totalAbsorb the native default alpha of 1.
+		local alpha = frame.totalAbsorb.GetAlpha and Scrub(frame.totalAbsorb:GetAlpha())
+		if type(alpha) ~= "number" then alpha = 1 end
+		local level = Scrub(frame.healthBar:GetFrameLevel())
+		if type(level) == "number" then
+			local bar = CreateOverflowAbsorb(frame, frame.healthBar, level)
+			if bar then state.overflowAbsorb = { bar = bar, normalAlpha = alpha } end
+		end
+	end
+	if state.overflowAbsorb then
+		local overflow = state.overflowAbsorb
+		local level = Scrub(frame.healthBar:GetFrameLevel())
+		if type(level) == "number" then overflow.bar:SetFrameLevel(level) end
+		overflow.bar:Show()
+		UpdateOverflowAbsorb(overflow.bar, frame.totalAbsorb, frame.overAbsorbGlow,
+			Scrub(frame.displayedUnit) or Scrub(frame.unit), overflow.normalAlpha)
+	end
 	for _, key in ipairs({
 		"totalAbsorbOverlay", "TotalAbsorbLeftShadow",
 		"myHealAbsorbOverlay", "myHealAbsorbLeftShadow", "myHealAbsorbRightShadow",
@@ -2209,6 +2258,10 @@ local function RestoreCompactFrames()
 		region:SetShadowOffset(unpack(state.shadowOffset))
 	end
 	for frame, state in pairs(compactStates) do
+		if state.overflowAbsorb then
+			state.overflowAbsorb.bar:Hide()
+			frame.totalAbsorb:SetAlpha(state.overflowAbsorb.normalAlpha)
+		end
 		RestorePartyPlayerFrameVisibility(frame)
 		RestoreTexture(frame.healthBar and frame.healthBar:GetStatusBarTexture(), state.healthTexture)
 		RestoreTexture(frame.powerBar and frame.powerBar:GetStatusBarTexture(), state.powerTexture)
@@ -2320,6 +2373,27 @@ local function QueueApply()
 end
 
 local function InstallHooks()
+	if not Feature._absorbPredictionHooked and type(_G.UnitFrameHealPredictionBars_Update) == "function" then
+		Feature._absorbPredictionHooked = true
+		hooksecurefunc("UnitFrameHealPredictionBars_Update", function(frame)
+			if not Feature._enabled then return end
+			local state = legacyStates[frame]
+			local mirror = state and state.absorbMirror
+			if mirror then UpdateOverflowAbsorb(mirror.overflowBar, mirror.normalGate, mirror.glowSource, state.unit) end
+		end)
+	end
+	if not Feature._compactAbsorbPredictionHooked and type(_G.CompactUnitFrame_UpdateHealPrediction) == "function" then
+		Feature._compactAbsorbPredictionHooked = true
+		hooksecurefunc("CompactUnitFrame_UpdateHealPrediction", function(frame)
+			if not Feature._enabled then return end
+			local state = compactStates[frame]
+			local overflow = state and state.overflowAbsorb
+			if overflow and not (frame.IsForbidden and frame:IsForbidden()) then
+				UpdateOverflowAbsorb(overflow.bar, frame.totalAbsorb, frame.overAbsorbGlow,
+					Scrub(frame.displayedUnit) or Scrub(frame.unit), overflow.normalAlpha)
+			end
+		end)
+	end
 	if not Feature._spellbarCreationHooked and TargetFrameMixin and TargetFrameMixin.CreateSpellbar then
 		Feature._spellbarCreationHooked = true
 		hooksecurefunc(TargetFrameMixin, "CreateSpellbar", function(frame)
@@ -2367,6 +2441,47 @@ end
 function Feature:Refresh()
 	InstallHooks()
 	QueueApply()
+end
+function Feature:PrintAbsorbDiagnostics()
+	local function Value(value)
+		if issecretvalue and issecretvalue(value) then return "secret" end
+		if value == nil then return "nil" end
+		return tostring(value)
+	end
+	for index = 1, 5 do
+		local frame = _G["CompactPartyFrameMember" .. index]
+		if frame and not (frame.IsForbidden and frame:IsForbidden()) then
+			local state = compactStates[frame]
+			local overflow = state and state.overflowAbsorb
+			local nativeAlpha = frame.totalAbsorb and frame.totalAbsorb.GetAlpha and frame.totalAbsorb:GetAlpha()
+			NS.Print("Absorb party slot " .. index .. ": unit=" .. Value(frame.unit) .. ", styled=" .. Value(state ~= nil)
+				.. ", displayedUnit=" .. Value(frame.displayedUnit) .. ", overlay=" .. Value(overflow ~= nil)
+				.. ", predictionHook=" .. Value(self._compactAbsorbPredictionHooked)
+				.. ", nativeFill=" .. Value(frame.totalAbsorb ~= nil) .. ", overflowSource=" .. Value(frame.overAbsorbGlow ~= nil)
+				.. ", nativeAlpha=" .. Value(nativeAlpha))
+			if frame.healthBar then
+				local texture = frame.healthBar:GetStatusBarTexture()
+				local layer, sublevel = texture:GetDrawLayer()
+				NS.Print("Health: frameLevel=" .. Value(frame.healthBar:GetFrameLevel()) .. ", fillLayer=" .. Value(layer) .. "/" .. Value(sublevel))
+			end
+			if overflow then
+				local bar = overflow.bar
+				local layer, sublevel = bar:GetStatusBarTexture():GetDrawLayer()
+				local minimum, maximum = bar:GetMinMaxValues()
+				NS.Print("Shield: shown=" .. Value(bar:IsShown()) .. ", visible=" .. Value(bar:IsVisible()) .. ", alpha=" .. Value(bar:GetAlpha())
+					.. ", frameLevel=" .. Value(bar:GetFrameLevel()) .. ", fillLayer=" .. Value(layer) .. "/" .. Value(sublevel)
+					.. ", value=" .. Value(bar:GetValue()) .. ", range=" .. Value(minimum) .. ".." .. Value(maximum)
+					.. ", width=" .. Value(bar:GetWidth()) .. ", height=" .. Value(bar:GetHeight())
+					.. ", effectiveAlpha=" .. Value(bar:GetEffectiveAlpha()))
+				local unit = Scrub(frame.displayedUnit) or Scrub(frame.unit)
+				if type(unit) == "string" and unit ~= "" then
+					NS.Print("Native: absorb=" .. Value(UnitGetTotalAbsorbs(unit)) .. ", maxHP=" .. Value(UnitHealthMax(unit))
+						.. ", overflowShown=" .. Value(frame.overAbsorbGlow:IsShown())
+						.. ", normalAlpha=" .. Value(frame.totalAbsorb:GetAlpha()))
+				end
+			end
+		end
+	end
 end
 
 function Feature:Enable()

@@ -2,10 +2,14 @@ local root = (arg[1] or ".") .. "/"
 local f = assert(io.open(root .. "Settings.lua")); local source = f:read("*a"); f:close()
 local first = assert(source:find("local standaloneWindow", 1, true))
 local objects, builds, launcher, editorPanel = {}, 0
+local combat = false
 local function Object(parent)
-	local o = { parent = parent, shown = true, scripts = {} }; objects[#objects + 1] = o
+	local o = { parent = parent, shown = true, scripts = {}, events = {} }; objects[#objects + 1] = o
+	function o:RegisterEvent(event) self.events[event] = true end
+	function o:UnregisterEvent(event) self.events[event] = nil end
 	function o:SetScript(key, fn) self.scripts[key] = fn end
 	function o:SetSize(w, h) self.width, self.height = w, h end
+	function o:SetScale(value) self.scale = value end
 	function o:GetWidth() return self.width or 700 end
 	function o:GetHeight() return self.height or 700 end
 	function o:IsShown() return self.shown end
@@ -23,6 +27,7 @@ end
 local ns = { Features = { ChatStyle = { PrintDiagnostics = function() end, ToggleFontProbe = function() end } } }
 local env = setmetatable({
 	ADDON_NAME = "BetterUI", NS = ns, UISpecialFrames = {}, SlashCmdList = {},
+	InCombatLockdown = function() return combat end,
 	UIParent = Object(), SettingsPanel = Object(),
 	Settings = {
 		RegisterCanvasLayoutCategory = function(panel, name)
@@ -51,16 +56,39 @@ assert(launcher and ns.SettingsCategoryID == 42 and builds == 0, "Blizzard categ
 local launch
 for _, object in ipairs(objects) do if object.text == "Open BetterUI settings" then launch = object end end
 assert(launch and launch.scripts.OnClick)
+combat = true
+local beforeCombatAttempt = #objects
+launch.scripts.OnClick(); ns.OpenSettings()
+assert(builds == 0 and #objects == beforeCombatAttempt, "Combat open constructed settings controls")
+combat = false
 launch.scripts.OnClick()
 local window = env.BetterUIOptionsFrame
 assert(window and window.shown and builds == 1 and editorPanel.parent == window and editorPanel.shown)
 assert(not env.SettingsPanel.shown and env.UISpecialFrames[1] == "BetterUIOptionsFrame")
-assert(window.width == 660 and window.height == 640, "Editor does not fit parent display")
+assert(window.width == 760 and window.scale == 660 / 760 and math.abs(window.height * window.scale - 640) < 0.001,
+	"Editor clips fixed-width controls or does not fit parent display")
 local allocated = #objects
 env.SlashCmdList.BETTERUI("")
 assert(#objects == allocated and builds == 1 and #env.UISpecialFrames == 1, "Repeated /bui leaks editor/escape entries")
 window:Hide()
 assert(not editorPanel.shown, "Hidden standalone editor leaves runtime UI refresh callbacks active")
 ns.OpenSettings(); assert(window.shown and editorPanel.shown and editorPanel.refreshed)
+combat = true; window.scripts.OnEvent(window, "PLAYER_REGEN_DISABLED")
+assert(not window.shown and not editorPanel.shown and not next(window.events), "Combat entry retained settings or its combat listener")
+local afterCombatClose = #objects
+ns.OpenSettings(); env.SlashCmdList.BETTERUI("")
+assert(not window.shown and #objects == afterCombatClose and builds == 1, "Combat reopened cached editor")
+combat = false
+assert(not window.shown, "Combat exit automatically reopened settings")
+ns.OpenSettings(); assert(window.shown and editorPanel.shown and builds == 1)
+window:Hide(); env.UIParent:SetSize(500, 450)
+ns.OpenSettings()
+assert(window.width == 760 and window.scale == 460 / 760
+	and window.width * window.scale <= 460 and window.height * window.scale <= 390,
+	"Reopening after UI-scale/resolution shrink leaves controls off-screen")
+assert(builds == 1 and #objects == afterCombatClose, "Display refitting rebuilt the settings UI")
+window:Hide(); env.UIParent:SetSize(1920, 1080); ns.OpenSettings()
+assert(window.width == 760 and window.height == 760 and window.scale == 1,
+	"Returning to a larger screen retains the old reduced size/scale")
 assert(not source:sub(first):find("UIPanelWindows", 1, true), "Standalone window registered as exclusive UIPanel")
 print("PASS standalone settings: lazy single editor, Blizzard launcher, independent parent, display bounds, Escape registration and panel visibility lifecycle")

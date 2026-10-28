@@ -8,6 +8,7 @@ local function Object(parent)
 	objects[#objects + 1] = o
 	function o:SetScript(key, callback) self.scripts[key] = callback end
 	function o:RegisterEvent(key) self.events[key] = true end
+	function o:UnregisterEvent(key) self.events[key] = nil end
 	function o:UnregisterAllEvents() self.events = {} end
 	function o:CreateTexture() return Object(self) end
 	function o:CreateMaskTexture() return Object(self) end
@@ -32,7 +33,7 @@ local function Object(parent)
 	function o:EnableMouseMotion(value) self.motion = value end
 	function o:SetMouseClickEnabled(value) self.click = value end
 	function o:RegisterForClicks(...) self.clicks = { ... } end
-	function o:Show() self.shown = true end
+	function o:Show() local wasShown = self.shown; self.shown = true; if not wasShown and self.scripts.OnShow then self.scripts.OnShow(self) end end
 	function o:Hide() local wasShown = self.shown; self.shown = false; if wasShown and self.scripts.OnHide then self.scripts.OnHide(self) end end
 	function o:SetShown(value) self.shown = value end
 	function o:IsShown() return self.shown end
@@ -41,13 +42,17 @@ local function Object(parent)
 	function o:GetCenter() return self.x or 0, self.y or 0 end
 	function o:GetEffectiveScale() return 1 end
 	function o:GetHeight() return self.height or 900 end
+	function o:GetWidth() return self.width or 1200 end
+	function o:SetScale(scale) self.scale = scale end
 	function o:GetText() return self.text or "" end
 	function o:ClearFocus() self.focused = false end
 	function o:GetVerticalScroll() return self.offset or 0 end
 	function o:SetVerticalScroll(offset) self.offset = offset end
 	function o:UpdateScrollChildRect() end
+	function o:SetScrollChild(child) self.scrollChild = child end
+	function o:GetVerticalScrollRange() return math.max(0, (self.scrollChild and self.scrollChild:GetHeight() or 0) - self:GetHeight()) end
 	function o:HookScript(name, fn) self.scripts[name] = fn end
-	function o:SetValue(value) self.value = value; if self.scripts.OnValueChanged then self.scripts.OnValueChanged(self, value) end end
+	function o:SetValue(value) self.valueWrites = (self.valueWrites or 0) + 1; self.value = value; if self.scripts.OnValueChanged then self.scripts.OnValueChanged(self, value) end end
 	function o:SetChecked(value) self.checked = value end
 	function o:GetChecked() return self.checked end
 	function o:StartMoving() self.moving = true end
@@ -71,10 +76,12 @@ local function Duration(ready) return { IsActive = function() if ready == secret
 local normal = { [11] = Duration(true), [12] = Duration(false) }
 local charges, recharge, counts, itemCooldowns, inventory = {}, {}, { [100] = 3, [200] = 0 }, {}, { [13] = 200 }
 local categorySources = {}
+local bagScans = 0
+local scrollVisibilityPasses = 0
 local requested, requests = {}, 0
 local ns = { DB = { enableCustomUtility = false, customUtilityLocked = false,
 	customUtilityLeftColumns = 2, customUtilityGroups = {} }, Features = {} }
-ns.Features.DungeonPreparation = { GetBagItems = function() return { { id = 100, name = "Potion", icon = 1000, count = 3 } } end }
+ns.Features.DungeonPreparation = { GetBagItems = function() bagScans = bagScans + 1; return { { id = 100, name = "Potion", icon = 1000, count = 3 } } end }
 local env = setmetatable({
 	CreateFrame = function(kind, _, parent, template)
 		assert(not template or not template:find("Secure")); local frame = Object(parent); frame.kind = kind
@@ -90,6 +97,11 @@ local env = setmetatable({
 		end,
 	},
 	UISpecialFrames = {},
+	ScrollFrame_OnScrollRangeChanged = function(scroll, _, range)
+		assert(scroll.scrollBarHideable == true, "Editor scrollbar not configured as hideable")
+		scrollVisibilityPasses = scrollVisibilityPasses + 1
+		scroll.barShown = range > 0
+	end,
 	GetCursorPosition = function() return 200, 300 end,
 	GetCursorInfo = function() return nil end,
 	GameTooltip = { IsOwned = function(self, owner) return self.owner == owner end,
@@ -231,6 +243,29 @@ inventory[13], itemCooldowns[200] = 200, nil
 driver.scripts.OnEvent(driver, "PLAYER_EQUIPMENT_CHANGED", 13); Drain()
 assert(trinket.icon.texture == 1200 and not trinket.icon.desaturated)
 combat = false; driver.scripts.OnEvent(driver, "PLAYER_REGEN_ENABLED"); Drain()
+local function CooldownEvent() driver.scripts.OnEvent(driver, "BAG_UPDATE_COOLDOWN"); Drain() end
+local beforeGCD = #timers
+itemCooldowns[200] = { now, 1.5, true, true }; CooldownEvent()
+assert(not trinket.icon.desaturated and trinket.cooldown.duration == 0 and trinket.lastReady == true,
+	"GCD-only trinket cooldown was treated as a real cooldown")
+itemCooldowns[200] = nil; CooldownEvent()
+assert(#timers == beforeGCD and not trinket.flashActive, "GCD completion manufactured a ready glow")
+itemCooldowns[200] = { now - 5, 4, true, false }; CooldownEvent()
+assert(#timers == beforeGCD, "Already expired real cooldown manufactured a transition")
+itemCooldowns[200] = { now, 10, true, false }; CooldownEvent()
+assert(trinket.icon.desaturated and trinket.lastReady == false and trinket.cooldown.duration == 10)
+itemCooldowns[200] = nil; CooldownEvent()
+assert(#timers == beforeGCD + 1 and trinket.flashActive, "Real trinket cooldown completion lost ready notification")
+timers[#timers].callback()
+itemCooldowns[200] = { now, 1.5, true, secret }; CooldownEvent()
+assert(trinket.lastReady == nil and not trinket.flashActive and trinket.glowHost.alpha == 0,
+	"Restricted GCD flag was compared or used to guess readiness")
+itemCooldowns[200] = nil; CooldownEvent()
+assert(#timers == beforeGCD + 1, "Recovery from unknown GCD state manufactured a ready notification")
+itemCooldowns[200] = { 0, 0, secret, false }; CooldownEvent()
+assert(trinket.lastReady == nil and not trinket.flashActive, "Restricted enabled flag was treated as an actual cooldown")
+itemCooldowns[200] = nil; CooldownEvent()
+assert(#timers == beforeGCD + 1, "Recovery from restricted enabled flag manufactured ready notification")
 for index = 2, 16 do assert(feature:AddEntry("right", "spell", 11)) end
 assert(not feature:AddEntry("right", "item", 100) and #feature:GetGroup("right").entries == 16,
 	"Group entry limit was not enforced")
@@ -290,9 +325,25 @@ assert(finalBrief.cancelled and not generic.pulse.playing, "Disabling retained b
 local afterDisable = #objects
 driver.scripts.OnEvent(driver, "SPELL_UPDATE_COOLDOWN")
 assert(#callbacks == 0 and #objects == afterDisable)
+combat = true
+local beforeBlockedOpen = #objects
+assert(feature:OpenEditor() == nil and #objects == beforeBlockedOpen, "Combat open allocated manager UI")
 combat = false
 local editor = feature:OpenEditor()
 editor.viewport.mouseOver = true
+assert(scrollVisibilityPasses == 3 and not editor.viewport.barShown,
+	"Zero-range group scrollbar was not explicitly hidden after template OnLoad")
+local paneRight = editor.viewport.points[2][4]
+local inspectorLeft = 960 - 34 - 314
+assert(paneRight + 6 + 16 < inspectorLeft, "Group scrollbar/arrows overlap inspector controls")
+assert(editor.boards.right.frame.points[1][4] + editor.boards.right.frame.width <= editor.viewport.scrollChild.width,
+	"Narrower group pane clips the second board")
+editor.viewport.height = 180
+env.ScrollFrame_OnScrollRangeChanged(editor.viewport, 0, editor.viewport:GetVerticalScrollRange())
+assert(editor.viewport.barShown, "Needed group scrollbar was removed instead of made conditional")
+editor.viewport.height = 900
+env.ScrollFrame_OnScrollRangeChanged(editor.viewport, 0, editor.viewport:GetVerticalScrollRange())
+assert(not editor.viewport.barShown)
 local allocatedEditor = #objects
 assert(#editor.boards.left.buttons == 17 and #editor.boards.right.buttons == 17)
 assert(editor.boards.left.buttons[1].entry.id == feature:GetGroup("left").entries[1].id)
@@ -306,7 +357,8 @@ local movedID = feature:GetGroup("left").entries[1].id
 sourceButton.scripts.OnDragStart()
 targetButton.mouseOver = true; sourceButton.scripts.OnDragStop(); targetButton.mouseOver = false
 sourceButton.scripts.OnClick(sourceButton)
-assert(not editor.index, "Drag release selected an icon unexpectedly")
+assert(editor.selected == "right" and editor.index == 1 and targetButton.selection.shown,
+	"Successful cross-group drop did not follow moved entry or the release click overwrote selection")
 Drain()
 assert(feature:GetGroup("right").entries[1].id == movedID and #feature:GetGroup("left").entries == 1
 	and #feature:GetGroup("right").entries == 16, "Cross-group transfer did not preserve entries/order")
@@ -315,6 +367,28 @@ local expected = feature:GetGroup("right").entries[1]
 assert(feature:TransferEntry("right", 1, "right", 3, expected))
 assert(feature:GetGroup("right").entries[3].id == movedID and feature:GetGroup("right").entries[1].id == oldSecond,
 	"Within-group drag swaps instead of shifting into desired position")
+local movedButton, destinationButton = editor.boards.right.buttons[3], editor.boards.left.buttons[1]
+movedButton.scripts.OnClick(movedButton)
+local selectedBeforeDrag = movedButton.entry
+movedButton.scripts.OnDragStart(); destinationButton.mouseOver = true
+movedButton.scripts.OnDragStop(); destinationButton.mouseOver = false; Drain()
+assert(editor.selected == "left" and editor.index == 1 and destinationButton.selection.shown
+	and feature:GetGroup("left").entries[1].id == selectedBeforeDrag.id,
+	"Dragging the selected icon kept the highlight/inspector on the old group")
+local reorderSource, reorderTarget = editor.boards.left.buttons[1], editor.boards.left.buttons[2]
+reorderSource.scripts.OnDragStart(); reorderTarget.mouseOver = true
+reorderSource.scripts.OnDragStop(); reorderTarget.mouseOver = false; Drain()
+assert(editor.selected == "left" and editor.index == 2 and reorderTarget.selection.shown
+	and not reorderSource.selection.shown and feature:GetGroup("left").entries[2].id == selectedBeforeDrag.id,
+	"Within-group reorder leaves inspector/highlight on a different ability")
+-- Dropping on the board (not an icon) appends and selects the final index.
+local appendSource, appendBoard = editor.boards.left.buttons[2], editor.boards.right.frame
+appendSource.scripts.OnDragStart(); appendBoard.mouseOver = true
+appendSource.scripts.OnDragStop(); appendBoard.mouseOver = false; Drain()
+assert(editor.selected == "right" and editor.index == #feature:GetGroup("right").entries
+	and editor.boards.right.buttons[editor.index].selection.shown
+	and feature:GetGroup("right").entries[editor.index].id == selectedBeforeDrag.id,
+	"Board append did not select the moved entry's actual destination index")
 local stale = feature:GetGroup("right").entries[1]
 feature:UpdateEntry("right", 1, { glow = "always" })
 assert(not feature:TransferEntry("right", 1, "left", 1, stale), "Stale drag silently moved a different/newly configured entry")
@@ -328,6 +402,17 @@ assert(feature:OpenEditor() == editor and #objects == allocatedEditor,
 	"Arrangement editor leaked frames on reuse")
 editor.boards.right.buttons[2].scripts.OnClick(editor.boards.right.buttons[2])
 assert(editor.selected == "right" and editor.index == 2)
+assert(editor.boards.right.buttons[2].selection.shown and editor.boards.right.buttons[2].selection.mouse == false,
+	"Selected icon lacks a persistent noninteractive border")
+for key, board in pairs(editor.boards) do
+	for index, button in ipairs(board.buttons) do
+		assert(button.selection.shown == (key == "right" and index == 2), "Selection border leaked to another icon")
+	end
+end
+editor.boards.left.label.parent.scripts.OnClick()
+assert(not editor.boards.right.buttons[2].selection.shown and editor.index == nil,
+	"Group selection retained stale ability highlight")
+editor.boards.right.buttons[2].scripts.OnClick(editor.boards.right.buttons[2])
 local newGroup = assert(feature:AddGroup())
 assert(feature:GetGroupName(newGroup) == "Group 3" and editor.boards[newGroup])
 assert(feature:AddEntry(newGroup, "spell", 11))
@@ -347,7 +432,7 @@ editor.selected, editor.index = "left", nil; editor.refresh()
 local beforeAdd = #feature:GetGroup("left").entries
 editor.loadChoices("category")
 editor.search:SetText("health"); editor.search.scripts.OnTextChanged(editor.search)
-assert(editor.choiceRows[1].choice.id == 30 and #editor.choiceRows == 6)
+assert(editor.choiceRows[1].choice.id == 30 and #editor.choiceRows == 7)
 editor.choiceRows[1].scripts.OnClick(editor.choiceRows[1])
 assert(#feature:GetGroup("left").entries == beforeAdd + 1 and editor.index == beforeAdd + 1,
 	"Integrated search does not add/select in the chosen group")
@@ -389,7 +474,12 @@ assert(left.host.shown and left.host.points[1][4] == 120 and left.slots[1].entry
 	and left.slots[1].entry.id == 14 and left.slots[1].icon.texture == 1300 and left.slots[1].glowHost.alpha == 1,
 	"New specialization did not restore its position and equipment-slot tracking")
 oldProfileTimer.callback(); assert(left.slots[1].glowHost.alpha == 1)
+assert(not editor.window.shown, "Spec switch in combat retained settings window")
+feature:OpenEditor()
 assert(editor.boards.left.buttons[1].entry.id == 14 and editor.index == nil)
+for _, board in pairs(editor.boards) do
+	for _, button in ipairs(board.buttons) do assert(not button.selection.shown, "Spec switch retained old selected-icon highlight") end
+end
 ns.DB.enableCustomUtility = false; feature:RefreshSpecialization()
 assert(not feature._enabled and not next(driver.events) and not left.host.shown)
 editor.loadChoices("item"); editor.search:SetText("Trinket 1"); editor.search.scripts.OnTextChanged(editor.search)
@@ -401,4 +491,52 @@ assert(not env.MouseIsOver, "Regression fixture incorrectly supplies removed WoW
 assert(#env.UISpecialFrames == 1 and not feature._enabled and not next(driver.events), "Disabled arrangement setup started runtime work")
 assert(not Read(root .. "CustomUtility.lua"):find('"OnUpdate"', 1, true)
 	and not Read(root .. "CustomUtility.lua"):find("NewTicker", 1, true))
+-- Small UI dimensions must not collapse the add/search area. Keep its logical
+-- geometry usable under an independently scrolling inspector and fit the outer
+-- window to both screen dimensions when reopening the cached editor.
+env.UIParent.width, env.UIParent.height = 800, 600
+assert(feature:OpenEditor() == editor)
+assert(editor.window.width * editor.window.scale <= 760.001 and editor.window.height * editor.window.scale <= 560.001)
+assert(editor.inspectorContent.parent == editor.inspectorScroll and editor.inspectorContent.height == 640)
+local resultScroll = editor.choiceRows[1].parent.parent
+assert(resultScroll.height == 162 and #editor.choiceRows == 7, "Search list collapsed or cannot fill a fractional scroll viewport")
+editor.inspectorScroll.height = 200
+for _, object in ipairs(objects) do
+	if object.kind == "Button" and object.text == "Items" then object.scripts.OnClick(object) end
+end
+assert(editor.inspectorScroll.offset == 440, "Browsing does not bring search results into view on short screens")
+editor.boards.left.buttons[1].scripts.OnClick(editor.boards.left.buttons[1])
+assert(editor.inspectorScroll.offset == 0, "Selecting icon leaves its controls scrolled out of view")
+env.UIParent.width, env.UIParent.height = 1200, 900
+feature:OpenEditor(); assert(editor.window.scale == 1 and editor.window.height == 720, "Cached editor did not refit after UI size change")
+ns.DB.enableCustomUtility = true; feature:RefreshSettings()
+local beforeBurst, writesBefore = bagScans, editor.controls.sliders[1].widget.valueWrites
+for i = 1, 20 do driver.scripts.OnEvent(driver, "PLAYER_EQUIPMENT_CHANGED", 13) end
+for i = 1, 20 do driver.scripts.OnEvent(driver, "SPELLS_CHANGED") end
+assert(bagScans == beforeBurst, "Automatic editor picker refresh ran synchronously")
+Drain()
+assert(bagScans == beforeBurst + 1 and editor.controls.sliders[1].widget.valueWrites == writesBefore + 1,
+	"Editor event burst was not coalesced to one picker/control pass")
+driver.scripts.OnEvent(driver, "PLAYER_EQUIPMENT_CHANGED", 13) -- queue an update before combat starts
+editor.boards.left.buttons[1].scripts.OnDragStart()
+assert(editor.ghost.shown and editor.window.events.PLAYER_REGEN_DISABLED)
+combat = true; editor.window.scripts.OnEvent(editor.window, "PLAYER_REGEN_DISABLED")
+assert(not editor.window.shown and not editor.ghost.shown and not next(editor.release.events) and not next(editor.window.events),
+	"Combat entry retained editor, drag or settings listeners")
+beforeBurst, writesBefore = bagScans, editor.controls.sliders[1].widget.valueWrites
+assert(feature:OpenEditor() == nil)
+for i = 1, 20 do driver.scripts.OnEvent(driver, "PLAYER_EQUIPMENT_CHANGED", 13) end
+for i = 1, 20 do driver.scripts.OnEvent(driver, "SPELLS_CHANGED") end
+Drain()
+assert(bagScans == beforeBurst and editor.controls.sliders[1].widget.valueWrites == writesBefore,
+	"Combat/late callback scanned picker or rebuilt controls")
+itemCooldowns[300] = { now, 30, true, false }
+driver.scripts.OnEvent(driver, "BAG_UPDATE_COOLDOWN"); Drain()
+assert(left.slots[1].cooldown.duration == 30 and left.slots[1].icon.desaturated, "Closing settings in combat stopped live cooldown tracking")
+combat = false; driver.scripts.OnEvent(driver, "PLAYER_REGEN_ENABLED"); Drain()
+assert(not editor.window.shown and bagScans == beforeBurst, "Combat exit auto-opened or refreshed hidden editor")
+feature:OpenEditor()
+assert(editor.window.shown and bagScans == beforeBurst + 1, "Manual reopen did not load fresh inventory once")
+editor.window:Hide(); assert(not next(editor.window.events))
+ns.DB.enableCustomUtility = false; feature:RefreshSettings()
 print("PASS custom utility: items/spells/categories/equipment slots, combat gear swaps, secret guards, glow lifecycles, group/drag editor, spec cleanup/deferred recovery and picker tracking")

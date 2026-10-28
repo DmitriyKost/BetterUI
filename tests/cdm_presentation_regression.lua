@@ -29,6 +29,7 @@ local function Object(parent)
 	function obj:SetEnabled(enabled) self.enabled = enabled end
 	function obj:SetChecked(checked) self.checked = checked end
 	function obj:GetChecked() return self.checked end
+	function obj:IsVisible() return self.shown and (not self.parent or self.parent:IsVisible()) end
 	function obj:Show() self.shown = true end
 	function obj:Hide() self.shown = false end
 	function obj:SetMinMaxValues(low, high) self.low, self.high, self.value = low, high, low end
@@ -58,8 +59,9 @@ for _, class in ipairs({ 'ROGUE', 'MONK', 'PRIEST' }) do
 		cooldownManagerTrackedBarFontSize = 13, cooldownManagerPowerInfusion = true,
 		cooldownManagerWindwalkerHitCombo = false, cooldownManagerWindwalkerHotJS = true }
 	local changes, scans = 0, 0
+	local reads, listChanged, combat, panelShown, registered = 0, nil, false, true, false
 	local ns = { DB = db, Features = { CooldownManager = {
-		GetTrackedBarBuffs = function() return { { spellID = 123, name = 'Test Buff', icon = 456 } } end,
+		GetTrackedBarBuffs = function() reads = reads + 1; return { { spellID = 123, name = 'Test Buff', icon = 456 } } end,
 		GetTrackedBarColor = function() return 0.32, 0.32, 0.32, 'default' end,
 	} }, ApplySettings = function() scans = scans + 1 end,
 		FireSettingChanged = function() changes = changes + 1 end }
@@ -72,7 +74,11 @@ for _, class in ipairs({ 'ROGUE', 'MONK', 'PRIEST' }) do
 			return obj
 		end,
 		UnitClassBase = function() return class end,
-		EventRegistry = { RegisterCallback = function() end },
+		EventRegistry = {
+			RegisterCallback = function(_, _, callback) listChanged = callback; registered = true end,
+			UnregisterCallback = function() registered = false end,
+		},
+		InCombatLockdown = function() return combat end,
 		C_Spell = { GetSpellTexture = function(id) return id end },
 		CreateCollapsibleSection = function()
 			section = Object(); section.Content = Object(section)
@@ -85,7 +91,7 @@ for _, class in ipairs({ 'ROGUE', 'MONK', 'PRIEST' }) do
 		'\tdo\n\t\tlocal section = CreateCollapsibleSection(panel, root, "cooldownManager"',
 		'\tdo\n\t\tlocal section = CreateCollapsibleSection(panel, root, "generalUtility"') .. '\nend'))
 	setfenv(loader, env)
-	local panel = { _buiChecks = {} }
+	local panel = { _buiChecks = {}, IsShown = function() return panelShown end }
 	loader('BetterUI', ns)(panel, Object())
 	assert(changes == 0 and scans == 0 and db.cooldownManagerTrackedBarFontSize == 13,
 		'Constructing CDM controls wrote settings or scanned native frames')
@@ -104,6 +110,21 @@ for _, class in ipairs({ 'ROGUE', 'MONK', 'PRIEST' }) do
 	db.enableCooldownManager = false
 	panel._buiRefreshCooldownManagerEnabledState()
 	assert(not panel._buiCooldownManagerTenths.enabled and not panel._buiCooldownManagerPowerInfusion.enabled)
+	local before = reads
+	panelShown = false
+	section.Content.scripts.OnHide(section.Content)
+	assert(not registered, 'Closed settings kept its CDM list-change listener')
+	for i = 1, 20 do listChanged() end
+	assert(reads == before, 'Closed settings rebuilt the CDM color list')
+	panelShown, combat = true, true
+	for i = 1, 20 do listChanged() end
+	panel._buiRefreshTrackedBarColors()
+	assert(reads == before, 'Combat callback/direct refresh rebuilt CDM controls')
+	combat = false; section.Content:Hide()
+	for i = 1, 20 do listChanged() end
+	assert(reads == before, 'Collapsed CDM section rebuilt hidden colors')
+	section.Content:Show(); section.Content.scripts.OnShow(section.Content)
+	assert(reads == before + 1 and registered, 'Revealing CDM section failed to refresh/register')
 	print('PASS ' .. class .. ' CDM controls: relevant groups, guarded slider, independent dependencies, stable color-list layout')
 end
 

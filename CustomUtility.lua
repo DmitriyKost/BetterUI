@@ -23,6 +23,7 @@ local arrangement
 local slotNames = { [13] = "Trinket 1", [14] = "Trinket 2" }
 local driver = CreateFrame("Frame")
 local queued, updating, applying, equipmentDirty = false, false, false, true
+local editorQueued, editorNeedsItems
 local Refresh, Queue
 local events = { "SPELL_UPDATE_COOLDOWN", "SPELL_UPDATE_CHARGES", "BAG_UPDATE_COOLDOWN",
 	"BAG_UPDATE_DELAYED", "PLAYER_EQUIPMENT_CHANGED", "PLAYER_ENTERING_WORLD", "SPELLS_CHANGED",
@@ -212,7 +213,7 @@ function Feature:TransferEntry(from, index, to, target, expected)
 	table.insert(list, position, entry)
 	DB().customUtilityGroups = saved
 	self:RefreshSettings()
-	return true
+	return true, nil, position
 end
 function Feature:ResetPosition(key)
 	local group = Copy(self:GetGroup(key)); group.position = nil
@@ -415,11 +416,18 @@ local function UpdateSlot(slot)
 		local owned = Number(count) and count > 0
 		slot.icon:SetDesaturated(not owned)
 		if isSlot and not owned then slot.cooldown:SetCooldown(0, 0); Glow(slot, false, false); return end
-		local start, duration, enabled
-		if isSlot then start, duration, enabled = GetInventoryItemCooldown("player", entry.id)
+		local start, duration, enabled, isOnGCD
+		if isSlot then start, duration, enabled, isOnGCD = GetInventoryItemCooldown("player", entry.id)
 		else start, duration, enabled = C_Item.GetItemCooldown(itemID) end
+		if Secret(enabled) or (isSlot and Secret(isOnGCD)) then
+			-- Preserve native timing output, but never guess readiness from a
+			-- restricted enabled/GCD flag or turn its expiry into a ready alert.
+			if Number(start) and Number(duration) then slot.cooldown:SetCooldown(start, duration)
+			else slot.cooldown:SetCooldown(0, 0) end
+			Glow(slot, owned, false, false, nil, true); return
+		end
 		if Number(start) and Number(duration) then
-			local ready = duration == 0 or start + duration <= GetTime()
+			local ready = (isSlot and isOnGCD == true) or duration == 0 or start + duration <= GetTime()
 			if ready then slot.cooldown:SetCooldown(0, 0) else slot.cooldown:SetCooldown(start, duration) end
 			Glow(slot, owned, not Secret(enabled) and (enabled == true or enabled == 1) and ready)
 		else slot.cooldown:SetCooldown(0, 0); Glow(slot, owned, false, false, nil, true) end
@@ -556,8 +564,10 @@ end
 
 function Feature:RefreshSettings()
 	if DB().enableCustomUtility then self:Enable() else self:Disable() end
-	if self.settingsRefresh then self.settingsRefresh() end
-	if self.editorRefresh then self.editorRefresh() end
+	if not InCombatLockdown() then
+		if self.settingsRefresh then self.settingsRefresh() end
+		if self.editorRefresh then self.editorRefresh() end
+	end
 end
 function Feature:RefreshSpecialization()
 	updating, applying = true, true
@@ -594,6 +604,24 @@ function Feature:Disable()
 	end
 end
 
+local function QueueEditorRefresh(items)
+	if InCombatLockdown() then return end
+	local managerShown = arrangement and arrangement.window:IsShown()
+	if not managerShown and not (NS.IsSettingsOpen and NS.IsSettingsOpen()) then return end
+	editorNeedsItems = editorNeedsItems or items
+	if editorQueued then return end
+	editorQueued = true
+	C_Timer.After(0, function()
+		editorQueued = false
+		local reload = editorNeedsItems; editorNeedsItems = nil
+		if InCombatLockdown() then return end
+		if NS.IsSettingsOpen and NS.IsSettingsOpen() and Feature.settingsRefresh then Feature.settingsRefresh() end
+		if arrangement and arrangement.window:IsShown() then
+			if reload and Feature.editorReloadItems then Feature.editorReloadItems()
+			elseif Feature.editorRefresh then Feature.editorRefresh() end
+		end
+	end)
+end
 driver:SetScript("OnEvent", function(_, event, arg1)
 	if not Feature._enabled then return end
 	if event == "PLAYER_SPECIALIZATION_CHANGED" and NS.RefreshCustomUtilityProfile then return end
@@ -601,13 +629,12 @@ driver:SetScript("OnEvent", function(_, event, arg1)
 	if event == "ITEM_DATA_LOAD_RESULT" and (Secret(arg1) or not requestedItems[arg1]) then return end
 	if event == "SPELL_DATA_LOAD_RESULT" and (Secret(arg1) or not requestedSpells[arg1]) then return end
 	if event == "PLAYER_EQUIPMENT_CHANGED" or event == "PLAYER_ENTERING_WORLD" then equipmentDirty = true end
-	if event == "PLAYER_EQUIPMENT_CHANGED" and Feature.editorReloadItems then Feature.editorReloadItems() end
+	if event == "PLAYER_EQUIPMENT_CHANGED" then QueueEditorRefresh(true) end
 	if event == "PLAYER_REGEN_ENABLED" and Feature._pending then Feature:Apply()
 	elseif event == "SPELLS_CHANGED" or event == "PLAYER_SPECIALIZATION_CHANGED" or event == "ADDON_LOADED"
 		or event == "SPELL_DATA_LOAD_RESULT" or event == "ITEM_DATA_LOAD_RESULT" then
 		Feature:Apply()
-		if Feature.settingsRefresh then Feature.settingsRefresh() end
-		if Feature.editorRefresh then Feature.editorRefresh() end
+		QueueEditorRefresh(event == "ITEM_DATA_LOAD_RESULT")
 	else Queue() end
 end)
 
@@ -616,15 +643,26 @@ Feature.groups = groups
 
 -- Arrangement is an editor for saved entries, never a native action/spell
 -- cursor. The ghost uses native movement while dragged: no Lua OnUpdate.
+local function FitEditorWindow(window)
+	local scale = math.min(1, math.max(1, UIParent:GetWidth() - 40) / 960)
+	window:SetScale(scale)
+	window:SetSize(960, math.min(720, math.max(1, UIParent:GetHeight() - 40) / scale))
+end
 function Feature:OpenEditor()
+	if InCombatLockdown() then
+		if NS.Print then NS.Print("Settings are unavailable during combat.") end
+		return
+	end
 	if arrangement then
-		arrangement.window:Show(); arrangement.refresh(); return arrangement
+		FitEditorWindow(arrangement.window); arrangement.window:Show(); arrangement.refresh()
+		arrangement.loadChoices(arrangement.sourceKind or "item"); return arrangement
 	end
 	local state = { boards = {}, selected = self:GetGroupKeys()[1] }
 	arrangement = state
 	local window = CreateFrame("Frame", "BetterUICustomUtilityArrange", UIParent)
+	window:Hide()
 	state.window = window
-	window:SetFrameStrata("DIALOG"); window:SetSize(960, math.min(720, UIParent:GetHeight() - 40)); window:SetPoint("CENTER", UIParent, "CENTER")
+	window:SetFrameStrata("DIALOG"); FitEditorWindow(window); window:SetPoint("CENTER", UIParent, "CENTER")
 	window:SetClampedToScreen(true); window:SetMovable(true); window:EnableMouse(true)
 	local bg = window:CreateTexture(nil, "BACKGROUND"); bg:SetAllPoints(window); bg:SetColorTexture(0.07, 0.07, 0.07, 0.98)
 	local title = CreateFrame("Button", nil, window); title:SetPoint("TOPLEFT"); title:SetPoint("TOPRIGHT"); title:SetHeight(30)
@@ -647,9 +685,14 @@ function Feature:OpenEditor()
 	state.release = release
 	local list = CreateFrame("ScrollFrame", nil, window, "UIPanelScrollFrameTemplate")
 	state.viewport = list
-	list:SetPoint("TOPLEFT", 16, -80); list:SetPoint("BOTTOMRIGHT", window, "BOTTOMLEFT", 606, 54)
-	local groupContent = CreateFrame("Frame", nil, list); groupContent:SetSize(580, 1); list:SetScrollChild(groupContent)
-	local inspector = CreateFrame("Frame", nil, window); inspector:SetPoint("TOPRIGHT", -14, -78); inspector:SetPoint("BOTTOMRIGHT", -14, 54); inspector:SetWidth(314)
+	list.scrollBarHideable = true
+	list:SetPoint("TOPLEFT", 16, -80); list:SetPoint("BOTTOMRIGHT", window, "BOTTOMLEFT", 580, 54)
+	local groupContent = CreateFrame("Frame", nil, list); groupContent:SetSize(564, 1); list:SetScrollChild(groupContent)
+	local inspectorScroll = CreateFrame("ScrollFrame", nil, window, "UIPanelScrollFrameTemplate")
+	inspectorScroll.scrollBarHideable = true
+	inspectorScroll:SetPoint("TOPRIGHT", -34, -78); inspectorScroll:SetPoint("BOTTOMRIGHT", -34, 54); inspectorScroll:SetWidth(314)
+	local inspector = CreateFrame("Frame", nil, inspectorScroll); inspector:SetSize(314, 640); inspectorScroll:SetScrollChild(inspector)
+	state.inspectorScroll, state.inspectorContent = inspectorScroll, inspector
 	local function Label(parent, text, y)
 		local label = parent:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
 		label:SetPoint("TOPLEFT", 0, y); label:SetPoint("RIGHT", parent, "RIGHT"); label:SetJustifyH("LEFT"); label:SetText(text); return label
@@ -715,11 +758,12 @@ function Feature:OpenEditor()
 	local choices, filtered, choiceRows, sourceKind = {}, {}, {}, "item"
 	local search = CreateFrame("EditBox", nil, inspector, "InputBoxTemplate"); search:SetPoint("TOPLEFT", 8, -434); search:SetSize(288, 24); search:SetAutoFocus(false)
 	local results = CreateFrame("ScrollFrame", nil, inspector, "UIPanelScrollFrameTemplate")
-	results:SetPoint("TOPLEFT", 0, -466); results:SetPoint("BOTTOMRIGHT", inspector, "BOTTOMRIGHT", -28, 12)
+	results.scrollBarHideable = true
+	results:SetPoint("TOPLEFT", 0, -466); results:SetPoint("TOPRIGHT", inspector, "TOPRIGHT", -28, -466); results:SetHeight(162)
 	local resultsBody = CreateFrame("Frame", nil, results); resultsBody:SetSize(280, 1); results:SetScrollChild(resultsBody)
 	local function RenderChoices()
 		local first = math.floor(results:GetVerticalScroll() / 28) + 1
-		for rowIndex = 1, 6 do
+		for rowIndex = 1, 7 do
 			local row = choiceRows[rowIndex]
 			if not row then
 				row = CreateFrame("Button", nil, resultsBody); choiceRows[rowIndex] = row; row:SetHeight(28)
@@ -727,7 +771,8 @@ function Feature:OpenEditor()
 				row.label = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall"); row.label:SetPoint("LEFT", row.icon, "RIGHT", 5, 0); row.label:SetPoint("RIGHT"); row.label:SetJustifyH("LEFT"); row.label:SetWordWrap(false)
 				row:SetScript("OnClick", function(self)
 					if self.choice and Feature:AddEntry(state.selected, self.choice.kind or sourceKind, self.choice.id) then
-						state.index = #Feature:GetGroup(state.selected).entries; state.refresh()
+						state.index = #Feature:GetGroup(state.selected).entries
+						inspectorScroll:SetVerticalScroll(0); state.refresh()
 					else status:SetText("Group is full or this selection is unavailable.") end
 				end)
 				row:SetScript("OnEnter", function(self)
@@ -759,10 +804,14 @@ function Feature:OpenEditor()
 		FilterChoices()
 		status:SetText(#choices == 0 and (kind == "spell" and "No spells to browse; leave combat and refresh." or "No matching inventory entries available.") or "Search names or IDs, then click a result to add it to the selected group.")
 	end
-	Button(inspector, "Items", 64, 0, -400, function() LoadChoices("item") end)
-	Button(inspector, "Spells", 64, 68, -400, function() LoadChoices("spell") end)
-	Button(inspector, "CDM presets", 104, 136, -400, function() LoadChoices("category") end)
-	Button(inspector, "Refresh", 70, 244, -400, function() LoadChoices(sourceKind) end)
+	local function Browse(kind)
+		LoadChoices(kind)
+		inspectorScroll:SetVerticalScroll(math.max(0, 640 - inspectorScroll:GetHeight()))
+	end
+	Button(inspector, "Items", 64, 0, -400, function() Browse("item") end)
+	Button(inspector, "Spells", 64, 68, -400, function() Browse("spell") end)
+	Button(inspector, "CDM presets", 104, 136, -400, function() Browse("category") end)
+	Button(inspector, "Refresh", 70, 244, -400, function() Browse(sourceKind) end)
 	search:SetScript("OnTextChanged", FilterChoices); search:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
 	results:HookScript("OnVerticalScroll", RenderChoices)
 	state.search, state.choiceRows = search, choiceRows
@@ -779,7 +828,8 @@ function Feature:OpenEditor()
 	state.profileChanged = function()
 		Cancel(); state.selected, state.index = Feature:GetGroupKeys()[1], nil
 		search:ClearFocus()
-		if window:IsShown() then search:SetText(""); LoadChoices(sourceKind) end
+		if InCombatLockdown() then window:Hide()
+		elseif window:IsShown() then search:SetText(""); LoadChoices(sourceKind) end
 	end
 	local function Finish()
 		if not drag then return end
@@ -794,7 +844,8 @@ function Feature:OpenEditor()
 			for index, button in ipairs(state.boards[key].buttons) do
 				local over = button:IsMouseOver()
 				if button:IsVisible() and not Secret(over) and over then
-					local success, reason = Feature:TransferEntry(moving.from, moving.index, key, index, moving.expected)
+					local success, reason, position = Feature:TransferEntry(moving.from, moving.index, key, index, moving.expected)
+					if success then state.selected, state.index = key, position end
 					status:SetText(success and "Order saved. Live displays update after combat if necessary." or reason)
 					state.refresh(); return
 				end
@@ -802,7 +853,8 @@ function Feature:OpenEditor()
 			local board = state.boards[key].frame
 			local over = board:IsMouseOver()
 			if board:IsVisible() and not Secret(over) and over then
-				local success, reason = Feature:TransferEntry(moving.from, moving.index, key, nil, moving.expected)
+				local success, reason, position = Feature:TransferEntry(moving.from, moving.index, key, nil, moving.expected)
+				if success then state.selected, state.index = key, position end
 				status:SetText(success and "Moved to the end of " .. Feature:GetGroupName(key) .. "." or reason)
 				state.refresh(); return
 			end
@@ -813,7 +865,7 @@ function Feature:OpenEditor()
 	local function EnsureBoard(key)
 		if state.boards[key] then return state.boards[key] end
 		local groupKey = key
-		local board = CreateFrame("Frame", nil, groupContent); board:SetSize(284, 236); board:EnableMouse(true)
+		local board = CreateFrame("Frame", nil, groupContent); board:SetSize(276, 236); board:EnableMouse(true)
 		local function Receive()
 			if drag then Finish()
 			else
@@ -827,9 +879,9 @@ function Feature:OpenEditor()
 			end
 		end
 		board:SetScript("OnReceiveDrag", Receive)
-		local header = CreateFrame("Button", nil, board); header:SetPoint("TOPLEFT"); header:SetSize(282, 22)
+		local header = CreateFrame("Button", nil, board); header:SetPoint("TOPLEFT"); header:SetSize(274, 22)
 		local label = header:CreateFontString(nil, "OVERLAY", "GameFontNormal"); label:SetAllPoints(header); label:SetJustifyH("LEFT")
-		header:SetScript("OnClick", function() state.selected, state.index = groupKey, nil; state.refresh() end)
+		header:SetScript("OnClick", function() state.selected, state.index = groupKey, nil; inspectorScroll:SetVerticalScroll(0); state.refresh() end)
 		state.boards[key] = { frame = board, label = label, buttons = {} }
 		for index = 1, MAX_ENTRIES + 1 do
 			local entryIndex = index
@@ -841,6 +893,15 @@ function Feature:OpenEditor()
 			local number = button:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmall"); number:SetPoint("BOTTOMRIGHT", -2, 2)
 			button.number = number
 			button.add = button:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge"); button.add:SetAllPoints(button); button.add:SetText("+")
+			local selection = CreateFrame("Frame", nil, button)
+			selection:SetAllPoints(button); selection:SetFrameLevel(button:GetFrameLevel() + 1); selection:EnableMouse(false)
+			for _, side in ipairs({ "TOP", "BOTTOM", "LEFT", "RIGHT" }) do
+				local edge = selection:CreateTexture(nil, "OVERLAY"); edge:SetColorTexture(1, 0.82, 0.2, 1)
+				if side == "TOP" or side == "BOTTOM" then
+					edge:SetHeight(2); edge:SetPoint(side .. "LEFT"); edge:SetPoint(side .. "RIGHT")
+				else edge:SetWidth(2); edge:SetPoint("TOP" .. side); edge:SetPoint("BOTTOM" .. side) end
+			end
+			selection:Hide(); button.selection = selection
 			local highlight = button:CreateTexture(nil, "HIGHLIGHT"); highlight:SetAllPoints(button); highlight:SetColorTexture(1, 0.82, 0.2, 0.2)
 			button:RegisterForDrag("LeftButton"); button:RegisterForClicks("LeftButtonUp", "RightButtonUp")
 			button:SetScript("OnDragStart", function()
@@ -858,7 +919,8 @@ function Feature:OpenEditor()
 			button:SetScript("OnReceiveDrag", Receive)
 			button:SetScript("OnClick", function(self)
 				if drag or suppressClick then return end
-				state.selected, state.index = groupKey, self.entry and entryIndex or nil; state.refresh()
+				state.selected, state.index = groupKey, self.entry and entryIndex or nil
+				inspectorScroll:SetVerticalScroll(0); state.refresh()
 			end)
 			button:SetScript("OnEnter", function(self)
 				if drag or not self.entry then return end
@@ -882,11 +944,12 @@ function Feature:OpenEditor()
 		for groupIndex, key in ipairs(keys) do
 			alive[key] = true
 			local entries = Feature:GetGroup(key).entries or {}; local board = EnsureBoard(key)
-			board.frame:ClearAllPoints(); board.frame:SetPoint("TOPLEFT", groupContent, "TOPLEFT", ((groupIndex - 1) % 2) * 292, -math.floor((groupIndex - 1) / 2) * 236); board.frame:Show()
+			board.frame:ClearAllPoints(); board.frame:SetPoint("TOPLEFT", groupContent, "TOPLEFT", ((groupIndex - 1) % 2) * 284, -math.floor((groupIndex - 1) / 2) * 236); board.frame:Show()
 			board.label:SetText(Feature:GetGroupName(key) .. " — " .. #entries .. "/16")
 			board.label:SetTextColor(1, key == state.selected and 0.82 or 1, key == state.selected and 0.2 or 1)
 			for index, button in ipairs(board.buttons) do
 				button.entry = entries[index]
+				button.selection:SetShown(button.entry ~= nil and key == state.selected and index == state.index)
 				if button.entry then
 					local name, icon = Feature:GetEntryInfo(button.entry.kind, button.entry.id)
 					button.icon:SetTexture(icon); button.icon:SetVertexColor(1, 1, 1, 1)
@@ -923,14 +986,29 @@ function Feature:OpenEditor()
 		addTitle:SetText("Add to " .. Feature:GetGroupName(state.selected) .. " — " .. (sourceKind == "item" and "Items" or (sourceKind == "spell" and "Spells" or "CDM presets")))
 		state.refreshing = false
 	end
-	window:SetScript("OnHide", function() Cancel() end)
+	window:SetScript("OnShow", function(self)
+		if InCombatLockdown() then self:Hide(); return end
+		self:RegisterEvent("PLAYER_REGEN_DISABLED")
+	end)
+	window:SetScript("OnHide", function(self)
+		self:UnregisterEvent("PLAYER_REGEN_DISABLED"); self:StopMovingOrSizing()
+		search:ClearFocus(); Cancel()
+	end)
+	window:SetScript("OnEvent", function(self) self:Hide() end)
 	self.editorRefresh = state.refresh
 	self.editorReloadItems = function()
 		if not window:IsShown() then return end
 		state.refresh(); if sourceKind == "item" then LoadChoices("item") end
 	end
 	UISpecialFrames[#UISpecialFrames + 1] = "BetterUICustomUtilityArrange"
-	state.refresh(); LoadChoices("item")
+	window:Show(); state.refresh(); LoadChoices("item")
+	-- Templates run OnLoad before caller-set hideability is available. Perform
+	-- their initial range/visibility pass now, including zero-range panes.
+	if ScrollFrame_OnScrollRangeChanged then
+		for _, scroll in ipairs({ list, inspectorScroll, results }) do
+			ScrollFrame_OnScrollRangeChanged(scroll, 0, scroll:GetVerticalScrollRange())
+		end
+	end
 	return state
 end
 

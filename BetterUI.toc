@@ -22,6 +22,7 @@ RoguePoisonReminder.lua
 DungeonPreparation.lua
 HealthBar.lua
 UnitFrames.lua
+PartyDefensives.lua
 PlayerAuraBlacklist.lua
 PlayerAuraTooltip.lua
 SocialFriends.lua

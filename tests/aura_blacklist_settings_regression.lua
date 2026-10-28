@@ -8,13 +8,17 @@ local function Section(source, first, last)
 	return source:sub(start, assert(source:find(last, start + #first, true)) - 1)
 end
 local objects = {}
+local combat, panelShown, auraContent = false, true, nil
 local function Object(kind)
-	local o = { kind = kind, scripts = {}, enabled = true, shown = true }
+	local o = { kind = kind, scripts = {}, events = {}, enabled = true, shown = true }
 	setmetatable(o, { __index = function(_, key)
 		if key:match('^Set') or key:match('^Register') or key:match('^Enable') then return function() end end
 	end })
 	objects[#objects + 1] = o
 	function o:SetScript(event, fn) self.scripts[event] = fn end
+	function o:HookScript(event, fn) local old = self.scripts[event]; self.scripts[event] = function(...) if old then old(...) end; fn(...) end end
+	function o:RegisterEvent(event) self.events[event] = true end
+	function o:UnregisterEvent(event) self.events[event] = nil end
 	function o:CreateFontString() return Object('FontString') end
 	function o:CreateTexture() return Object('Texture') end
 	function o:SetText(text) self.text = text end
@@ -52,7 +56,8 @@ local env = setmetatable({ BetterUIDB = db, Feature = feature, NS = ns,
 	TryAttach = function() attaches = attaches + 1 end,
 	QueueRefresh = function() refreshes = refreshes + 1 end,
 	CreateFrame = function(kind) return Object(kind) end,
-	CreateCollapsibleSection = function() return { Content = Object('Frame'), SetContentHeight = function() end } end,
+	CreateCollapsibleSection = function() auraContent = Object('Frame'); return { Content = auraContent, SetContentHeight = function() end } end,
+	InCombatLockdown = function() return combat end,
 	C_Spell = { GetSpellInfo = function(value)
 		local id = tonumber(value) or (value == 'Example' and 200)
 		return id and { spellID = id, name = 'Spell ' .. id, iconID = id }
@@ -70,7 +75,16 @@ local body = Section(settings, '\tif NS.Features.PlayerAuraBlacklist then',
 local loader = assert(loadstring(Section(settings, 'local ADDON_NAME, NS = ...', 'local function ParseActionBarIDs(')
 	.. '\nreturn function(panel, root)\n' .. body .. '\nend'))
 setfenv(loader, env)
-local panel = { _buiChecks = {} }; loader('BetterUI', ns)(panel, Object('Frame'))
+local panel = { _buiChecks = {}, IsShown = function() return panelShown end }; loader('BetterUI', ns)(panel, Object('Frame'))
+local spellLoader
+for _, object in ipairs(objects) do if object.scripts.OnEvent then spellLoader = object end end
+assert(spellLoader and not next(spellLoader.events), 'Hidden aura settings registered spell-load events')
+combat = true; auraContent.scripts.OnShow(auraContent)
+assert(not next(spellLoader.events), 'Combat aura settings registered events')
+combat = false; auraContent.scripts.OnShow(auraContent)
+assert(spellLoader.events.SPELL_DATA_LOAD_RESULT)
+auraContent.scripts.OnHide(auraContent)
+assert(not next(spellLoader.events), 'Closing aura settings kept metadata listeners')
 local checks = {}; for _, check in ipairs(panel._buiChecks) do checks[check._key] = check end
 local function Find(kind, text)
 	for _, object in ipairs(objects) do if object.kind == kind and object.text == text then return object end end

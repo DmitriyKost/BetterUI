@@ -137,6 +137,18 @@ beside bags, the character window and spellbook, allowing item/spell drag-and-dr
 launcher; it closes Blizzard Options when opening the independent editor.
 Escape or the close button hides the editor. Controls are built once on first
 open and reused, with hidden-panel refresh callbacks suspended.
+The editor refits to the current screen on each open; narrow displays scale
+the complete layout so fixed-width controls remain accessible. Custom Utility
+dragging keeps the moved entry selected at its final group/index, including
+when appending to another group.
+Both this editor and the Custom Utility group manager are **out-of-combat
+only**. Combat entry closes them and cancels editor dragging/focus; open
+attempts are rejected until combat ends, without building hidden controls.
+They stay closed afterward until explicitly opened. Runtime cooldown/aura
+tracking continues independently. Automatic editor refreshes are coalesced
+outside combat and skipped when hidden/in combat; reopening reads fresh data.
+CDM color-list and aura-list metadata listeners are active only while their
+settings section is visible, rather than rebuilding closed panels in combat.
 
 ---
 
@@ -333,6 +345,20 @@ Compact Party/Raid/Arena frames retain Blizzard's native health-color decisions.
 
 Optional portraitless styling for Blizzard's player, target, focus, target-of-target, focus-target, pet, party, boss, raid, and arena frames. Legacy frames use compact flat health and power bars while compact group frames retain their Blizzard-managed layout with matching textures, fonts, charcoal backgrounds, and four-pixel black borders. The Player frame's role icon is hidden. Legacy frames mirror Blizzard's damage-absorb fill with a pale blue overlay and a right-edge indicator for shields exceeding the available health-bar space, including at full health. Compact party/raid frames use matching flat blue shields, muted red heal absorbs, and small overflow indicators; Blizzard's debuff overlays render above character names. Attached Target, Focus, Boss, Pet, and Arena cast bars use the player cast bar's solid fill texture and color palette, minimalist chrome, and two-pixel borders. Non-interruptible casts render gray through Blizzard's secret-safe boolean color API. Unit binding, values, clicks, positioning, scaling, auras, and update timing remain Blizzard-owned; ornate heal-prediction artwork is suppressed on legacy frames.
 
+Damage shields that overflow the space after current health (including at full
+health) show their complete amount as a right-aligned pale-blue overlay inside
+the health bar. Shields that fit retain the normal native after-health fill.
+Native StatusBars clamp shield amounts to max health; restricted amounts and
+overflow booleans are passed directly to C setters without Lua calculations.
+Player/legacy and compact frames update through native prediction post-hooks,
+without additional polling/timers. Compact shield fills use BORDER/5 at the
+health bar's frame level, above its native BORDER/0 fill but below names/dispel
+overlays. An unreadable native absorb alpha no longer blocks creation; public
+alpha is preserved when available, otherwise the native default 1 is used.
+Native health layers are untouched, and absorb alpha restores on disable.
+`/bui absorbdebug` reports
+compact overlay creation, layering and visibility with restricted values redacted.
+
 Talking Head dialogue can be dismissed independently in outdoor world content, dungeons, raids, delves, and instanced PvP. Cancellable cinematics, cancellable in-game scenes and movies can also be skipped independently in dungeons and raids. Scene skipping requires Blizzard's CanCancelScene check and uses CancelScene; vehicle rides and non-cancellable scenes remain untouched. Ordinary scenarios retain Blizzard's default behavior.
 
 ---
@@ -402,6 +428,74 @@ appearance when styling or the feature is disabled.
 
 ---
 
+## Party Defensives
+
+**Frames & Visuals → Party Defensives** adds an opt-in selected defensive grid
+inside compact (raid-style) party-member frames. Regular party frames and raid
+groups are excluded. Choices are account-wide and
+independent of the unit-frame reskin. Presets cover all 13 classes and include
+Rogue **Cloak of Shadows, Evasion and Feint**, selected by default. Pick a class,
+toggle individual effects, or use **Select all / Select none** for that class.
+The built-in list is audited against **12.1.5.70575** class/spec/talent data,
+with explicit cast-to-buff mappings. Retired talents and old variants are
+excluded; current talent-triggered effects such as Shield of Vengeance and
+Renewing Blaze retain their actual buff IDs. This is a curated current-effect
+list, not every possible racial/item/proc. Audit details and pinned sources
+are in `tests/PARTY_DEFENSIVES_1215_AUDIT.md`.
+Your combined selection applies to every party member, including externally
+applied defensives. Add missing helpful effects under **Additional spells**
+using a spell name, link or ID. These are active-buff indicators, not cooldown
+availability trackers; instant effects without a lasting buff cannot appear.
+
+With the feature enabled, enter **Edit Mode** and check **Party Frames** to see
+sample defensive rows even while solo. The preview uses selected buff icons,
+the configured size/offsets, columns/fill order and maximum icon count, plus static example duration
+labels. It shares the live artwork and does not apply/query buffs or generate
+a fake party. Native live aura containers are disabled during preview. Samples
+are cached, noninteractive, and vanish on exit/disable; combat-time exit hides
+them immediately without protected layout changes.
+
+Blizzard's secure `CustomAuraContainer` filters **HELPFUL** auras using
+`includeSpellIDs`. Its native policy expressly permits helpful-aura identity
+selection for group members, including restricted auras. BetterUI does not
+enumerate party auras, read secret spell IDs/durations, inspect private aura
+buttons, or replace Blizzard's native buff/debuff lists.
+
+**Replace Blizzard's centered defensive icon** defaults on. It suppresses only
+the compact party member's public `show-big-defensive` renderer attribute,
+without changing the global raid-frame preference. Native settings rebuilds
+are observed and suppression is reapplied outside combat. Disabling/releasing
+the feature restores the last native boolean/nil preference; combat-time
+changes defer. Normal buffs, debuffs, dispel/encounter indicators remain native;
+a defensive may still qualify for a normal buff slot under Blizzard's filters.
+This replaces the dedicated center indicator, not all native aura slots.
+
+**Columns** (1–12) limits grid width. **Fill order** chooses **Row first**
+(across, then down) or **Column first** (down, then across). Column-first rows
+per column are `ceil(maximum icons / columns)`, so the layout never requires
+reading restricted live aura counts. Both native and Edit Mode preview use
+the same dimensions and 2-unit spacing. Defaults preserve the previous single
+row; use e.g. 3 columns with an 8-icon maximum for a compact grid. Layout edits
+defer during combat, and preview changes update immediately outside combat.
+
+**Placement** selects **Inside** (centered grid) or **Outside** (right edge).
+Icon size, maximum simultaneous icons (default 8, configurable 1–12) and offsets
+from the selected placement are adjustable. Choose size/columns appropriate
+to your party-frame dimensions. Edit Mode previews both placements. Native cooldown widgets render
+duration text; icons inherit parent visibility/alpha and do not intercept unit
+clicks. Hidden party styles and raid groups stop the corresponding containers.
+Unit reassignment uses public party tokens and the native container delegate;
+unknown tokens disable tracking until a public binding returns. Layout/filter
+edits and cleanup defer in combat. Native aura updates drive the row; there is
+no addon aura polling, ticker or per-frame callback. Size changes scale the
+same host instead of repeatedly allocating forbidden button pools. Combat and
+cross-class live testing are still required.
+Live and preview icons use one-unit black borders at their base size. Layout
+and roster refreshes reuse unchanged aura filters rather than requesting full
+native aura rebuilds; native center-setting notifications are also change-only.
+
+---
+
 ## Cooldown Manager
 
 Optional refinements for Blizzard's Cooldown Manager:
@@ -458,6 +552,10 @@ appearance, positions and global options—are independent per specialization.
 The current setup is deep-copied into a frozen character baseline for each
 spec's first visit; later edits never seed another spec. Existing profile data,
 false/zero values, and the last valid profile during login API gaps are preserved.
+Equipment-slot readiness ignores GCD-only timers: they do not desaturate a
+ready trinket or generate brief-ready notifications. Restricted GCD/enabled
+flags suppress guessed notifications while native timing is retained.
+
 The manager identifies the active spec. A switch cancels old timers/dragging,
 hides the old displays and refreshes only Custom Utility's runtime/editor.
 Combat-time structural setup waits until combat ends. Other modules retain
@@ -480,6 +578,10 @@ empty previews. Configure entries with the feature disabled if preferred.
 
 There is no separate Left/Right switch or duplicate list editor. Group boards,
 search, appearance and selected-icon glow controls live together in one manager.
+The inspector scrolls independently, keeping the search results at a usable
+height on shorter screens. Browsing scrolls to the picker; selecting an icon
+returns to its controls. The cached window refits to the available UI width
+and height when opened.
 Drag icons to reorder or transfer; **+** and empty group space append. Click
 **+** to select a group for adding entries on the right. Full destinations
 reject moves without data loss. Drop outside or close to cancel. Click an icon
