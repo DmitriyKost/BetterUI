@@ -11,6 +11,7 @@ local ranges = {
 	spellHistoryIconSize = { 24, 64 }, spellHistoryQueueSize = { 3, 12 },
 	dungeonPrepIconSize = { 24, 64 }, dungeonPrepSpacing = { 0, 16 }, customUtilityReadyGlowSeconds = { 1, 10 },
 	totemFrameFontSize = { 8, 18 },
+	talentReminderWidth = { 220, 600 },
 }
 local booleans = {
 	personalResourceHealthShowValue = true, personalResourceHealthShowPercent = true,
@@ -19,10 +20,11 @@ local booleans = {
 	customUtilityLocked = true, customUtilityShowTooltips = true, customUtilityModernPotionIcons = true,
 	cooldownManagerShowTenths = true, cooldownManagerReduceGlowAnimation = true, cooldownManagerStyleTrackedBars = true,
 	totemFrameUnlocked = true, totemFrameStyleIcons = true,
+	talentReminderLocked = true,
 }
 local anchors = { TOPLEFT = true, TOP = true, TOPRIGHT = true, LEFT = true, CENTER = true, RIGHT = true,
 	BOTTOMLEFT = true, BOTTOM = true, BOTTOMRIGHT = true }
-local points, positions = {}, { generalUtilityPosition = true, dungeonPrepPosition = true }
+local points, positions = {}, { generalUtilityPosition = true, dungeonPrepPosition = true, talentReminderPosition = true }
 for _, prefix in ipairs({ "spellHistory", "totemFrame" }) do
 	points[prefix .. "Point"], points[prefix .. "RelativePoint"] = true, true
 	ranges[prefix .. "X"], ranges[prefix .. "Y"] = { -20000, 20000 }, { -20000, 20000 }

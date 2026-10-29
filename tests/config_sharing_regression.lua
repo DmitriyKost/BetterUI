@@ -26,7 +26,13 @@ db.customUtilityLeftSize, db.customUtilityLeftColumns = 52, 1
 db.customUtilityGroups = { left = { position = { x = -300, y = -20 }, entries = { { kind = "spell", id = 1966, glow = "brief" } } }, right = { entries = {} } }
 db.enableCustomUtility, db.enableUnitFrames, db.staggerBarWidth, db.manaTeaBarWidth = true, true, 280, 260
 db.dungeonPrepSlots = { food = { itemID = 12345, buffSpellID = 456 } }
+db.enableTalentReminders, db.talentReminderRules = true, { { expectedName = "Private Build", instanceID = 123 } }
+db.talentReminderWidth, db.talentReminderPosition, db.talentReminderLocked = 420, { x = 120, y = 30 }, false
 local source = assert(sharing:Capture())
+assert(source.values.enableTalentReminders == nil and source.values.talentReminderRules == nil,
+	"Personal talent reminder rules or enable state leaked into a snapshot")
+assert(source.values.talentReminderWidth == 420 and source.values.talentReminderPosition.x == 120,
+	"Portable reminder appearance was excluded")
 assert(source.groups[1].size == 52 and source.groups[1].columns == 1 and source.groups[1].position.x == -300)
 assert(source.groups[1].entries == nil and source.values.customUtilityGroups == nil and source.values.dungeonPrepSlots == nil
 	and source.values.enableCustomUtility == nil and source.values.enableUnitFrames == nil
@@ -100,9 +106,15 @@ packets["Zbad="] = { format = "BetterUIAppearance", version = 1, profile = shari
 packets["Zbad="].profile.values.enableCustomUtility = true
 packets["Zbad="].profile.values.dungeonPrepSlots = { food = { itemID = 999 } }
 packets["Zbad="].profile.values.manaTeaBarWidth = 399
+packets["Zbad="].profile.values.talentReminderRules = { { expectedName = "Foreign Build", instanceID = 999 } }
+packets["Zbad="].profile.values.enableTalentReminders = false
 local filtered = assert(sharing:Decode("BUIA1:Zbad="))
+assert(filtered.values.talentReminderRules == nil and filtered.values.enableTalentReminders == nil,
+	"Import decoder retained private talent reminder choices")
 assert(filtered.values.enableCustomUtility == nil and filtered.values.dungeonPrepSlots == nil and filtered.values.manaTeaBarWidth == nil)
 assert(sharing:Apply(filtered) and not db.enableCustomUtility and db.customUtilityGroups.left.entries[1].id == 5277)
+assert(db.enableTalentReminders and db.talentReminderRules[1].expectedName == "Private Build",
+	"Appearance import replaced destination reminder rules or enable state")
 local invalid = packets["Zbad="]
 invalid.version = 999; assert(not sharing:Decode("BUIA1:Zbad=")); invalid.version = 1
 invalid.profile.values.generalUtilityIconSize = -100

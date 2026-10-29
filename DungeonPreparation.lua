@@ -299,12 +299,10 @@ local function EnsureRoot()
 		DB().dungeonPrepPosition = { x = x - px, y = y - py }
 		RestorePosition()
 	end)
-	local close = CreateFrame("Button", nil, root, "UIPanelCloseButton")
-	close:SetSize(Style.HEADER_HEIGHT, Style.HEADER_HEIGHT); close:SetPoint("BOTTOMRIGHT", root, "TOPRIGHT", 0, Style.HEADER_GAP)
-	close:SetScript("OnClick", function()
-		if InCombatLockdown() then return end
+	local close = Style.CloseButton(root, function()
 		Feature._active = false; Feature:RefreshSettings()
 	end)
+	close:SetPoint("BOTTOMRIGHT", root, "TOPRIGHT", 0, Style.HEADER_GAP)
 	root.Header, root.Close = handle, close
 	for index, slot in ipairs(slots) do
 		local button = CreateFrame("Button", nil, root, "SecureActionButtonTemplate")

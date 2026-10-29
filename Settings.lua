@@ -333,7 +333,7 @@ local SETTINGS_GROUPS = {
 	},
 	{
 		title = "Combat & Tracking",
-		sections = { "playerAuras", "cooldownManager", "generalUtility", "customUtility", "dungeonPreparation", "spellHistory", "mythicPlus" },
+		sections = { "playerAuras", "cooldownManager", "generalUtility", "customUtility", "dungeonPreparation", "talentReminders", "spellHistory", "mythicPlus" },
 	},
 	{
 		title = "Personal Resources & Class Tools",
@@ -2721,6 +2721,19 @@ local function BuildPanelUI(panel)
 		section:SetContentHeight(38)
 	end
 
+	if NS.Features.TalentReminders and NS.Features.TalentReminders.BuildSettings then
+		local section = CreateCollapsibleSection(panel, root, "talentReminders", "Talent reminders")
+		local refresh
+		refresh = NS.Features.TalentReminders:BuildSettings(section.Content, function() if refresh then section:SetContentHeight(refresh()) end end, CreateResourceSlider)
+		panel._buiRefreshTalentReminders = function() section:SetContentHeight(refresh()) end
+		NS.RefreshTalentReminderSettings = function()
+			if panel:IsShown() and not InCombatLockdown() then
+				if NS.Features.TalentReminders.ResetEditor then NS.Features.TalentReminders:ResetEditor() end
+				panel._buiRefreshTalentReminders()
+			end
+		end
+		panel._buiRefreshTalentReminders()
+	end
 	if NS.ConfigSharing then
 		local section = CreateCollapsibleSection(panel, root, "configSharing", "Copy profile appearance")
 		local note = section.Content:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
@@ -2753,6 +2766,7 @@ local function BuildPanelUI(panel)
 		if self._buiRefreshUnitFramesEnabledState then self._buiRefreshUnitFramesEnabledState() end
 		if self._buiRefreshChatEnabledState then self._buiRefreshChatEnabledState() end
 		if self._buiRefreshCustomUtility then self._buiRefreshCustomUtility() end
+		if self._buiRefreshTalentReminders then self._buiRefreshTalentReminders() end
 		if self._buiRefreshPartyDefensives then self._buiRefreshPartyDefensives() end
 		if self._buiRefreshDungeonPreparation then self._buiRefreshDungeonPreparation() end
 		for i = 1, #self._buiActionBarChecks do

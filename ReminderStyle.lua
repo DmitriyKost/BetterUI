@@ -9,6 +9,33 @@ local Style = {
 }
 NS.ReminderStyle = Style
 
+function Style.CloseButton(parent, onClick)
+	local button = CreateFrame("Button", nil, parent, "UIPanelCloseButton")
+	button:SetSize(Style.HEADER_HEIGHT, Style.HEADER_HEIGHT)
+	button:SetScript("OnClick", function(self)
+		if not InCombatLockdown() then onClick(self) end
+	end)
+	return button
+end
+
+function Style.Button(parent, caption, width, height)
+	local button = CreateFrame("Button", nil, parent)
+	button:SetSize(width, height or 26)
+	local background = button:CreateTexture(nil, "BACKGROUND")
+	background:SetAllPoints(button); background:SetColorTexture(0.14, 0.14, 0.14, 1)
+	button.Background = background
+	local hover = button:CreateTexture(nil, "HIGHLIGHT")
+	hover:SetAllPoints(button); hover:SetColorTexture(1, 0.82, 0.2, 0.10)
+	local text = button:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+	local inset = width <= 32 and 2 or 8
+	text:SetPoint("LEFT", inset, 0); text:SetPoint("RIGHT", -inset, 0)
+	text:SetJustifyH("CENTER"); text:SetWordWrap(false)
+	button:SetFontString(text); button:SetText(caption)
+	button:SetScript("OnEnable", function() text:SetTextColor(1, 1, 1) end)
+	button:SetScript("OnDisable", function() text:SetTextColor(0.5, 0.5, 0.5) end)
+	return button
+end
+
 function Style.Text(parent, font)
 	local text = parent:CreateFontString(nil, "OVERLAY", font or "SystemFont_NamePlateCastBar")
 	text:SetShadowOffset(0, 0)

@@ -23,6 +23,8 @@ BlackOxStatueRemoval.lua
 ReminderStyle.lua
 RoguePoisonReminder.lua
 DungeonPreparation.lua
+TalentReminders.lua
+TalentRemindersUI.lua
 HealthBar.lua
 UnitFrames.lua
 PartyDefensives.lua

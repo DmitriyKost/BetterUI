@@ -165,6 +165,79 @@ settings section is visible, rather than rebuilding closed panels in combat.
 
 ---
 
+## Talent Reminders
+
+**Combat & Tracking → Talent reminders** provides opt-in, display-only rules
+saved independently for each character specialization:
+
+* Pick one or more **dungeons/raids**, or one specific **raid boss**, from the
+  Adventure Guide catalogue. Click encounter rows to select/deselect them;
+  selections persist across searches, pages and Dungeon/Raid tabs. A single
+  rule can share one requirement across several dungeons and/or raids. Clear
+  removes the selection; saved-rule tooltips list every included encounter.
+* Require a specific talent from the current class/spec/hero tree, or one of
+  your **saved native talent builds**. A talent requires at least one active
+  rank. Build rules check **only the selected saved loadout's name**. Manual
+  talent edits and pending point changes do not make a matching build name
+  fail; use separate talent rules to require particular talents. A recreated
+  loadout with the same name also matches. Rename/update a rule if the expected
+  name changes. The tool does not export or compare talent allocations.
+* **Add rule**, then use **Check now** to check the current instance. Multiple
+  talent requirements can apply together; adding the same requirement updates
+  its existing rule. A boss-specific build overrides the instance-wide build.
+* Click saved rules to toggle them; **Remove** deletes them. Editing is allowed
+  while the feature is disabled without enabling reminders automatically.
+
+Instance checks run after entry, ready checks, talent changes and combat exit.
+Boss context is detected before combat from readable target/focus/boss names.
+When names are restricted or no boss is targeted, choose **Upcoming boss** in
+settings while inside the raid. That choice clears on leaving or ending an
+encounter. No boss identity is guessed from hidden information. All difficulty
+levels use the same rule.
+
+The editor uses two visible icon lists: encounters on the left, talents or
+saved builds on the right. **Typing filters results immediately**; click a
+result to select it, then **Add reminder**. There is no search/choose button
+step. Both lists reuse five rows with pagination, filter cached data while
+typing, and highlight the selection. Raid-boss mode drills into the chosen
+raid's boss list; **Back** returns to raids. Adventure Guide artwork and spell
+tooltips provide context. Talent-list refreshes are coalesced and listen only
+while the section is visible, with combat/hidden callbacks skipped.
+
+Gold-underlined context/requirement tabs switch each list. **Position & size**
+expands the optional placement controls, leaving them out of the main selection
+flow. Saved cards show their enabled state and a separate Remove action.
+
+Warnings are compact clickable icon/text rows with outlined/shadowed text,
+without an opaque card, colored stripe, or hover background.
+They show the current encounter's artwork/name even for a multi-instance rule.
+The compact shared **TALENTS** header remains visible, with a dismiss-all X.
+The header's single dismiss-all button shares Preparation's native close-button
+style and size through the reminder presentation helper.
+Unlocking enables dragging the header. Dungeon/raid art uses Blizzard's square journal
+search portrait with Blizzard's own UV crop, so its padding does not squash
+the image or make it appear small. Encounter artwork is a larger 36-unit
+square; the 28-unit talent icon shares its vertical center. Rows anchor
+only at their top corners with an explicit height, so multiple rows do not
+inherit conflicting center anchors or stretch the artwork.
+Click anywhere on a warning to open Talents. Only the header **X** dismisses
+all reminders for this context; there are no individual close buttons.
+Dismissal survives ready checks, ordinary refreshes and combat
+until the context or committed talent/config changes. **Check now** explicitly
+clears dismissal and checks again. It is session-only, not a deleted/disabled
+rule. After a Mythic+ key starts, reminders and placement previews stay hidden
+between pulls, after boss kills and across combat exits. The active-key API
+also covers loading/reloading during a run; resetting or leaving the instance
+allows checks again. **Check now** cannot bypass active-key suppression.
+Unlocking shows a dim placement
+preview even while solo; drag the header, then lock it. Width and Reset Position
+are available in settings. Talents are never
+changed automatically. Pending/staged or unavailable talent data prompts a
+recheck rather than claiming a match. Warnings hide and checks pause in combat.
+Talent snapshots are cached until native trait changes, and event bursts are
+coalesced. No polling, ticker, or per-frame work is added. Profile appearance
+copying can transfer the generic reminder layout, but never talent rules.
+
 ## Mistweaver Mana Tea
 
 **Personal Resources & Class Tools → Mistweaver: Mana Tea** adds an opt-in,

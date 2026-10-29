@@ -82,6 +82,10 @@ local defaults = {
 	roguePoisonIconSize = 36,
 	roguePoisonSpacing = 6,
 	enableDungeonPreparation = false,
+	enableTalentReminders = false,
+	talentReminderRules = {},
+	talentReminderLocked = true,
+	talentReminderWidth = 340,
 	dungeonPrepOnEntry = true,
 	dungeonPrepOnReadyCheck = true,
 	dungeonPrepLocked = true,
@@ -201,6 +205,7 @@ local CHARACTER_ENABLE_KEYS = {
 	enableTotemFrame = true,
 	enableCustomUtility = true,
 	enableDungeonPreparation = true,
+	enableTalentReminders = true,
 }
 local CHARACTER_PREFIXES = {
 	"staggerBar", "chiBar", "comboPointBar", "classResourceBar", "segmentedResourceBar",
@@ -208,6 +213,7 @@ local CHARACTER_PREFIXES = {
 	"dungeonPrep",
 	"manaTeaBar",
 	"customUtility",
+	"talentReminder",
 }
 local characterKeyCache = {}
 
@@ -230,13 +236,15 @@ local function CopySetting(value)
 	return copy
 end
 
--- These two feature families use independent spec profiles; other class tools
+-- These feature families use independent spec profiles; other class tools
 -- remain character-wide.
 local preparationKeys = { dungeonPrepPosition = true }
 local utilityKeys = {}
+local talentKeys = { talentReminderPosition = true }
 for key in pairs(defaults) do
 	if key == "enableDungeonPreparation" or key:sub(1, 11) == "dungeonPrep" then preparationKeys[key] = true end
 	if key == "enableCustomUtility" or key:sub(1, 13) == "customUtility" then utilityKeys[key] = true end
+	if key == "enableTalentReminders" or key:sub(1, 14) == "talentReminder" then talentKeys[key] = true end
 end
 
 local function CurrentSpecialization()
@@ -311,19 +319,22 @@ local function InitializeCharacterSettings(account)
 		Activate()
 		return Activate, function() return profile end, function() return specID, specName end
 	end
-	local preparation, utility
+	local preparation, utility, talents
 	NS.RefreshDungeonPreparationProfile, preparation, NS.GetDungeonPreparationSpecialization = SpecProfiles("preparationSpecializations", preparationKeys)
 	NS.RefreshCustomUtilityProfile, utility, NS.GetCustomUtilitySpecialization = SpecProfiles("utilitySpecializations", utilityKeys)
+	NS.RefreshTalentReminderProfile, talents = SpecProfiles("talentReminderSpecializations", talentKeys)
 	-- Existing modules keep one DB interface; saved account data contains only
 	-- raw account keys, and WoW persists the character table separately.
 	setmetatable(account, {
 		__index = function(_, key)
+			if talentKeys[key] then return talents()[key] end
 			if preparationKeys[key] then return preparation()[key] end
 			if utilityKeys[key] then return utility()[key] end
 			if IsCharacterSetting(key) then return character[key] end
 		end,
 		__newindex = function(self, key, value)
-			if preparationKeys[key] then preparation()[key] = value
+			if talentKeys[key] then talents()[key] = value
+			elseif preparationKeys[key] then preparation()[key] = value
 			elseif utilityKeys[key] then utility()[key] = value
 			elseif IsCharacterSetting(key) then character[key] = value
 			else rawset(self, key, value) end
@@ -348,6 +359,11 @@ f:SetScript("OnEvent", function(_, event, addon)
 			if NS.SaveConfigSnapshot then NS.SaveConfigSnapshot() end
 			local preparationChanged = NS.RefreshDungeonPreparationProfile()
 			local utilityChanged = NS.RefreshCustomUtilityProfile and NS.RefreshCustomUtilityProfile()
+			local talentsChanged = NS.RefreshTalentReminderProfile and NS.RefreshTalentReminderProfile()
+			if talentsChanged then
+				local feature = NS.Features.TalentReminders
+				if feature and feature.RefreshSpecialization then feature:RefreshSpecialization() end
+			end
 			if preparationChanged then
 				local feature = NS.Features.DungeonPreparation
 				if feature and feature.RefreshSpecialization then feature:RefreshSpecialization() end
@@ -432,6 +448,7 @@ function NS.ApplySettings()
 	ApplyFeature("ChatStyle", db.enableChatStyle)
 	ApplyFeature("PlayerAuraTooltip", db.enablePlayerAuraTooltip)
 	ApplyFeature("DungeonPreparation", db.enableDungeonPreparation)
+	ApplyFeature("TalentReminders", db.enableTalentReminders)
 	ApplyFeature("SocialFriends", db.enableSocialFriendClassColors or db.socialFriendClassIcons)
 	ApplyFeature("StatueKill", db.enableStatueKill)
 	ApplyFeature("RoguePoisonReminder", db.enableRoguePoisonReminder)
