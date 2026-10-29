@@ -993,6 +993,7 @@ function Feature:OpenEditor()
 	window:SetScript("OnHide", function(self)
 		self:UnregisterEvent("PLAYER_REGEN_DISABLED"); self:StopMovingOrSizing()
 		search:ClearFocus(); Cancel()
+		if NS.SaveConfigSnapshot then NS.SaveConfigSnapshot() end
 	end)
 	window:SetScript("OnEvent", function(self) self:Hide() end)
 	self.editorRefresh = state.refresh

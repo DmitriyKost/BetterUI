@@ -324,6 +324,10 @@ local LEGACY_SECTION_KEYS = {
 
 local SETTINGS_GROUPS = {
 	{
+		title = "Configuration",
+		sections = { "configSharing" },
+	},
+	{
 		title = "Frames & Visuals",
 		sections = { "unitFrames", "partyDefensives", "playerCastBar", "bossAbilities", "damageMeter", "objectiveTracker", "totemFrame", "chat", "actionBars", "social" },
 	},
@@ -2717,6 +2721,16 @@ local function BuildPanelUI(panel)
 		section:SetContentHeight(38)
 	end
 
+	if NS.ConfigSharing then
+		local section = CreateCollapsibleSection(panel, root, "configSharing", "Copy profile appearance")
+		local note = section.Content:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+		note:SetPoint("TOPLEFT", 16, -4); note:SetPoint("RIGHT", -16, 0); note:SetHeight(54); note:SetJustifyH("LEFT")
+		note:SetText("Copy portable layouts and visuals from a saved character/spec, or use Import / Export strings to share them. Abilities, items, buffs and enable switches are preserved. Account-wide styling is already shared locally.")
+		local open = CreateFrame("Button", nil, section.Content, "UIPanelButtonTemplate")
+		open:SetSize(280, 28); open:SetPoint("TOPLEFT", 16, -66); open:SetText("Copy appearance from another profile")
+		open:SetScript("OnClick", function() NS.ConfigSharing:OpenWindow() end)
+		section:SetContentHeight(104)
+	end
 	BuildSettingsLayout(panel, root)
 	panel._buiRefreshSectionLayout()
 
@@ -2795,6 +2809,7 @@ local function OpenStandaloneSettings()
 		if NS.Print then NS.Print("Settings are unavailable during combat.") end
 		return
 	end
+	if NS.ConfigSharing and NS.ConfigSharing.CloseWindow then NS.ConfigSharing:CloseWindow() end
 	if not standaloneWindow then
 		local window = CreateFrame("Frame", "BetterUIOptionsFrame", UIParent)
 		window:Hide()
@@ -2826,6 +2841,7 @@ local function OpenStandaloneSettings()
 		end)
 		window:SetScript("OnHide", function(self)
 			self:UnregisterEvent("PLAYER_REGEN_DISABLED"); self:StopMovingOrSizing(); panel:Hide()
+			if NS.SaveConfigSnapshot then NS.SaveConfigSnapshot() end
 		end)
 		window:SetScript("OnEvent", function(self) self:Hide() end)
 		UISpecialFrames[#UISpecialFrames + 1] = "BetterUIOptionsFrame"
@@ -2840,6 +2856,7 @@ local function OpenStandaloneSettings()
 end
 NS.OpenSettings = OpenStandaloneSettings
 NS.IsSettingsOpen = function() return standaloneWindow and standaloneWindow:IsShown() or false end
+NS.CloseSettings = function() if standaloneWindow then standaloneWindow:Hide() end end
 
 local function RegisterSettingsCategory()
 	if not Settings or not Settings.RegisterCanvasLayoutCategory or not Settings.RegisterAddOnCategory then

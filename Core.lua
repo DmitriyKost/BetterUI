@@ -345,6 +345,7 @@ f:SetScript("OnEvent", function(_, event, addon)
 		preparationRefreshQueued = true
 		C_Timer.After(0, function()
 			preparationRefreshQueued = false
+			if NS.SaveConfigSnapshot then NS.SaveConfigSnapshot() end
 			local preparationChanged = NS.RefreshDungeonPreparationProfile()
 			local utilityChanged = NS.RefreshCustomUtilityProfile and NS.RefreshCustomUtilityProfile()
 			if preparationChanged then
@@ -356,6 +357,8 @@ f:SetScript("OnEvent", function(_, event, addon)
 				local feature = NS.Features.CustomUtility
 				if feature and feature.RefreshSpecialization then feature:RefreshSpecialization() end
 			end
+			if (preparationChanged or utilityChanged) and NS.SaveConfigSnapshot then NS.SaveConfigSnapshot() end
+			if (preparationChanged or utilityChanged) and NS.RefreshConfigSharingWindow then NS.RefreshConfigSharingWindow() end
 		end)
 		return
 	end

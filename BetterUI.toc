@@ -9,6 +9,8 @@
 ## X-BetterUI-Character-Settings: 1
 
 Core.lua
+ConfigSharing.lua
+ConfigSharingUI.lua
 Settings.lua
 TalkingHead.lua
 Cinematics.lua

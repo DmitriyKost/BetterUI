@@ -184,6 +184,50 @@ cleanup defer during combat, with immediate alpha suppression when disabled.
 Enabling explicitly requests the PRD master switch/visibility without turning
 health or power components on; routine reloads do not override hidden choices.
 
+## Copy Profile Appearance
+
+Open **`/bui → Configuration → Copy profile appearance`**. Select a saved
+character/spec from the compact list, then choose **Copy appearance & reload**.
+The destination and copied settings are summarized in the same window.
+
+Only class/spec-independent visuals and BetterUI layouts are copied: shared
+resource-bar dimensions, Utility display sizes/spacing/positions, Spell History
+layout, preparation-reminder layout, Totem presentation, and CDM readability.
+Abilities, items, buff lists, per-spell colors, class-specific tools (such as
+Stagger or Mana Tea), and feature-enable switches remain unchanged, even when
+copying within the same class/spec. Account-wide styling is already shared.
+
+Custom Utility groups match by display order. Their destination entries,
+visibility choices and extra groups are preserved; additional source layouts
+create empty groups. Other characters and inactive spec profiles are unchanged.
+
+Sources are saved appearance snapshots, not direct reads of other characters'
+files. Log into each source character/spec once to register it. They update on
+settings changes/close, spec changes and logout. Login placeholders without a
+specialization are not listed. Existing source snapshots retain their portable
+appearance only.
+
+For sharing between installations, use the secondary **Import / Export strings**
+button to switch pages in the **same window**. **Back to profiles** returns to
+the source list. **Export current** selects a `BUIA1:` appearance string for Ctrl+C.
+Paste it on the destination, choose **Read import** to review the source and
+destination, then **Import & reload**. Strings contain the same portable
+character/spec appearance as local copying, never tracked abilities, items,
+buff selections, feature switches, or class-bound tool settings. Blizzard's
+native CBOR/base64 APIs encode data; pasted text is not executed as Lua.
+Invalid/oversized payloads are rejected before writes, and editing the text
+invalidates a previously read import. The page is cached and combat-blocked
+with the profile copier; no overlapping transfer dialog is created. The
+appearance window has an opaque background, and the main BetterUI editor
+closes when it opens (and vice versa). No compatibility modes or scope
+selectors return.
+
+Blizzard Edit Mode layouts, bindings, CVars and other addons' settings are not
+copied; use Blizzard's own sharing for native frame placement. The cached
+window uses flat charcoal rows, a gold selection marker, paging only when
+needed, and screen-size fitting. Combat closes/blocks the window. No polling
+or repeating snapshot timer is added.
+
 ## Social Window
 
 Class-colors online WoW character names in Blizzard's Friends and Social windows. BattleTags, offline entries, and characters without reliable class data retain Blizzard's native colors. Both legacy and newer Social UI layouts are supported.
