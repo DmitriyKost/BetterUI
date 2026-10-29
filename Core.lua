@@ -30,6 +30,11 @@ local defaults = {
 	partyDefensiveOffsetX = 0,
 	partyDefensiveOffsetY = 0,
 	enableStaggerBar = false,
+	enableManaTeaBar = false,
+	manaTeaBarWidth = 200,
+	manaTeaBarHeight = 14,
+	manaTeaBarFontSize = 12,
+	manaTeaBarOffsetY = 0,
 	staggerBarWidth = 200,
 	staggerBarHeight = 14,
 	staggerBarFontSize = 12,
@@ -189,6 +194,7 @@ end
 
 local CHARACTER_ENABLE_KEYS = {
 	enableStaggerBar = true, enableChiBar = true, enableComboPointBar = true,
+	enableManaTeaBar = true,
 	enableClassResourceBar = true, enablePersonalResourceBars = true,
 	enableCooldownManager = true, enableGeneralUtility = true, enableSpellHistory = true,
 	enableRoguePoisonReminder = true, enableStatueKill = true,
@@ -200,6 +206,7 @@ local CHARACTER_PREFIXES = {
 	"staggerBar", "chiBar", "comboPointBar", "classResourceBar", "segmentedResourceBar",
 	"personalResource", "cooldownManager", "generalUtility", "spellHistory", "roguePoison", "totemFrame",
 	"dungeonPrep",
+	"manaTeaBar",
 	"customUtility",
 }
 local characterKeyCache = {}
@@ -410,6 +417,7 @@ function NS.ApplySettings()
 	end
 
 	ApplyFeature("StaggerBar", db.enableStaggerBar)
+	ApplyFeature("ManaTeaBar", db.enableManaTeaBar)
 	ApplyFeature("ChiBar", db.enableChiBar)
 	ApplyFeature("ComboPointBar", db.enableComboPointBar)
 	ApplyFeature("ClassResourceBar", db.enableClassResourceBar)

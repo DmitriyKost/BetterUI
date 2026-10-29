@@ -165,6 +165,25 @@ settings section is visible, rather than rebuilding closed panels in combat.
 
 ---
 
+## Mistweaver Mana Tea
+
+**Personal Resources & Class Tools → Mistweaver: Mana Tea** adds an opt-in,
+character-specific stack bar bottom-aligned inside the Personal Resource Display,
+like the Stagger replacement. Stacks are centered and the remaining buff
+duration is right-aligned. Width, height, text size and bottom inset are independent of Stagger and segmented
+resources. It activates only in Mistweaver and inherits PRD visibility/position.
+It tracks the Mana Tea stack buff (115867), not the channel cooldown.
+
+Blizzard's `CustomAuraContainer` application bar, count and duration renderers own the
+restricted aura data. BetterUI does not query, compare or calculate stacks.
+The maximum comes from client spell data when readable and remains cached
+during restrictions. Initial setup waits if that metadata is unavailable.
+An absent buff leaves an empty charcoal bar; single stacks have a numeric count.
+No aura polling, Lua `OnUpdate`, or retry ticker is added. Layout changes and
+cleanup defer during combat, with immediate alpha suppression when disabled.
+Enabling explicitly requests the PRD master switch/visibility without turning
+health or power components on; routine reloads do not override hidden choices.
+
 ## Social Window
 
 Class-colors online WoW character names in Blizzard's Friends and Social windows. BattleTags, offline entries, and characters without reliable class data retain Blizzard's native colors. Both legacy and newer Social UI layouts are supported.

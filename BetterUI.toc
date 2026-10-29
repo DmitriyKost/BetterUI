@@ -15,6 +15,7 @@ Cinematics.lua
 PersonalResourceDisplay.lua
 PersonalResourceBars.lua
 StaggerBar.lua
+ManaTeaBar.lua
 ClassResourceBars.lua
 BlackOxStatueRemoval.lua
 ReminderStyle.lua

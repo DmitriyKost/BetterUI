@@ -333,7 +333,7 @@ local SETTINGS_GROUPS = {
 	},
 	{
 		title = "Personal Resources & Class Tools",
-		sections = { "continuousResources", "segmentedResources", "brewmaster", "rogue" },
+		sections = { "continuousResources", "segmentedResources", "brewmaster", "manaTea", "rogue" },
 	},
 	{
 		title = "Character & Utility",
@@ -659,6 +659,36 @@ local function BuildPanelUI(panel)
 		end
 		panel._buiRefreshPRDSizes()
 		section:SetContentHeight(-y + 4)
+	end
+
+	if UnitClassBase("player") == "MONK" then
+		local section = CreateCollapsibleSection(panel, root, "manaTea", "Mistweaver: Mana Tea")
+		local content, y, sliders = section.Content, -4, {}
+		local function Apply()
+			local feature = NS.Features.ManaTeaBar
+			if feature then if NS.DB.enableManaTeaBar then feature:Enable() else feature:Disable() end end
+		end
+		local check = CreateCheckbox(content, "Show Mana Tea stacks as a bar", "Mistweaver only. Blizzard renders the actual buff stacks and count. Bottom-aligned inside the Personal Resource Display; no cooldown or cast-charge tracking.", "enableManaTeaBar", y, nil, function()
+			local feature = NS.Features.ManaTeaBar
+			if NS.DB.enableManaTeaBar and feature then feature:RequestPrerequisites() end
+			Apply(); panel._buiRefreshManaTea()
+		end)
+		panel._buiChecks[#panel._buiChecks + 1] = check
+		y = ResourceNote(content, "Saved for this character. Active in Mistweaver only; follows PRD visibility/position. Empty when no Mana Tea is active. Enabling requests the PRD master switch without forcing health or power bars on.", y - 36, 48)
+		local status = content:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+		status:SetPoint("TOPLEFT", 16, y); status:SetPoint("RIGHT", -16, 0); status:SetHeight(34); status:SetJustifyH("LEFT")
+		y = y - 44
+		for _, item in ipairs({ { "manaTeaBarWidth", "Width", 100, 400, 200 }, { "manaTeaBarHeight", "Height", 6, 30, 14 },
+			{ "manaTeaBarFontSize", "Stack text size", 8, 24, 12 }, { "manaTeaBarOffsetY", "Bottom inset (upwards)", 0, 100, 0 } }) do
+			sliders[#sliders + 1] = CreateResourceSlider(content, item[1], item[2], item[3], item[4], item[5], y - 14, Apply, { targeted = true })
+			y = y - 56
+		end
+		panel._buiRefreshManaTea = function()
+			local feature = NS.Features.ManaTeaBar
+			status:SetText(feature and (feature.status or "Enable the bar to initialize it.") or "Restart WoW to load the new Mana Tea module.")
+			for _, slider in ipairs(sliders) do slider:RefreshResourceValue(NS.DB.enableManaTeaBar == true) end
+		end
+		panel._buiRefreshManaTea(); section:SetContentHeight(-y + 4)
 	end
 
 	if UnitClassBase("player") == "MONK" then
@@ -2704,6 +2734,7 @@ local function BuildPanelUI(panel)
 		end
 		if self._buiRefreshPRDSizes then self._buiRefreshPRDSizes() end
 		if self._buiRefreshStaggerEnabledState then self._buiRefreshStaggerEnabledState() end
+		if self._buiRefreshManaTea then self._buiRefreshManaTea() end
 		if self._buiRefreshSegmentedEnabledState then self._buiRefreshSegmentedEnabledState() end
 		if self._buiRefreshUnitFramesEnabledState then self._buiRefreshUnitFramesEnabledState() end
 		if self._buiRefreshChatEnabledState then self._buiRefreshChatEnabledState() end
@@ -2835,6 +2866,12 @@ end
 
 SLASH_BETTERUI1 = "/bui"
 SlashCmdList.BETTERUI = function(message)
+	if message and message:lower():match("^%s*manateadebug%s*$") then
+		local feature = NS.Features.ManaTeaBar
+		if feature and feature.PrintDiagnostics then feature:PrintDiagnostics()
+		elseif NS.Print then NS.Print("Mana Tea module is not loaded. Fully restart WoW to load the updated addon manifest.") end
+		return
+	end
 	if message and message:lower():match("^%s*absorbdebug%s*$") then
 		local feature = NS.Features.UnitFrames
 		if feature and feature.PrintAbsorbDiagnostics then feature:PrintAbsorbDiagnostics() end
