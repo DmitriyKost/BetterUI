@@ -2184,6 +2184,19 @@ local function BuildPanelUI(panel)
 				end
 			end)
 		end)
+		local alignment
+		if offensive then
+			y = y - 32
+			alignment = Button("Alignment: right", 240, 16, y, function(self)
+				MenuUtil.CreateContextMenu(self, function(_, menu)
+					for _, option in ipairs({ { "right", "Right aligned (grow left)" }, { "left", "Left aligned (grow right)" } }) do
+						local value = option[1]
+						menu:CreateRadio(option[2], function() return ((NS.DB or BetterUIDB or {}).partyOffensiveAlignment or "right") == value end,
+							Edit(function() local db = NS.DB or BetterUIDB; if db.partyOffensiveAlignment ~= value then db.partyOffensiveAlignment = value; Changed() end end))
+					end
+				end)
+			end)
+		end
 		y = ResourceNote(content, "Row first fills across your columns, then down. Column first fills down, then across; rows per column = maximum icons divided by columns, rounded up. Both layouts appear in Edit Mode's Party Frames preview.", y - 34, 56)
 		y = ResourceHeading(content, offensive and "Damage-buff selection" or "Defensive selection", y - 8)
 		local chooseClass = Button("Rogue", 200, 16, y, function(self)
@@ -2217,6 +2230,10 @@ local function BuildPanelUI(panel)
 			local currentPlacement = db[prefix .. "Placement"] or (offensive and "left" or "inside")
 			placement:SetText("Placement: " .. (currentPlacement == "left" and "left of frame" or currentPlacement == "outside" and "right of frame" or "inside frame"))
 			placement:SetEnabled(db[enableKey] and true or false)
+			if alignment then
+				alignment:SetText("Alignment: " .. (db.partyOffensiveAlignment == "left" and "left" or "right"))
+				alignment:SetEnabled(db[enableKey] and true or false)
+			end
 			if replace then SetCheckboxEnabled(replace, db[enableKey] and true or false) end
 			local className = "Additional spells"
 			for _, class in ipairs(feature.classes) do if class[1] == selected then className = (LOCALIZED_CLASS_NAMES_MALE and LOCALIZED_CLASS_NAMES_MALE[selected]) or class[2] end end
@@ -2269,7 +2286,7 @@ local function BuildPanelUI(panel)
 		local scope
 		y, scope = ResourceNote(content, feature:GetScopeText() .. " Manage groups, entries, appearance and glow settings in one editor. Unlock to move displays in-game.", y, 52)
 		Check("Lock group positions", "Hides drag headers and empty preview slots. Existing entries still show cooldowns and glows.", "customUtilityLocked", true)
-		Check("Show icon tooltips", "Allows hover tooltips on custom utility icons. The displays remain click-through and never cast/use anything.", "customUtilityShowTooltips", true)
+		Check("Show icon tooltips", "Allows hover tooltips on custom utility icons. Native contextual pings work independently of this option. Normal clicks pass through and never cast/use anything.", "customUtilityShowTooltips", true)
 		Check("Use Midnight potion icons", "Uses Silvermoon Health Potion and Light's Potential artwork for generic Health/Combat potion categories. Uncheck to restore Blizzard's generic icons. Cooldown tracking is unchanged.", "customUtilityModernPotionIcons", true)
 		local briefDuration = CreateResourceSlider(content, "customUtilityReadyGlowSeconds", "Brief ready glow (seconds)", 1, 10, 3, y - 10, Changed, { targeted = true })
 		y = y - 62

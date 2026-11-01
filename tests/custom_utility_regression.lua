@@ -66,7 +66,15 @@ local function Object(parent)
 		function animation:Stop() self.playing = false end
 		return animation
 	end
-	function o:SetAttribute() error("Display created secure/click action") end
+	function o:SetAttribute(key, value)
+		assert(key == "ping-receiver" and type(value) == "boolean", "Display created secure/click action")
+		assert(not combat, "Ping receiver attributes changed in combat")
+		self.attributes = self.attributes or {}; self.attributes[key] = value
+	end
+	function o:ClearAttribute(key)
+		assert(key == "ping-receiver" and not combat, "Display cleared a secure action or changed ping attributes in combat")
+		self.attributes = self.attributes or {}; self.attributes[key] = nil
+	end
 	return setmetatable(o, { __index = function(_, key)
 		if key:match("^Set") or key:match("^AddMask") or key:match("^RegisterForDrag")
 			or key:match("^StartMoving") or key:match("^StopMoving") then return function() end end
@@ -114,6 +122,7 @@ local env = setmetatable({
 	GetInventoryItemCooldown = function(unit, slot) assert(unit == "player"); return unpack(itemCooldowns[inventory[slot]] or { 0, 0, true }) end,
 	wipe = function(t) for key in pairs(t) do t[key] = nil end end,
 	hooksecurefunc = function() error("Display hooked Blizzard frame/animation") end,
+	C_PingSecure = setmetatable({}, { __index = function() return function() error("Display sent a protected ping directly") end end }),
 	Enum = { SpellBookSpellBank = { Player = 0 }, SpellBookItemType = { Spell = 1 } },
 	C_Item = {
 		GetItemNameByID = function(id) return id == 999 and nil or ("Item " .. id) end,
@@ -152,6 +161,27 @@ feature:UpdateEntry("left", 2, { glow = "combatReady" })
 ns.DB.enableCustomUtility = true; feature:RefreshSettings()
 local left, right = feature.groups.left, feature.groups.right
 local potion, spell = left.slots[1], left.slots[2]
+local function AssertPing(slot, field, id)
+	assert(slot.frame:GetAllowRadialWheel() == false, "Spell/item icon enables the world radial wheel")
+	assert(slot.frame:GetIsPingable() == (field ~= nil), "Wrong native ping eligibility")
+	local info = slot.frame:GetTargetInfo()
+	if field then
+		assert(info[field] == id, "Ping identifies the wrong entry")
+		local count = 0; for _ in pairs(info) do count = count + 1 end
+		assert(count == 1, "Ping includes stale or unnecessary target metadata")
+		info[field] = -1
+		assert(slot.frame:GetTargetInfo()[field] == id, "Native ping caller can mutate our entry metadata")
+	else assert(next(info) == nil, "Invalid or hidden entry still exports a ping target") end
+	assert(not slot.frame.mouse and slot.frame.click == false and not slot.frame.scripts.OnClick,
+		"Ping support intercepted ordinary icon clicks")
+end
+assert(potion.frame.attributes["ping-receiver"] and spell.frame.attributes["ping-receiver"])
+AssertPing(potion, "itemID", 100); AssertPing(spell, "spellID", 11)
+AssertPing(right.slots[4]); assert(right.slots[4].frame.attributes["ping-receiver"] == nil, "Placeholder intercepts world pings")
+local pingEntry = spell.entry
+spell.entry = { kind = "spell", id = secret }; AssertPing(spell)
+spell.entry = { kind = "category", id = 123456 }; AssertPing(spell)
+spell.entry = pingEntry
 assert(potion.icon.texture == 1100 and potion.count.text == 3 and potion.glowHost.alpha == 1)
 assert(spell.icon.texture == 2011 and spell.glowHost.alpha == 0)
 assert(not potion.frame.mouse and not potion.frame.motion and potion.frame.click == false and not potion.frame.scripts.OnClick)
@@ -160,6 +190,7 @@ potion.frame.scripts.OnEnter()
 assert(potion.frame.motion and env.GameTooltip.owner == potion.frame and env.GameTooltip.itemID == 100)
 ns.DB.customUtilityShowTooltips = false; feature:RefreshSettings()
 assert(not potion.frame.motion and not env.GameTooltip.owner)
+AssertPing(potion, "itemID", 100); AssertPing(spell, "spellID", 11)
 assert(left.host.width == 84 and left.host.height == 84 and right.slots[4].frame.alpha == 0.35)
 assert(potion.cooldown.scripts.OnCooldownDone and driver.events.SPELL_UPDATE_COOLDOWN)
 assert(left.host.points[1][2] == env.EssentialCooldownViewer and left.host.points[1][1] == "RIGHT")
@@ -173,10 +204,12 @@ normal[11] = Duration(secret)
 driver.scripts.OnEvent(driver, "SPELL_UPDATE_COOLDOWN"); Drain()
 assert(spell.glowHost.alpha == secret, "Secret readiness was interpreted instead of passed directly to native alpha")
 assert(spell.icon.desaturated == secret, "Secret cooldown state was not forwarded to native desaturation")
+AssertPing(spell, "spellID", 11) -- Identity is public even when cooldown data is restricted.
 now = 121; potion.cooldown.scripts.OnCooldownDone(); Drain()
 assert(potion.glowHost.alpha == 1, "Expired item cooldown did not restore ready glow without an event")
 counts[100] = 0; driver.scripts.OnEvent(driver, "BAG_UPDATE_DELAYED"); Drain()
 assert(potion.glowHost.alpha == 0 and potion.icon.desaturated and potion.count.text == 0)
+AssertPing(potion, "itemID", 100) -- Native ping validation handles item availability.
 counts[100] = 3; itemCooldowns[100] = { 0, 0, false }
 driver.scripts.OnEvent(driver, "BAG_UPDATE_COOLDOWN"); Drain()
 assert(potion.glowHost.alpha == 0, "Combat-locked consumable falsely glows ready")
@@ -210,6 +243,7 @@ feature:MoveEntry("left", 1, 1)
 assert(feature:GetGroup("left").entries[2].id == 100)
 feature:RemoveEntry("left", 1)
 assert(#feature:GetGroup("left").entries == 1 and left.slots[1].entry.id == 100 and not left.slots[2].frame.shown)
+AssertPing(left.slots[1], "itemID", 100); AssertPing(left.slots[2])
 local bag = feature:GetBagItems()
 local picked = {}; for _, item in ipairs(bag) do picked[item.id] = item end
 assert(#bag == 3 and picked[100] and picked[13].kind == "slot" and picked[13].equipped and picked[14].kind == "slot")
@@ -221,6 +255,7 @@ assert(trinket.entry.id == 200 and not trinket.icon.desaturated and trinket.glow
 	"Equipped item with no bag copy is unavailable")
 assert(feature:TrackEntrySlot("right", 1, 13) and trinket.entry.kind == "slot" and trinket.entry.glow == "ready")
 assert(trinket.icon.texture == 1200 and trinket.count.text == "" and trinket.glowHost.alpha == 1)
+AssertPing(trinket, "itemID", 200)
 ns.DB.customUtilityShowTooltips = true; feature:RefreshSettings(); trinket.frame.scripts.OnEnter()
 assert(env.GameTooltip.slotID == 13)
 ns.DB.customUtilityShowTooltips = false; feature:RefreshSettings()
@@ -230,14 +265,17 @@ assert(trinket.cooldown.duration == 60 and trinket.icon.desaturated and trinket.
 feature:UpdateEntry("right", 1, { glow = "brief" })
 local beforeSwapTimers = #timers
 combat = true
+inventory[13] = 201; AssertPing(trinket, "itemID", 201) -- Before any equipment event/refresh.
 inventory[13] = 201; driver.scripts.OnEvent(driver, "PLAYER_EQUIPMENT_CHANGED", 13); Drain()
 assert(trinket.entry.kind == "slot" and trinket.entry.id == 13 and trinket.icon.texture == 1201
 	and trinket.cooldown.duration == 0 and not trinket.icon.desaturated and trinket.glowHost.alpha == 0
 	and #timers == beforeSwapTimers, "Trinket swap kept old artwork/cooldown or manufactured a ready-transition glow")
 inventory[13] = secret; driver.scripts.OnEvent(driver, "PLAYER_EQUIPMENT_CHANGED", 13); Drain()
+AssertPing(trinket)
 assert(trinket.icon.desaturated and trinket.glowHost.alpha == 0 and trinket.cooldown.duration == 0,
 	"Restricted equipped identity was queried as an item or shown ready")
 inventory[13] = nil; driver.scripts.OnEvent(driver, "PLAYER_EQUIPMENT_CHANGED", 13); Drain()
+AssertPing(trinket)
 assert(trinket.icon.desaturated and trinket.glowHost.alpha == 0)
 inventory[13], itemCooldowns[200] = 200, nil
 driver.scripts.OnEvent(driver, "PLAYER_EQUIPMENT_CHANGED", 13); Drain()
@@ -273,6 +311,7 @@ assert(#feature:GetConsumables() == 4 and not feature:AddEntry("left", "category
 assert(feature:AddEntry("left", "category", 30))
 feature:UpdateEntry("left", 2, { glow = "ready" })
 local generic = left.slots[2]
+AssertPing(generic, "spellCategoryID", 30)
 assert(generic.icon.texture == "Interface/ICONS/inv_12_profession_alchemy_lightpotion_orange" and generic.count.text == "" and generic.glowHost.alpha == 1,
 	"Generic native category does not show ready/no-count presentation")
 local _, combatIcon = feature:GetEntryInfo("category", 4)
@@ -288,6 +327,7 @@ driver.scripts.OnEvent(driver, "SPELL_UPDATE_COOLDOWN"); Drain()
 assert(generic.cooldown.durationObject == normal[secret] and generic.glowHost.alpha == secret,
 	"Restricted native category source was interpreted rather than forwarded to duration API")
 assert(generic.icon.desaturated == secret)
+AssertPing(generic, "spellCategoryID", 30)
 ns.DB.customUtilityModernPotionIcons = false; feature:RefreshSettings()
 assert(generic.icon.texture == "Interface/ICONS/INV_POTION_54", "Native potion artwork opt-out failed")
 categorySources[30] = 12; feature:UpdateEntry("left", 2, { glow = "brief" })
@@ -321,6 +361,7 @@ combat = true; assert(#feature:GetSpells() == 0)
 driver.scripts.OnEvent(driver, "SPELL_UPDATE_COOLDOWN")
 ns.DB.enableCustomUtility = false; feature:RefreshSettings(); Drain()
 assert(not left.host.shown and not next(driver.events) and not pulse.playing, "Disabled feature retained work")
+AssertPing(potion); AssertPing(generic); AssertPing(trinket)
 assert(finalBrief.cancelled and not generic.pulse.playing, "Disabling retained brief glow timer/animation")
 local afterDisable = #objects
 driver.scripts.OnEvent(driver, "SPELL_UPDATE_COOLDOWN")
@@ -452,6 +493,7 @@ ns.DB.enableCustomUtility = true; feature:RefreshSettings()
 local liveGroup = assert(feature:AddGroup())
 assert(feature:AddEntry(liveGroup, "item", 100) and feature.groups[liveGroup].host.shown)
 feature:SetGroupLayout(liveGroup, { enabled = false }); assert(not feature.groups[liveGroup].host.shown)
+AssertPing(feature.groups[liveGroup].slots[1])
 feature:SetGroupLayout(liveGroup, { enabled = true }); assert(feature.groups[liveGroup].host.shown)
 feature:RemoveEntry(liveGroup, 1); assert(feature:RemoveGroup(liveGroup))
 assert(not feature.groups[liveGroup].host.shown, "Removed dynamic group left a live display")
@@ -469,10 +511,12 @@ combat = true; feature:RefreshSpecialization()
 assert(oldProfileTimer.cancelled and not editor.ghost.shown and not next(editor.release.events)
 	and not left.host.shown and feature._pending and left.slots[1].entry == nil,
 	"Spec switch retained old timer/drag/runtime during deferred setup")
+AssertPing(left.slots[1])
 combat = false; driver.scripts.OnEvent(driver, "PLAYER_REGEN_ENABLED")
 assert(left.host.shown and left.host.points[1][4] == 120 and left.slots[1].entry.kind == "slot"
 	and left.slots[1].entry.id == 14 and left.slots[1].icon.texture == 1300 and left.slots[1].glowHost.alpha == 1,
 	"New specialization did not restore its position and equipment-slot tracking")
+AssertPing(left.slots[1], "itemID", 300)
 oldProfileTimer.callback(); assert(left.slots[1].glowHost.alpha == 1)
 assert(not editor.window.shown, "Spec switch in combat retained settings window")
 feature:OpenEditor()

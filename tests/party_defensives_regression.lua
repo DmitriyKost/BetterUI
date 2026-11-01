@@ -16,8 +16,10 @@ local function Object(parent)
 	function object:SetScale(scale) assert(not combat); self.scale = scale end
 	function object:SetHeight(value) self.height = value end
 	function object:SetWidth(value) self.width = value end
+	function object:SetSize(width, height) self.width, self.height = width, height end
 	function object:SetColorTexture(...) self.color = { ... } end
 	function object:SetFlowLayoutAxis(axis) assert(not combat); self.axis = axis end
+	function object:SetFlowLayoutAnchorPoint(point) assert(not combat); self.flowAnchor = point end
 	function object:SetFlowLayoutMaximumLineSize(limit) assert(not combat); self.lineLimit = limit end
 	function object:SetFlowLayoutGrowthDirection(x, y) assert(not combat); self.growth = { x, y } end
 	function object:CreateTexture() return Object(self) end
@@ -63,7 +65,7 @@ local env = setmetatable({
 	end,
 	CompactPartyFrameMember1 = first,
 	EditModeManagerFrame = { IsEditModeActive = function() return editing end },
-	AnchorUtil = { FlowLayoutAxis = { Horizontal = 1, Vertical = 2 }, FlowDirection = { Right = 1, Down = -1 } },
+	AnchorUtil = { FlowLayoutAxis = { Horizontal = 1, Vertical = 2 }, FlowDirection = { Right = 1, Left = -1, Down = -1 } },
 	C_Timer = { After = function(_, callback) callbacks[#callbacks + 1] = callback end,
 		NewTicker = function() error("Unnecessary party polling") end },
 	C_AddOns = { IsAddOnLoaded = function() return true end },
@@ -265,6 +267,9 @@ assert(damage ~= display and damage.container ~= container and damage.container.
 assert(damage.host.point[1] == "TOPLEFT" and damage.host.point[3] == "TOPLEFT" and damage.host.point[4] < 0,
 	"Offensive display does not default to the left")
 assert(damage.container.axis == env.AnchorUtil.FlowLayoutAxis.Vertical or damage.container.flowAxis == env.AnchorUtil.FlowLayoutAxis.Vertical)
+assert(damage.container.flowAnchor == "TOPRIGHT" and damage.container.growth[1] == -1
+	and damage.container.point[1] == "TOPRIGHT" and damage.container.point[3] == "TOPRIGHT",
+	"Offensive icons do not default to the edge nearest the party frame")
 assert(first.attributes["show-big-defensive"] and first.rendererUpdates == nativeUpdates, "Offensives altered native defensive settings")
 assert(damage.container.filters.includeSpellIDs[365362] and not damage.container.filters.includeSpellIDs[365350], "Offensive filter uses Arcane Surge cast instead of buff")
 assert(damage.container.filters.includeSpellIDs[186254] and damage.container.filters.includeSpellIDs[194249])
@@ -278,8 +283,27 @@ ns.DB.enablePartyDefensives = true; feature:RefreshSettings(); Drain()
 assert(container.enabled and damage.container.enabled and first.attributes["show-big-defensive"] == false)
 editing = true; registry["EditMode.Enter"][1](); Drain()
 assert(display.preview.shown and damage.preview.shown and not container.enabled and not damage.container.enabled)
+ns.DB.partyOffensiveColumns, ns.DB.partyOffensiveMaxIcons, ns.DB.partyOffensiveFillOrder = 3, 8, "row"
+offensive:RefreshSettings(); Drain()
+assert(damage.samples[1].frame.point[1] == "TOPRIGHT" and damage.samples[1].frame.point[4] == 0
+	and damage.samples[3].frame.point[4] == -44 and damage.samples[4].frame.point[4] == 0,
+	"Right-aligned preview does not wrap from the right-hand edge")
+assert(damage.host.width == 64 and damage.container.point[3] == "TOPRIGHT")
+ns.DB.partyOffensiveAlignment = "left"; offensive:RefreshSettings(); Drain()
+assert(damage.container.flowAnchor == "TOPLEFT" and damage.container.growth[1] == 1
+	and damage.container.point[1] == "TOPLEFT" and damage.samples[3].frame.point[4] == 44,
+	"Left alignment does not restore native and preview growth")
+assert(container.flowAnchor == "TOPLEFT" and container.growth[1] == 1, "Offensive alignment changed the defensive display")
+ns.DB.partyOffensiveAlignment, ns.DB.partyOffensiveFillOrder = "right", "column"; offensive:RefreshSettings(); Drain()
+assert(damage.samples[4].frame.point[4] == -22 and damage.samples[4].frame.point[5] == 0,
+	"Right-aligned column-first preview has incorrect wrapping")
 editing = false; registry["EditMode.Exit"][1](); Drain()
 assert(container.enabled and damage.container.enabled)
+combat = true; ns.DB.partyOffensiveAlignment = "left"; offensive:RefreshSettings(); Drain()
+assert(damage.container.flowAnchor == "TOPRIGHT", "Combat alignment edit changed native aura layout immediately")
+combat = false; offensiveDriver.scripts.OnEvent(offensiveDriver, "PLAYER_REGEN_ENABLED"); Drain()
+assert(damage.container.flowAnchor == "TOPLEFT", "Deferred alignment did not apply after combat")
+ns.DB.partyOffensiveAlignment = "right"; offensive:RefreshSettings(); Drain()
 local offFilters = damage.container.filterUpdates or 0
 ns.DB.partyOffensiveOffsetY = 10; offensive:RefreshSettings(); Drain()
 assert((damage.container.filterUpdates or 0) == offFilters, "Offensive layout edit rebuilt unchanged aura filters")

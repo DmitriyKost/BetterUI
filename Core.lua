@@ -37,6 +37,7 @@ local defaults = {
 	partyOffensiveColumns = 1,
 	partyOffensiveFillOrder = "column",
 	partyOffensivePlacement = "left",
+	partyOffensiveAlignment = "right",
 	partyOffensiveOffsetX = 0,
 	partyOffensiveOffsetY = 0,
 	enableStaggerBar = false,

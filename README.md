@@ -666,6 +666,12 @@ icon size, offsets, maximum icons, columns/fill order and placement. The initial
 layout is a one-column list of up to four icons; it does not reuse or move the
 defensive grid. Settings are account-wide, and the feature defaults off.
 
+**Alignment** defaults to **Right aligned (grow left)**, keeping active icons
+against the party-frame side even with a partially filled grid. Choose
+**Left aligned (grow right)** to retain left-origin growth. This is independent
+of placement and row/column fill order, and Edit Mode previews use the same
+alignment. Defensive-grid alignment is unchanged.
+
 The curated 12.1.5 catalogue contains 27 buffs across 13 classes, including
 Zenith, Combustion, Arcane Surge, Shadow Dance, Ascendance, Power Infusion and
 Avenging Wrath. It uses actual helpful aura IDs, including separate cast/buff
@@ -815,6 +821,16 @@ Icons desaturate on active cooldowns like CDM; known usable charges retain
 color while the next charge recharges. Restricted cooldown flags are forwarded
 directly to native desaturation, never read back. **Show icon tooltips** is a
 separate checkbox, off by default; icons remain click-through.
+
+Custom Utility icons also accept **Blizzard's native contextual ping gesture**,
+independently of tooltips. Spells identify their spell, specific items identify
+their item, equipped trinket slots resolve the current item when pinged, and
+generic consumables use the same shared spell category as CDM. Normal clicks
+still pass through; these remain display-only icons, not action buttons.
+Empty previews, hidden/disabled displays and empty/restricted equipment slots
+do not supply ping targets. Blizzard decides whether a spell/item/category is
+eligible and owns sending, cooldown messages, group rules and throttling. No
+radial wheel, direct ping-sending API calls, extra events or timers are added.
 
 **Briefly when ready** glows only after becoming ready, not merely on enabling
 or refreshing the display. **Brief ready glow (seconds)** defaults to 3, with

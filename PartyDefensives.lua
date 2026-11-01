@@ -126,8 +126,10 @@ local function Layout()
 end
 local function ApplyFlow(container)
 	local columns, rows, columnFirst = Layout()
+	local right = offensive and DB().partyDefensiveAlignment ~= "left"
+	container:SetFlowLayoutAnchorPoint(right and "TOPRIGHT" or "TOPLEFT")
 	container:SetFlowLayoutAxis(columnFirst and AnchorUtil.FlowLayoutAxis.Vertical or AnchorUtil.FlowLayoutAxis.Horizontal)
-	container:SetFlowLayoutGrowthDirection(AnchorUtil.FlowDirection.Right, AnchorUtil.FlowDirection.Down)
+	container:SetFlowLayoutGrowthDirection(right and AnchorUtil.FlowDirection.Left or AnchorUtil.FlowDirection.Right, AnchorUtil.FlowDirection.Down)
 	local length = columnFirst and rows or columns
 	container:SetFlowLayoutMaximumLineSize(length * BASE_SIZE + (length - 1) * 2)
 end
@@ -167,6 +169,7 @@ local function Preview(display, spells)
 	end
 	local count = math.min(#spells, Clamp(DB().partyDefensiveMaxIcons, 1, 12, 8))
 	local columns, rows, columnFirst = Layout()
+	local right = offensive and DB().partyDefensiveAlignment ~= "left"
 	for index = 1, count do
 		local sample = display.samples[index]
 		if not sample then
@@ -183,7 +186,8 @@ local function Preview(display, spells)
 		local column, row
 		if columnFirst then column, row = math.floor((index - 1) / rows), (index - 1) % rows
 		else column, row = (index - 1) % columns, math.floor((index - 1) / columns) end
-		sample.frame:ClearAllPoints(); sample.frame:SetPoint("TOPLEFT", display.preview, "TOPLEFT", column * (BASE_SIZE + 2), -row * (BASE_SIZE + 2))
+		local point = right and "TOPRIGHT" or "TOPLEFT"
+		sample.frame:ClearAllPoints(); sample.frame:SetPoint(point, display.preview, point, (right and -1 or 1) * column * (BASE_SIZE + 2), -row * (BASE_SIZE + 2))
 		sample.frame:Show()
 	end
 	for index = count + 1, #display.samples do display.samples[index].frame:Hide() end
@@ -294,6 +298,8 @@ local function Refresh()
 					-- Scale the addon-owned host instead of rebuilding forbidden
 					-- aura-button pools for every size-slider step.
 					local scale = Clamp(DB().partyDefensiveIconSize, 12, 36, 20) / BASE_SIZE
+					local columns, rows = Layout()
+					display.host:SetSize(columns * (BASE_SIZE + 2) - 2, rows * (BASE_SIZE + 2) - 2)
 					display.host:SetScale(scale)
 					display.host:ClearAllPoints()
 					local x = Clamp(DB().partyDefensiveOffsetX, -200, 200, 0) / scale
@@ -314,6 +320,10 @@ local function Refresh()
 					end
 					display.container:SetAuraGroupMaxFrameCount(group, Clamp(DB().partyDefensiveMaxIcons, 1, 12, 8))
 					ApplyFlow(display.container)
+					-- Anchor the native container's actual content to the chosen
+					-- edge of our reserved grid; no restricted aura-count reads.
+					local point = offensive and DB().partyDefensiveAlignment ~= "left" and "TOPRIGHT" or "TOPLEFT"
+					display.container:ClearAllPoints(); display.container:SetPoint(point, display.host, point)
 					display.host:Show()
 					if samples and visible then Preview(display, samples)
 					elseif display.preview then display.preview:Hide() end

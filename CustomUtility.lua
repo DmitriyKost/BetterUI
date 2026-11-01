@@ -301,6 +301,22 @@ local function StartBrief(slot)
 	slot.flashTimer = timer
 end
 
+local function GetPingTarget(slot)
+	if not Feature._enabled or not slot.frame:IsVisible() then return end
+	local entry = slot.entry
+	if not entry or not Number(entry.id) or entry.id < 1 or entry.id > 2147483647 or entry.id ~= math.floor(entry.id) then return end
+	if entry.kind == "slot" then
+		if not slotNames[entry.id] then return end
+		-- Resolve equipment at the gesture, not from a possibly stale layout
+		-- or cooldown snapshot. Restricted/empty slots have no ping target.
+		local id = GetInventoryItemID("player", entry.id)
+		if Number(id) and id > 0 and id <= 2147483647 and id == math.floor(id) then return "itemID", id end
+	elseif entry.kind == "category" then
+		if Consumable(entry.id) then return "spellCategoryID", entry.id end
+	elseif entry.kind == "item" then return "itemID", entry.id
+	elseif entry.kind == "spell" then return "spellID", entry.id end
+end
+
 local function CreateSlot(host)
 	local frame = CreateFrame("Frame", nil, host)
 	frame:EnableMouse(false); frame:EnableMouseMotion(true)
@@ -317,6 +333,16 @@ local function CreateSlot(host)
 	local glow = glowHost:CreateTexture(nil, "OVERLAY"); glow:SetAtlas("UI-HUD-RotationHelper-ProcAltGlow"); glow:SetBlendMode("ADD")
 	glow:SetPoint("TOPLEFT", frame, "TOPLEFT", -2, 2); glow:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", 2, -2)
 	local slot = { frame = frame, icon = icon, overlay = overlay, cooldown = cooldown, count = count, glowHost = glowHost, glow = glow }
+	-- Native ping receiver contract, on our own display frame only. Blizzard's
+	-- ping binding queries these methods and handles sending/eligibility.
+	-- No normal clicks, spell casts, action-button hooks or ping API calls.
+	frame.GetIsPingable = function() return GetPingTarget(slot) ~= nil end
+	frame.GetAllowRadialWheel = function() return false end
+	frame.GetTargetInfo = function()
+		local field, id = GetPingTarget(slot)
+		if field then return { [field] = id } end
+		return {}
+	end
 	cooldown:SetScript("OnCooldownDone", function()
 		if Feature._enabled and not applying and slot.entry then slot.doneSignal = true end
 		if not updating then Queue() end
@@ -523,6 +549,8 @@ function Feature:Apply()
 				local previous, nextEntry = slot.entry, entries[index]
 				if not previous or not nextEntry or previous.kind ~= nextEntry.kind or previous.id ~= nextEntry.id or previous.glow ~= nextEntry.glow then CancelBrief(slot, true) end
 				slot.entry = entries[index] and Copy(entries[index]) or nil
+				if slot.entry then slot.frame:SetAttribute("ping-receiver", true)
+				else slot.frame:ClearAttribute("ping-receiver") end
 				slot.frame:EnableMouseMotion(DB().customUtilityShowTooltips == true)
 				if not DB().customUtilityShowTooltips and GameTooltip and GameTooltip:IsOwned(slot.frame) then GameTooltip:Hide() end
 				slot.frame:ClearAllPoints(); slot.frame:SetPoint("TOPLEFT", group.host, "TOPLEFT", ((index - 1) % columns) * (size + gap), -math.floor((index - 1) / columns) * (size + gap))
