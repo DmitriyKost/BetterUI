@@ -36,7 +36,7 @@ local function Object(_, _, _, template)
 		if name:match("^Set") or name:match("^Enable") or name:match("^Register") or name == "ClearAllPoints" or name == "StopMovingOrSizing" then return function() end end
 	end })
 end
-local opened = 0
+local shortcuts = {}
 local env = setmetatable({
 	InCombatLockdown = function() return combat end, issecretvalue = function(value) return value == secret end,
 	UnitClassBase = function() return "MONK" end, GetSpecialization = function() return 1 end,
@@ -69,12 +69,16 @@ local env = setmetatable({
 		GetDefinitionInfo = function(id) return { spellID = id + 1000 } end,
 	},
 	C_Spell = { GetSpellName = function(id) return "Talent " .. id end, GetSpellTexture = function(id) return id + 5000 end },
-	PlayerSpellsUtil = { OpenToClassTalentsTab = function() assert(not combat); opened = opened + 1 end },
+	PlayerSpellsUtil = { OpenToClassTalentsTab = function() error("Reminder opened native Talents UI") end },
+	securecallfunction = function() error("Reminder invoked a native UI wrapper") end,
+	GetBindingKey = function(action) assert(action == "TOGGLETALENTS"); return "N" end,
+	GetBindingText = function(key) return key end,
 	UIParent = Object(),
 }, { __index = _G }); env._G = env
 local function Load(path) local fn = assert(loadstring(Read(path))); setfenv(fn, env); fn("BetterUI", ns) end
 local function Drain() while #callbacks > 0 do local work = callbacks; callbacks = {}; for _, fn in ipairs(work) do fn() end end end
 Load("Core.lua"); local core = objects[#objects]; core.OnEvent(core, "ADDON_LOADED", "BetterUI"); Drain()
+ns.Print = function(message) shortcuts[#shortcuts + 1] = message end
 Load("ReminderStyle.lua")
 Load("TalentReminders.lua"); local feature, driver = ns.Features.TalentReminders, objects[#objects]
 feature:Disable(); assert(not next(driver.events) and not feature.frame)
@@ -100,7 +104,7 @@ assert(feature.dismissButton.template == "UIPanelCloseButton" and feature.dismis
 	"Reminder header doesn't share Preparation's native close button")
 assert(not feature.cards[1].close and not feature.DismissRule, "Individual reminder dismissal remains")
 for _, object in ipairs(objects) do if object.parent == feature.cards[1] then assert(object.layer ~= "HIGHLIGHT", "Hovering paints a reminder background") end end
-feature.cards[1].OnClick(); assert(opened == 1, "Background-free reminder stopped opening Talents")
+feature.cards[1].OnClick(); assert(#shortcuts == 1 and shortcuts[1]:find("with N", 1, true), "Reminder click did not report the native Talents shortcut")
 assert(feature:AddRule({ scope = "dungeon", instanceID = 1000, name = "Test Dungeon", requirement = "talent", entryID = 202, spellID = 1202, expectedName = "Second Talent" }))
 assert(#feature.lastMessages == 2)
 for _, card in ipairs(feature.cards) do
@@ -163,10 +167,10 @@ assert(feature.frame.shown and feature.cards[1].context.texCoords[1] == 0 and fe
 lastSelected = 2; feature:Check()
 target = secret; feature:Check(); assert(feature.frame.shown, "Restricted target name was guessed")
 feature:SetUpcomingBoss(500); assert(not feature.frame.shown, "Explicit upcoming boss fallback doesn't work")
-feature:OpenTalents(); assert(opened == 2)
+feature:ShowTalentShortcut(); assert(#shortcuts == 2)
 combat = true; local before = nodesRead
-driver.OnEvent(driver, "PLAYER_REGEN_DISABLED"); feature:Check(); feature:OpenTalents()
-assert(not feature.frame.shown and nodesRead == before and opened == 2)
+driver.OnEvent(driver, "PLAYER_REGEN_DISABLED"); feature:Check(); feature:ShowTalentShortcut()
+assert(not feature.frame.shown and nodesRead == before and #shortcuts == 2)
 for _ = 1, 20 do driver.OnEvent(driver, "PLAYER_TARGET_CHANGED") end; assert(#callbacks == 0)
 combat = false; driver.OnEvent(driver, "PLAYER_REGEN_ENABLED"); Drain()
 -- Both rules and enable state are independent per spec, outside the account
@@ -219,6 +223,40 @@ map, kind = 33, "party"; driver.OnEvent(driver, "ZONE_CHANGED_NEW_AREA"); Drain(
 assert(feature.frame.shown, "Leaving the key doesn't clear started-instance suppression")
 feature:Disable(); activeKey = secret; feature:Enable(); Drain(); assert(not feature.frame.shown, "Restricted active-key flag is treated as safely inactive")
 activeKey = false; driver.OnEvent(driver, "READY_CHECK"); Drain(); assert(feature.frame.shown)
+-- Avoid rules invert only the matched requirement, retain old Require rules,
+-- and allow several unwanted build names for the same dungeon.
+ns.DB.talentReminderRules = {}; map, kind, target, lastSelected = 33, "party", nil, 2
+configs[1][20] = { 201, 1 }
+local avoidTalent = { scope = "dungeon", instanceID = 1000, name = "Dungeon", requirement = "talent", entryID = 201, spellID = 1201, expectedName = "Talent 201", policy = "avoid" }
+assert(feature:AddRule(avoidTalent)); feature:Check(true)
+assert(#feature.lastMessages == 1 and feature.lastMessages[1]:find("Remove talent:", 1, true))
+configs[1][20] = { 202, 1 }; driver.OnEvent(driver, "TRAIT_NODE_CHANGED"); Drain(); assert(not feature.frame.shown)
+local avoidBuild = { scope = "dungeon", instanceID = 1000, name = "Dungeon", requirement = "build", configID = 2, expectedName = "Dungeon Build", policy = "avoid" }
+assert(feature:AddRule(avoidBuild)); assert(feature.lastMessages[1]:find("Avoid build:", 1, true))
+avoidBuild.configID, avoidBuild.expectedName = 3, "Raid Build"
+assert(feature:AddRule(avoidBuild) and #feature:GetRules() == 3, "Second avoided build replaced the first")
+lastSelected = nil; feature:Check(); assert(not feature.frame.shown, "No selected build triggers an avoided-name warning")
+lastSelected = 3; feature:Check(); assert(feature.lastMessages[1]:find("Avoid build: Raid Build", 1, true))
+avoidBuild.policy = "invalid"; assert(not feature:AddRule(avoidBuild))
+avoidBuild.policy = "require"; assert(feature:AddRule(avoidBuild) and #feature:GetRules() == 4, "Require and Avoid rules overwrite each other")
+assert(feature:AddRule({ scope = "boss", instanceID = 2000, bossID = 500, name = "Boss", requirement = "build", configID = 2, expectedName = "Dungeon Build", policy = "require" }))
+assert(feature:AddRule({ scope = "raid", instanceID = 2000, name = "Raid", requirement = "build", configID = 2, expectedName = "Dungeon Build", policy = "avoid" }))
+map, kind, target, lastSelected = 44, "raid", "Boss Creature", 2; feature:Check(true)
+assert(#feature.lastMessages == 1 and feature.lastMessages[1]:find("Avoid build: Dungeon Build", 1, true), "Boss required-build override disabled a raid-wide avoidance rule")
 feature:Disable(); assert(not feature.frame.shown and not next(driver.events))
+-- Do not call native talent/window/action APIs, even behind securecallfunction.
+-- The real client reproduced taint with that wrapper, unlike the old mock.
+local function NativeUI() error("Reminder touched native UI/action state") end
+env.TogglePlayerSpellsFrame, env.ShowUIPanel, env.RunBinding = NativeUI, NativeUI, NativeUI
+combat = false
+env.GetBindingKey = function() return "SHIFT-N" end
+env.GetBindingText = function(key) assert(key == "SHIFT-N"); return "Shift+N" end
+feature:ShowTalentShortcut(); assert(shortcuts[#shortcuts]:find("Shift+N", 1, true))
+env.GetBindingKey = function() return nil end
+feature:ShowTalentShortcut(); assert(shortcuts[#shortcuts]:find("Blizzard's Talents button", 1, true))
+env.GetBindingKey = nil; feature:ShowTalentShortcut()
+local count = #shortcuts
+combat = true; feature:ShowTalentShortcut(); assert(#shortcuts == count)
+combat = false
 assert(not Read("TalentReminders.lua"):find("OnUpdate", 1, true) and not Read("TalentReminders.lua"):find("NewTicker", 1, true))
 print("PASS talent reminders: current-tree talents, name-only builds despite edits/staging/config-ID changes, native journal crop/reset, boss precedence, multi-context dismissal, combat and spec isolation")

@@ -45,4 +45,26 @@ assert(state.powerBar.shown, 'Disabled pet hook changed the reskin')
 local specText = Section('local function GetSmallSpec(', 'local function GetPartySpec(')
 assert(specText:find('_G.PetFrameFlash, _G.PetAttackModeTexture', 1, true),
 	'Animated portrait threat/combat art is not reparented away with the portrait')
+local petHealth, otherHealth, target = {}, {}, {}
+local playerColor = { r = 0, g = 1, b = 0.6 }
+local npcColor, npcQueries = { 0.9, 0.2, 0.8 }, 0
+env.PetFrameHealthBar = petHealth
+env.UnitIsPlayer = function(unit) return unit == 'player' end
+env.UnitClassBase = function(unit) assert(unit == 'player'); return 'MONK' end
+env.C_ClassColor = { GetClassColor = function(class) assert(class == 'MONK'); return playerColor end }
+env.GetBetterBlizzBaseColor = function() npcQueries = npcQueries + 1; return unpack(npcColor) end
+function target:SetStatusBarColor(...) self.color = { ... } end
+local colorLoader = assert(loadstring(Section('local function GetClassColor(', 'local function Scrub(')
+	.. Section('local function ApplyHealthColor(', 'local function ApplyTextVisibility(')
+	.. '\nreturn ApplyHealthColor'))
+setfenv(colorLoader, env); local applyColor = colorLoader()
+applyColor(petHealth, target, 'pet')
+assert(target.color[1] == playerColor.r and target.color[2] == playerColor.g and npcQueries == 0,
+	'Pet health uses NPC/reaction color instead of its player owner class')
+npcColor = { 0.2, 0.3, 0.9 }; petHealth.unit = 'vehicle'
+applyColor(petHealth, target)
+assert(target.color[2] == playerColor.g and target.color[3] == playerColor.b and npcQueries == 0,
+	'Native pet refresh or vehicle unit changed the owner class color')
+applyColor(otherHealth, target, 'target')
+assert(npcQueries == 1 and target.color[1] == npcColor[1], 'Pet-specific color override affected another unit frame')
 print('PASS pet resource row: zero maximum collapses, usable power restores, secret preservation, sibling/disable isolation, animated portrait-art suppression')

@@ -17,6 +17,9 @@ local HIT_COMBO_TALENT_ID = 196740
 local HIT_COMBO_AURA_ID = 196741
 local HIT_COMBO_DEFAULT_SIZE = 40
 local HIT_COMBO_GAP = 4
+-- Earth Shield's ordinary and Elemental Orbit self-buff variants.
+local EARTH_SHIELD_SPELL_ID = 974
+local EARTH_SHIELD_SELF_AURA_ID = 383648
 
 -- Power Infusion
 local POWER_INFUSION_AURA_ID = 10060
@@ -104,11 +107,14 @@ editModeRefreshDriver:Hide()
 -- of attaching permanent AuraContainers to pooled item identities.
 local hotjsOverlay
 local hitComboTracker
+local earthShieldTracker
 local powerInfusionTracker
 local bloodlustTracker
 local battleResTracker
 local generalUtilityLayout
 local hitComboApplicationFormatter
+local earthShieldApplicationFormatter
+local earthShieldDurationFormatter
 local originalCountdownThresholds = setmetatable({}, { __mode = "k" })
 local originalGlowStates = setmetatable({}, { __mode = "k" })
 local steadyProcGlows = setmetatable({}, { __mode = "k" })
@@ -259,6 +265,11 @@ end
 
 local function HitComboTrackerEnabled()
 	return GetDB().cooldownManagerWindwalkerHitCombo and IsWindwalker() and IsSpellKnown(HIT_COMBO_TALENT_ID) or false
+end
+
+local function EarthShieldTrackerEnabled()
+	return GetDB().cooldownManagerShamanEarthShield and UnitClassBase("player") == "SHAMAN"
+		and (IsSpellKnown(EARTH_SHIELD_SPELL_ID) or IsSpellKnown(EARTH_SHIELD_SELF_AURA_ID)) or false
 end
 
 local function PowerInfusionTrackerEnabled()
@@ -1047,6 +1058,61 @@ local function InitializeHitComboButton(button)
 	button:SetApplicationCount(count, formatter and { formatter = formatter } or nil)
 end
 
+local function GetEarthShieldApplicationFormatter()
+	if earthShieldApplicationFormatter then return earthShieldApplicationFormatter end
+	if not C_StringUtil or not C_StringUtil.CreateNumericRuleFormatter then return nil end
+	local formatter = C_StringUtil.CreateNumericRuleFormatter()
+	formatter:AddBreakpoint({ threshold = 0, format = "" })
+	formatter:AddBreakpoint({ threshold = 1, format = "%d" })
+	earthShieldApplicationFormatter = formatter
+	return formatter
+end
+
+local function InitializeEarthShieldButton(button)
+	button:SetAllPoints()
+	button:SetFrameLevel(button:GetParent():GetFrameLevel() + 2)
+	button:EnableMouse(false)
+	local icon = button:CreateTexture(nil, "ARTWORK")
+	icon:SetAllPoints(button); button:SetIcon(icon)
+	AddCooldownManagerIconArt(button, icon, true)
+	-- Separate the swipe from its text so charges can stay bright above the
+	-- shading while the independently rendered duration remains topmost.
+	local cooldown = CreateFrame("Cooldown", nil, button, "CooldownFrameTemplate")
+	ConfigureTrackerCooldown(cooldown, button)
+	-- Native buff icons shade the opposite sector from action cooldowns.
+	cooldown:SetReverse(true)
+	cooldown:SetSwipeTexture(CDM_SWIPE_TEXTURE)
+	cooldown:SetSwipeColor(0, 0, 0, 0.7)
+	cooldown:SetFrameLevel(button:GetFrameLevel() + 1)
+	cooldown:SetHideCountdownNumbers(true)
+	button:SetDurationCooldown(cooldown)
+	local overlay = CreateFrame("Frame", nil, button)
+	overlay:SetAllPoints(button); overlay:SetFrameLevel(cooldown:GetFrameLevel() + 1); overlay:EnableMouse(false)
+	local count = overlay:CreateFontString(nil, "OVERLAY", "NumberFontNormal")
+	count:SetPoint("BOTTOMRIGHT", overlay, "BOTTOMRIGHT", -2, 2)
+	local formatter = GetEarthShieldApplicationFormatter()
+	button:SetApplicationCount(count, formatter and { formatter = formatter } or nil)
+	local durationLayer = CreateFrame("Frame", nil, button)
+	durationLayer:SetAllPoints(button); durationLayer:SetFrameLevel(overlay:GetFrameLevel() + 1); durationLayer:EnableMouse(false)
+	local text = durationLayer:CreateFontString(nil, "OVERLAY", "GameFontHighlightOutline")
+	text:SetPoint("CENTER", durationLayer, "CENTER", 0, 0)
+	local tracker = earthShieldTracker
+	if tracker then
+		text:SetFontObject(tracker.countdownFont)
+	end
+	if not earthShieldDurationFormatter and C_StringUtil and C_StringUtil.CreateSecondsFormatter then
+		local formatter = C_StringUtil.CreateSecondsFormatter()
+		formatter:SetDefaultAbbreviation(Enum.SecondsFormatterAbbreviation.OneLetter)
+		formatter:SetStripIntervalWhitespace(Enum.SecondsFormatterIntervalWhitespace.StripIgnoreLocale)
+		formatter:SetDesiredUnitCount(1)
+		formatter:SetMinInterval(Enum.SecondsFormatterInterval.Seconds)
+		formatter:SetMaxInterval(Enum.SecondsFormatterInterval.Days)
+		formatter:SetRounding(Enum.SecondsFormatterRounding.Truncate)
+		earthShieldDurationFormatter = formatter
+	end
+	button:SetDurationText(text, earthShieldDurationFormatter and { textFormatter = earthShieldDurationFormatter } or nil)
+end
+
 local function InitializePowerInfusionButton(button)
 	button:SetAllPoints()
 	button:SetFrameLevel(button:GetParent():GetFrameLevel() + 2)
@@ -1151,7 +1217,7 @@ local function DetachAuraTracker(state)
 	state.enabled = false
 end
 
-local function CreateHitComboTracker(viewer)
+local function CreateHitComboTracker(viewer, earthShield)
 	if not viewer or InCombatLockdown() or not LoadAuraContainer() then
 		return nil
 	end
@@ -1163,7 +1229,7 @@ local function CreateHitComboTracker(viewer)
 
 	local placeholder = host:CreateTexture(nil, "ARTWORK")
 	placeholder:SetAllPoints(host)
-	placeholder:SetTexture(GetSpellTexture(HIT_COMBO_AURA_ID))
+	placeholder:SetTexture(GetSpellTexture(earthShield and EARTH_SHIELD_SPELL_ID or HIT_COMBO_AURA_ID))
 	placeholder:SetDesaturated(true)
 	placeholder:SetVertexColor(0.65, 0.2, 0.2, 1)
 	placeholder:SetAlpha(0.45)
@@ -1191,15 +1257,23 @@ local function CreateHitComboTracker(viewer)
 		initialized = false,
 		enabled = false,
 	}
-	hitComboTracker = state
+	if earthShield then
+		state.countdownFont = CreateFont("BetterUIEarthShieldCountdownFont")
+		if fontFile and fontSize then state.countdownFont:SetFont(fontFile, fontSize, fontFlags or "")
+		else state.countdownFont:CopyFontObject(_G.GameFontHighlightOutline) end
+	end
+	if earthShield then earthShieldTracker = state else hitComboTracker = state end
 
-	container:AddAuraSlot("betterui-hit-combo", "HELPFUL", {
+	container:AddAuraSlot(earthShield and "betterui-earth-shield" or "betterui-hit-combo", "HELPFUL", {
 		candidateFilters = {
-			includeSpellIDs = {
+			includeSpellIDs = earthShield and {
+				[EARTH_SHIELD_SPELL_ID] = true,
+				[EARTH_SHIELD_SELF_AURA_ID] = true,
+			} or {
 				[HIT_COMBO_AURA_ID] = true,
 			},
 		},
-		initializeFrame = InitializeHitComboButton,
+		initializeFrame = earthShield and InitializeEarthShieldButton or InitializeHitComboButton,
 	})
 	container:SetUnit("player")
 	container:SetEnabled(false)
@@ -1208,11 +1282,12 @@ local function CreateHitComboTracker(viewer)
 	return state
 end
 
-local function AttachHitComboTracker(viewer)
-	local state = hitComboTracker
+local function AttachHitComboTracker(viewer, earthShield)
+	local state
+	if earthShield then state = earthShieldTracker else state = hitComboTracker end
 
 	if not state then
-		state = CreateHitComboTracker(viewer)
+		state = CreateHitComboTracker(viewer, earthShield)
 
 		if not state then
 			return
@@ -1226,6 +1301,15 @@ local function AttachHitComboTracker(viewer)
 	state.host:SetScale(scale)
 	state.host:ClearAllPoints()
 	state.host:SetPoint("LEFT", viewer, "RIGHT", HIT_COMBO_GAP / scale, 0)
+	if earthShield then
+		local file, size, flags = GetViewerCountdownFont(viewer)
+		if file and size and (file ~= state.fontFile or size ~= state.fontSize or flags ~= state.fontFlags) then
+			-- The countdown FontString belongs to the secure aura renderer.
+			-- Update only our FontObject; bound text inherits its new metrics.
+			state.countdownFont:SetFont(file, size, flags or "")
+		end
+		state.fontFile, state.fontSize, state.fontFlags = file, size, flags
+	end
 
 	if not state.enabled then
 		state.container:SetEnabled(true)
@@ -2004,6 +2088,7 @@ local function ScanCooldownManager()
 	local trackedBarStylingEnabled = TrackedBarStylingEnabled()
 	local windwalkerTweaksEnabled = WindwalkerTweaksEnabled()
 	local hitComboTrackerEnabled = HitComboTrackerEnabled()
+	local earthShieldTrackerEnabled = EarthShieldTrackerEnabled()
 	local powerInfusionTrackerEnabled = PowerInfusionTrackerEnabled()
 
 	if not decimalTimersEnabled then
@@ -2027,6 +2112,7 @@ local function ScanCooldownManager()
 	if not hitComboTrackerEnabled then
 		DetachAuraTracker(hitComboTracker)
 	end
+	if not earthShieldTrackerEnabled then DetachAuraTracker(earthShieldTracker) end
 
 	if not powerInfusionTrackerEnabled then
 		DetachAuraTracker(powerInfusionTracker)
@@ -2042,6 +2128,7 @@ local function ScanCooldownManager()
 	if hitComboTrackerEnabled then
 		AttachHitComboTracker(viewer)
 	end
+	if earthShieldTrackerEnabled then AttachHitComboTracker(viewer, true) end
 
 	if powerInfusionTrackerEnabled then
 		AttachPowerInfusionTracker(viewer)
@@ -2214,6 +2301,7 @@ editModeRefreshDriver:SetScript("OnUpdate", function(self, elapsed)
 		and not TrackedBarStylingEnabled()
 		and not WindwalkerTweaksEnabled()
 		and not HitComboTrackerEnabled()
+		and not EarthShieldTrackerEnabled()
 		and not PowerInfusionTrackerEnabled()
 	then
 		self:Hide()
@@ -2273,6 +2361,7 @@ function Feature:Disable()
 	RestoreTrackedBarStyles()
 	DetachHotJSOverlay(hotjsOverlay)
 	DetachAuraTracker(hitComboTracker)
+	DetachAuraTracker(earthShieldTracker)
 	DetachAuraTracker(powerInfusionTracker)
 end
 

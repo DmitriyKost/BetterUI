@@ -28,6 +28,7 @@ TalentRemindersUI.lua
 HealthBar.lua
 UnitFrames.lua
 PartyDefensives.lua
+PartyOffensives.lua
 PlayerAuraBlacklist.lua
 PlayerAuraTooltip.lua
 SocialFriends.lua

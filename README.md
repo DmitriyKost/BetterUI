@@ -177,7 +177,11 @@ saved independently for each character specialization:
   removes the selection; saved-rule tooltips list every included encounter.
 * Require a specific talent from the current class/spec/hero tree, or one of
   your **saved native talent builds**. A talent requires at least one active
-  rank. Build rules check **only the selected saved loadout's name**. Manual
+  rank. Choose **Require** to warn when the choice is missing, or **Avoid** to
+  warn when that talent is taken or that build name is selected. Existing
+  rules remain Require rules. Multiple Avoid build names may share the same
+  encounters; boss-specific required builds do not suppress raid-wide Avoid
+  rules. Build rules check **only the selected saved loadout's name**. Manual
   talent edits and pending point changes do not make a matching build name
   fail; use separate talent rules to require particular talents. A recreated
   loadout with the same name also matches. Rename/update a rule if the expected
@@ -220,7 +224,10 @@ the image or make it appear small. Encounter artwork is a larger 36-unit
 square; the 28-unit talent icon shares its vertical center. Rows anchor
 only at their top corners with an explicit height, so multiple rows do not
 inherit conflicting center anchors or stretch the artwork.
-Click anywhere on a warning to open Talents. Only the header **X** dismisses
+Click anywhere on a warning to show your configured Talents shortcut in chat.
+Open Talents with Blizzard's own button/keybind; the addon deliberately does
+not open that window, because opening it from the reminder contaminated native
+action-button updates on the tested client. Only the header **X** dismisses
 all reminders for this context; there are no individual close buttons.
 Dismissal survives ready checks, ordinary refreshes and combat
 until the context or committed talent/config changes. **Check now** explicitly
@@ -466,7 +473,7 @@ effect of enabling BetterUI's chat appearance.
 ## Unit Frames
 
 Under **Frames & Visuals → Unit Frames**, account-wide controls are grouped into
-**Player text**, **Level labels**, and **Party visibility**. Child controls are
+**Player text**, **Level labels**, **Party visibility**, and **Party label**. Child controls are
 disabled when the reskin is off, retaining all saved choices. Hiding your level
 applies at any level on the Player frame; the 90+ filter applies across styled
 frames. Hiding your compact party frame also hides its ready-check indicator,
@@ -474,6 +481,15 @@ without hiding your main Player frame. Manual edits refresh only Unit Frames;
 opening the panel or refreshing its dependency states does not apply styling.
 
 The Unit Frames settings include separate options to hide the Player frame's name or level, to hide your own compact frame while in a party, and to hide numeric levels 90 and above across reskinned unit frames (including level 91–93 enemies). These options are off by default; lower levels remain visible with only the 90+ filter enabled. The party option uses an alpha-only hide and leaves the slot reserved so Blizzard remains the sole owner of compact-frame ordering and anchors. Raid groups are unaffected.
+
+**Party label** can replace compact-party nicknames with **Health %**, an
+abbreviated **Health value**, or **Health value + %**. **Name** is the default.
+The label retains the nickname's position, alignment and font. Native health
+and name callbacks update an addon-owned label, with opaque health data passed
+directly to native formatters rather than calculated in Lua. No polling or
+combat-time label creation is added. Name mode, Edit Mode, raid membership and
+disabling the skin restore native names; raid, arena and regular party frames
+are unaffected. Blizzard's separate status-text option remains independent.
 
 For Elemental Shaman and Balance Druid, the styled Player power row shows the
 primary resource while the PRD power bar is hidden, then switches to Mana while
@@ -488,6 +504,9 @@ Names, levels, values, status labels, and attached cast names use white outlined
 Compact Party/Raid/Arena frames retain Blizzard's native health-color decisions. Their styling is queued after native setup and pauses during Edit Mode rebuilds; BetterUI does not override their native health-color update function.
 
 Optional portraitless styling for Blizzard's player, target, focus, target-of-target, focus-target, pet, party, boss, raid, and arena frames. Legacy frames use compact flat health and power bars while compact group frames retain their Blizzard-managed layout with matching textures, fonts, charcoal backgrounds, and four-pixel black borders. The Player frame's role icon is hidden. Legacy frames mirror Blizzard's damage-absorb fill with a pale blue overlay and a right-edge indicator for shields exceeding the available health-bar space, including at full health. Compact party/raid frames use matching flat blue shields, muted red heal absorbs, and small overflow indicators; Blizzard's debuff overlays render above character names. Attached Target, Focus, Boss, Pet, and Arena cast bars use the player cast bar's solid fill texture and color palette, minimalist chrome, and two-pixel borders. Non-interruptible casts render gray through Blizzard's secret-safe boolean color API. Unit binding, values, clicks, positioning, scaling, auras, and update timing remain Blizzard-owned; ornate heal-prediction artwork is suppressed on legacy frames.
+
+The Pet frame's health fill uses **your player's class color**, independently
+of BBP's friendly-NPC/reaction palette. Pet power colors remain native.
 
 Damage shields that overflow the space after current health (including at full
 health) show their complete amount as a right-aligned pale-blue overlay inside
@@ -605,10 +624,13 @@ selection for group members, including restricted auras. BetterUI does not
 enumerate party auras, read secret spell IDs/durations, inspect private aura
 buttons, or replace Blizzard's native buff/debuff lists.
 
-**Replace Blizzard's centered defensive icon** defaults on. It suppresses only
+**Hide Blizzard's large centered defensive icon** defaults on. It suppresses only
 the compact party member's public `show-big-defensive` renderer attribute,
 without changing the global raid-frame preference. Native settings rebuilds
-are observed and suppression is reapplied outside combat. Disabling/releasing
+are observed and suppression is reapplied outside combat. Each change notifies
+the private renderer using a changing public `update-settings` marker, including
+changes inside a native settings post-hook, so its consumed state is refreshed.
+Disabling/releasing
 the feature restores the last native boolean/nil preference; combat-time
 changes defer. Normal buffs, debuffs, dispel/encounter indicators remain native;
 a defensive may still qualify for a normal buff slot under Blizzard's filters.
@@ -622,10 +644,10 @@ the same dimensions and 2-unit spacing. Defaults preserve the previous single
 row; use e.g. 3 columns with an 8-icon maximum for a compact grid. Layout edits
 defer during combat, and preview changes update immediately outside combat.
 
-**Placement** selects **Inside** (centered grid) or **Outside** (right edge).
+**Placement** selects **Inside** (centered grid), **Outside left**, or **Outside right**.
 Icon size, maximum simultaneous icons (default 8, configurable 1–12) and offsets
 from the selected placement are adjustable. Choose size/columns appropriate
-to your party-frame dimensions. Edit Mode previews both placements. Native cooldown widgets render
+to your party-frame dimensions. Edit Mode previews each placement. Native cooldown widgets render
 duration text; icons inherit parent visibility/alpha and do not intercept unit
 clicks. Hidden party styles and raid groups stop the corresponding containers.
 Unit reassignment uses public party tokens and the native container delegate;
@@ -634,6 +656,33 @@ edits and cleanup defer in combat. Native aura updates drive the row; there is
 no addon aura polling, ticker or per-frame callback. Size changes scale the
 same host instead of repeatedly allocating forbidden button pools. Combat and
 cross-class live testing are still required.
+
+## Party Damage Cooldowns
+
+**Frames & Visuals → Party Damage Cooldowns** adds a separate, opt-in grid for
+selected **active offensive buffs**, outside the **left edge** of compact party
+frames by default. It has independent class selections, additional buff IDs,
+icon size, offsets, maximum icons, columns/fill order and placement. The initial
+layout is a one-column list of up to four icons; it does not reuse or move the
+defensive grid. Settings are account-wide, and the feature defaults off.
+
+The curated 12.1.5 catalogue contains 27 buffs across 13 classes, including
+Zenith, Combustion, Arcane Surge, Shadow Dance, Ascendance, Power Infusion and
+Avenging Wrath. It uses actual helpful aura IDs, including separate cast/buff
+IDs for Arcane Surge, Bestial Wrath and Voidform. External buffs show on the
+recipient. See `tests/PARTY_OFFENSIVES_1215_AUDIT.md` for sources and scope.
+
+This shows an effect **while its buff is active**, not the cooldown's ready time.
+Enemy debuffs, pet-only buffs and summons without a player buff are excluded;
+additional helpful effects can be added manually. The display has its own
+solo Edit Mode preview and shares the native secret-safe aura rendering engine
+with defensives, but never changes the native defensive indicator. Raids and
+regular party frames remain excluded. There are no new polling loops or
+repeating timers. Creation/layout/cleanup defer during combat.
+
+`/bui partydefdebug` prints read-only, restricted-value-redacted state for the
+defensive replacement setting on each compact party slot if troubleshooting
+the native centered indicator is needed.
 Live and preview icons use one-unit black borders at their base size. Layout
 and roster refreshes reuse unchanged aura filters rather than requesting full
 native aura rebuilds; native center-setting notifications are also change-only.
@@ -650,6 +699,14 @@ Optional refinements for Blizzard's Cooldown Manager:
 * Fixes Heart of the Jade Serpent countdowns for Windwalker Monks.
 * Adds active Power Infusion on the left of Buff CDM and talented Windwalker
   Hit Combo stacks/missing-buff warning on the right.
+* Shaman can enable **Earth Shield - right of buff icons** under Additional
+  trackers. It occupies Hit Combo's position and tracks Earth Shield **on
+  yourself**, including the Elemental Orbit self-buff variant. Blizzard renders
+  charges above the cooldown swipe and a separate duration above the stacks,
+  so the swipe does not dim the charges. A dim red icon with `!`
+  warns when missing. Requires
+  Earth Shield to be learned and BetterUI's CDM enhancements enabled. Defaults
+  off, saved per character, without extra aura polling or repeating timers.
 
 Under **Combat & Tracking → Cooldown Manager**, settings are grouped into
 **Icon readability**, **Tracked buff bars**, and **Additional trackers**.

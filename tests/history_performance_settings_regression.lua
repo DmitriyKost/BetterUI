@@ -20,6 +20,8 @@ local function Object(kind, parent)
 		self.scripts[event] = function(self, ...) if previous then previous(self, ...) end; fn(self, ...) end
 	end
 	function o:CreateFontString() return Object('FontString', self) end
+	function o:CreateTexture() return Object('Texture', self) end
+	function o:IsVisible() return self.shown and (not self.parent or self.parent:IsVisible()) end
 	function o:SetText(text) self.text = text end
 	function o:GetText() return self.text or '' end
 	function o:SetChecked(value) self.checked = value end
@@ -68,6 +70,13 @@ local env = setmetatable({ BetterUIDB = db,
 	CreateFrame = function(kind, _, parent) return Object(kind, parent) end,
 	CreateCollapsibleSection = function() local section = Object('Frame'); section.Content = Object('Frame'); return section end,
 }, { __index = _G }); env._G = env
+local styleLoader = assert(loadstring(Read('ReminderStyle.lua'))); setfenv(styleLoader, env); styleLoader('BetterUI', ns)
+local partyMenu
+env.MenuUtil = { CreateContextMenu = function(_, build)
+	partyMenu = {}; build(nil, { CreateRadio = function(_, caption, selected, choose)
+		partyMenu[#partyMenu + 1] = { caption = caption, choose = choose }
+	end })
+end }
 local settings = Read('Settings.lua')
 local helper = Section(settings, 'local ADDON_NAME, NS = ...', 'local function ParseActionBarIDs(')
 local body = Section(settings, '\tdo\n\t\tlocal section = CreateCollapsibleSection(panel, root, "unitFrames"',
@@ -229,4 +238,45 @@ cast._pendingDisable = true; cast:RefreshSettings()
 assert(enabledCalls == 2 and not cast._pendingDisable, 'Reenable did not cancel pending disable')
 cast:RefreshSettings(); castDB.enablePlayerCastBar = false; cast:RefreshSettings(); DrainCast()
 assert(disabledCalls == 1 and applied == 1, 'Disabled cast bar was restyled by a pending callback')
+-- Native level-up listeners can restore template dimensions after styling.
+-- Dispatch the real addon event handler after that reset and verify recovery
+-- goes through the existing coalesced/combat-deferred path, not DB writes.
+local castEvents, settleCalls = {}, 0
+castEnv.eventFrame = {
+	RegisterEvent = function(_, event) castEvents[event] = true end,
+	RegisterUnitEvent = function() end,
+	SetScript = function(_, _, callback) castEvents.dispatch = callback end,
+}
+castEnv.ArmStructuralSettle = function() settleCalls = settleCalls + 1 end
+local handlerStart = assert(castSource:find('eventFrame:SetScript("OnEvent"', 1, true))
+local levelLoader = assert(loadstring(Section(castSource, 'eventFrame:RegisterEvent("ADDON_LOADED")', 'eventFrame:SetScript("OnEvent"')
+	.. castSource:sub(handlerStart)))
+-- QueueApply is local to the tested entry-point chunk; expose its existing
+-- public equivalent here so both paths still execute the real queued apply.
+castEnv.QueueApply = function() cast:RefreshSettings() end
+setfenv(levelLoader, castEnv); levelLoader()
+assert(castEvents.PLAYER_LEVEL_UP, 'Player cast bar never observes level-up geometry resets')
+castDB.enablePlayerCastBar, castDB.playerCastBarWidth, castDB.playerCastBarHeight = true, 307, 23
+cast._enabled = true
+castEnv.PlayerCastingBarFrame.width, castEnv.PlayerCastingBarFrame.height = 208, 11
+function cast:ApplyStyle()
+	applied = applied + 1
+	castEnv.PlayerCastingBarFrame.width, castEnv.PlayerCastingBarFrame.height = castDB.playerCastBarWidth, castDB.playerCastBarHeight
+end
+castEvents.dispatch(nil, 'PLAYER_LEVEL_UP'); castEvents.dispatch(nil, 'PLAYER_LEVEL_UP')
+assert(#pending == 1 and castEnv.PlayerCastingBarFrame.width == 208, 'Level recovery applies synchronously or duplicates queued work')
+DrainCast(); assert(castEnv.PlayerCastingBarFrame.width == 307 and castEnv.PlayerCastingBarFrame.height == 23)
+assert(castDB.playerCastBarWidth == 307 and castDB.playerCastBarHeight == 23 and settleCalls == 2)
+blocked = true; local beforeLevel = applied; local beforeSettle = settleCalls
+castEvents.dispatch(nil, 'PLAYER_LEVEL_UP'); DrainCast()
+assert(applied == beforeLevel and cast._pendingApply and settleCalls == beforeSettle, 'Level-up mutates blocked geometry or starts combat settle polling')
+blocked = false; castEvents.dispatch(nil, 'PLAYER_REGEN_ENABLED'); DrainCast(); assert(applied == beforeLevel + 1)
+cast._enabled = false; castEvents.dispatch(nil, 'PLAYER_LEVEL_UP'); assert(#pending == 0, 'Disabled cast bar schedules level recovery')
+local beforeParty = unitEnables
+db.enableUnitFrames = true; panel._buiRefreshUnitFramesEnabledState()
+assert(unitEnables == beforeParty and panel._buiPartyTextMode.enabled)
+panel._buiPartyTextMode.scripts.OnClick(panel._buiPartyTextMode)
+assert(#partyMenu == 4 and partyMenu[4].caption == 'Health value + %')
+partyMenu[4].choose(); assert(db.unitFramesPartyTextMode == 'both' and unitEnables == beforeParty + 1)
+assert(panel._buiPartyTextMode.text == 'Party label: Health value + %')
 print('PASS unit/cast/history/performance settings: read-only controls, targeted callbacks, saved dimensions, queued combat/empower/Edit Mode guard, cancellation, sampling lifecycle')

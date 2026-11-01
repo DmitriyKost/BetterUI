@@ -157,6 +157,7 @@ restrictedState.background, restrictedState.powerBackground = Object(), Object()
 env.compactStates, env.nativeTextStates = { [frame] = compact, [restrictedFrame] = restrictedState }, {}
 env.RestorePartyPlayerFrameVisibility = function() end
 env.RestoreTexture = function() end -- Asset restoration is separately tested with secret native textures.
+env.RestoreCompactPartyText = function(_, state) assert(not state.partyHealthText, "Absorb fixture unexpectedly owns party text") end
 local restore = assert(loadstring(Section("local function RestoreCompactFrames()", "local function RestoreCastBars()") .. "\nreturn RestoreCompactFrames"))
 setfenv(restore, env); restore()()
 assert(not compact.overflowAbsorb.bar.shown and frame.totalAbsorb.alpha == 0.8,

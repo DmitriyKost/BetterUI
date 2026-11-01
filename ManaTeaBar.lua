@@ -3,7 +3,8 @@ local Feature = {}
 NS.Features.ManaTeaBar = Feature
 local AURA_ID = 115867
 local host, container, formatter, pending, refreshing
-local bars, counts = {}, {}
+local bars = {}
+local sharedFont, fontSize, fontMembers
 local driver = CreateFrame("Frame")
 local function Secret(value) return issecretvalue and issecretvalue(value) end
 local function DB() return NS.DB or BetterUIDB or {} end
@@ -26,9 +27,32 @@ local function AuraRendererLoaded()
 	local _, loaded = C_AddOns.IsAddOnLoaded("Blizzard_AuraContainer")
 	return not Secret(loaded) and loaded == true
 end
-local function Font(text)
-	text:SetFontObject(SystemFont_NamePlateCastBar or GameFontHighlight)
-	text:SetTextHeight(Clamp("manaTeaBarFontSize", 8, 24, 12))
+local function RefreshFont()
+	local size = Clamp("manaTeaBarFontSize", 8, 24, 12)
+	if not sharedFont then
+		local base = SystemFont_NamePlateCastBar or GameFontHighlight
+		local definitions = {}
+		for _, alphabet in ipairs({ "roman", "russian", "korean", "simplifiedchinese", "traditionalchinese" }) do
+			local member = base:GetFontObjectForAlphabet(alphabet)
+			if member then
+				local file, _, flags = member:GetFont()
+				definitions[#definitions + 1] = { alphabet = alphabet, file = file, height = size, flags = flags or "" }
+			end
+		end
+		sharedFont = CreateFontFamily("BetterUIManaTeaBarFont", definitions)
+		fontMembers = {}
+		for _, definition in ipairs(definitions) do
+			fontMembers[#fontMembers + 1] = { font = sharedFont:GetFontObjectForAlphabet(definition.alphabet),
+				file = definition.file, flags = definition.flags }
+		end
+		fontSize = size
+	elseif fontSize ~= size then
+		-- Only our shared FontObjects remain addon-owned after the aura
+		-- renderer takes ownership of its FontStrings. Never touch those
+		-- FontStrings again, even outside combat.
+		for _, member in ipairs(fontMembers) do member.font:SetFont(member.file, size, member.flags) end
+		fontSize = size
+	end
 end
 local function Initialize(button)
 	button:SetAllPoints(); button:EnableMouse(false)
@@ -37,13 +61,12 @@ local function Initialize(button)
 	bar:SetStatusBarColor(0.12, 0.60, 0.48)
 	local bg = bar:CreateTexture(nil, "BACKGROUND"); bg:SetAllPoints(bar); bg:SetColorTexture(0.12, 0.12, 0.12, 0.9)
 	local text = bar:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-	text:SetPoint("CENTER"); Font(text)
+	text:SetPoint("CENTER"); text:SetFontObject(sharedFont)
 	local duration = bar:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-	duration:SetPoint("RIGHT", bar, "RIGHT", -4, 0); Font(duration)
+	duration:SetPoint("RIGHT", bar, "RIGHT", -4, 0); duration:SetFontObject(sharedFont)
 	-- All styling precedes native ownership. Never inspect applications or
 	-- read the bar/count after registering secret aspects with Blizzard.
-	bars[#bars + 1], counts[#counts + 1] = { button = button, bar = bar }, text
-	counts[#counts + 1] = duration
+	bars[#bars + 1] = { button = button, bar = bar }
 	button:SetApplicationBar(bar, { minApplications = 0, maxApplications = Feature.maximum })
 	button:SetApplicationCount(text, { formatter = formatter })
 	button:SetDurationText(duration, {})
@@ -77,6 +100,7 @@ function Feature:Refresh()
 	end
 	local oldMaximum = self.maximum
 	self.maximum = maximum
+	RefreshFont()
 	if not host then
 		host = CreateFrame("Frame", nil, PersonalResourceDisplayFrame)
 		host:EnableMouse(false)
@@ -102,7 +126,6 @@ function Feature:Refresh()
 	end
 	host:SetSize(Clamp("manaTeaBarWidth", 100, 400, 200), Clamp("manaTeaBarHeight", 6, 30, 14))
 	host:ClearAllPoints(); host:SetPoint("BOTTOM", PersonalResourceDisplayFrame, "BOTTOM", 0, Clamp("manaTeaBarOffsetY", 0, 100, 0))
-	for _, text in ipairs(counts) do Font(text) end
 	if oldMaximum ~= maximum then
 		for _, entry in ipairs(bars) do entry.button:SetApplicationBar(entry.bar, { minApplications = 0, maxApplications = maximum }) end
 	end

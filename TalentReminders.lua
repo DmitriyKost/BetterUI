@@ -74,8 +74,17 @@ local function Spec()
 end
 function Feature:GetScopeText() return "Saved per specialization on this character. All instance difficulties are included." end
 function Feature:GetRules() return DB().talentReminderRules or {} end
-function Feature:OpenTalents()
-	if not InCombatLockdown() and PlayerSpellsUtil and PlayerSpellsUtil.OpenToClassTalentsTab then PlayerSpellsUtil.OpenToClassTalentsTab() end
+function Feature:ShowTalentShortcut()
+	if InCombatLockdown() then return end
+	-- Opening PlayerSpells from this addon callback contaminates native
+	-- action-bar updates on this client. Keep native UI activation entirely
+	-- with the player; securecallfunction did not prevent the observed taint.
+	local key = GetBindingKey and GetBindingKey("TOGGLETALENTS")
+	local label = not Secret(key) and type(key) == "string" and key ~= "" and key or nil
+	if label and GetBindingText then label = GetBindingText(label, "KEY_") end
+	if Secret(label) or type(label) ~= "string" or label == "" then label = nil end
+	NS.Print(label and ("Open Talents with " .. label .. " to change your build.")
+		or "Open Talents using Blizzard's Talents button or your keybind to change your build.")
 end
 function Feature:GetInstances()
 	if InCombatLockdown() then return {} end
@@ -207,6 +216,7 @@ function Feature:AddRule(rule)
 		or not ({ dungeon = true, raid = true, boss = true, instances = true })[rule.scope]
 		or Secret(rule.name) or type(rule.name) ~= "string" or #rule.name == 0 or #rule.name > 256
 		or Secret(rule.expectedName) or type(rule.expectedName) ~= "string" or #rule.expectedName == 0 or #rule.expectedName > 256 then return false end
+	if Secret(rule.policy) or (rule.policy ~= nil and rule.policy ~= "require" and rule.policy ~= "avoid") then return false end
 	if rule.scope == "boss" and not ID(rule.bossID) then return false end
 	if rule.scope == "instances" and rule.instances == nil then return false end
 	if rule.requirement == "talent" then if not ID(rule.entryID) or not ID(rule.spellID) then return false end
@@ -219,6 +229,7 @@ function Feature:AddRule(rule)
 	end
 	if not available then return false end
 	local saved = {}
+	saved.policy = rule.policy or "require"
 	for _, key in ipairs({ "scope", "instanceID", "bossID", "name", "requirement", "entryID", "spellID", "configID", "expectedName" }) do saved[key] = rule[key] end
 	saved.contextIcon, saved.icon = Asset(rule.contextIcon, nil), Asset(rule.icon, nil)
 	if rule.instances ~= nil then
@@ -239,7 +250,9 @@ function Feature:AddRule(rule)
 	local rules = self:GetRules()
 	for index, old in ipairs(rules) do
 		if old.scope == saved.scope and ContextSignature(old) == ContextSignature(saved) and old.bossID == saved.bossID
-			and old.requirement == saved.requirement and (saved.requirement == "build" or old.entryID == saved.entryID) then
+			and old.requirement == saved.requirement and (old.policy or "require") == saved.policy
+			and ((saved.requirement == "build" and (saved.policy ~= "avoid" or old.expectedName == saved.expectedName))
+				or (saved.requirement == "talent" and old.entryID == saved.entryID)) then
 			dismissed[old] = nil
 			saved.enabled = old.enabled; rules[index] = saved; DB().talentReminderRules = rules; self:Check(); return true
 		end
@@ -310,7 +323,7 @@ local function ShowCards(warnings, preview)
 			card.talent = card:CreateTexture(nil, "ARTWORK"); card.talent:SetSize(28, 28); card.talent:SetPoint("LEFT", card.context, "RIGHT", 6, 0)
 			card.title = NS.ReminderStyle.Text(card); card.title:SetPoint("TOPLEFT", 78, -3); card.title:SetPoint("TOPRIGHT", -6, -3); card.title:SetJustifyH("LEFT"); card.title:SetShadowOffset(1, -1)
 			card.detail = NS.ReminderStyle.Text(card); card.detail:SetPoint("TOPLEFT", 78, -23); card.detail:SetPoint("TOPRIGHT", -6, -23); card.detail:SetJustifyH("LEFT"); card.detail:SetTextColor(0.78, 0.78, 0.78, 1); card.detail:SetShadowOffset(1, -1)
-			card:SetScript("OnClick", function() Feature:OpenTalents() end)
+			card:SetScript("OnClick", function() Feature:ShowTalentShortcut() end)
 		end
 		card.warning = warning
 		card:ClearAllPoints(); card:SetPoint("TOPLEFT", root, "TOPLEFT", 0, -height); card:SetPoint("TOPRIGHT", root, "TOPRIGHT", 0, -height)
@@ -344,11 +357,11 @@ function Feature:Check(force)
 	if (self._enabled or force) and context then
 		local bossBuild
 		for _, rule in ipairs(self:GetRules()) do if rule.enabled ~= false and rule.scope == "boss" and self:GetRuleContext(rule, context.instanceID)
-			and rule.bossID == context.bossID and rule.requirement == "build" then bossBuild = true; break end end
+			and rule.bossID == context.bossID and rule.requirement == "build" and rule.policy ~= "avoid" then bossBuild = true; break end end
 		local applicable = {}
 		for _, rule in ipairs(self:GetRules()) do if rule.enabled ~= false and self:GetRuleContext(rule, context.instanceID)
 			and (rule.scope == context.kind or rule.scope == "instances" or (rule.scope == "boss" and rule.bossID == context.bossID))
-			and not (bossBuild and rule.scope ~= "boss" and rule.requirement == "build") then applicable[#applicable + 1] = rule end end
+			and not (bossBuild and rule.scope ~= "boss" and rule.requirement == "build" and rule.policy ~= "avoid") then applicable[#applicable + 1] = rule end end
 		local active, buildName, buildState
 		for _, rule in ipairs(applicable) do
 			if rule.enabled ~= false and (rule.scope == context.kind or rule.scope == "instances" or (rule.scope == "boss" and rule.bossID == context.bossID)) then
@@ -357,10 +370,14 @@ function Feature:Check(force)
 					if active == nil then active = TalentData(C_ClassTalents.GetActiveConfigID()) or false end
 					if not active then message = "Talent data unavailable or changes pending; apply/cancel changes and check again."
 					elseif not active.entries[rule.entryID] then message = "Talent is no longer in this tree; edit rule: " .. (rule.expectedName or "unknown talent")
+					elseif rule.policy == "avoid" then
+						if active.selected[rule.entryID] then message = "Remove talent: " .. (rule.expectedName or "unwanted talent") end
 					elseif not active.selected[rule.entryID] then message = "Take " .. (rule.expectedName or "required talent") end
 				else
 					if not buildState then buildName, buildState = SelectedBuildName() end
 					if buildState == "unknown" then message = "Selected build name unavailable; open Talents and check again."
+					elseif rule.policy == "avoid" then
+						if buildName == rule.expectedName then message = "Avoid build: " .. (rule.expectedName or "unwanted build") end
 					elseif buildName ~= rule.expectedName then message = "Use build: " .. (rule.expectedName or "required build") end
 				end
 				if message then
@@ -384,7 +401,7 @@ function Feature:Check(force)
 	root:ClearAllPoints(); local position = DB().talentReminderPosition
 	root:SetPoint("CENTER", UIParent, "CENTER", position and position.x or 0, position and position.y or 180)
 	ShowCards(preview and { { message = "Talent reminder preview", contextName = "Drag TALENTS to move" } } or warnings, preview); root:Show()
-	return messages, preview and "Unlocked preview visible; drag the header to reposition." or (#messages .. " talent reminder(s). Click the reminder to open Talents.")
+	return messages, preview and "Unlocked preview visible; drag the header to reposition." or (#messages .. " talent reminder(s). Click for your Talents shortcut; open Talents with Blizzard's button/keybind.")
 end
 local function Queue()
 	if not Feature._enabled or queued then return end

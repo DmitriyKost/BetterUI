@@ -29,6 +29,16 @@ local defaults = {
 	partyDefensiveReplaceNative = true,
 	partyDefensiveOffsetX = 0,
 	partyDefensiveOffsetY = 0,
+	enablePartyOffensives = false,
+	partyOffensiveDisabledSpells = {},
+	partyOffensiveExtraSpells = {},
+	partyOffensiveIconSize = 20,
+	partyOffensiveMaxIcons = 4,
+	partyOffensiveColumns = 1,
+	partyOffensiveFillOrder = "column",
+	partyOffensivePlacement = "left",
+	partyOffensiveOffsetX = 0,
+	partyOffensiveOffsetY = 0,
 	enableStaggerBar = false,
 	enableManaTeaBar = false,
 	manaTeaBarWidth = 200,
@@ -54,6 +64,7 @@ local defaults = {
 	personalResourcePowerShowPercent = false,
 	enableHealthBar = false,
 	enableUnitFrames = false,
+	unitFramesPartyTextMode = "name",
 	enablePlayerAuraBlacklist = false,
 	enableChatStyle = false,
 	chatFont = "default",
@@ -113,6 +124,7 @@ local defaults = {
 	cooldownManagerTrackedBarColorOverrides = {},
 	cooldownManagerWindwalkerHotJS = true,
 	cooldownManagerWindwalkerHitCombo = true,
+	cooldownManagerShamanEarthShield = false,
 	cooldownManagerPowerInfusion = true,
 	cooldownManagerBloodlustLockout = true,
 	cooldownManagerBattleRes = true,
@@ -444,6 +456,7 @@ function NS.ApplySettings()
 	ApplyFeature("HealthBar", db.enableHealthBar)
 	ApplyFeature("UnitFrames", db.enableUnitFrames)
 	ApplyFeature("PartyDefensives", db.enablePartyDefensives)
+	ApplyFeature("PartyOffensives", db.enablePartyOffensives)
 	ApplyFeature("PlayerAuraBlacklist", db.enablePlayerAuraBlacklist)
 	ApplyFeature("ChatStyle", db.enableChatStyle)
 	ApplyFeature("PlayerAuraTooltip", db.enablePlayerAuraTooltip)

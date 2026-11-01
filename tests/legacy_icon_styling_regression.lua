@@ -46,6 +46,8 @@ local function Object(kind, parent)
 	function o:RegisterForClicks(...) self.clicks = { ... } end
 	function o:IsForbidden() return false end
 	function o:IsProtected() return self.protected == true end
+	function o:IsMouseMotionEnabled() return self.motion ~= false end
+	function o:SetMouseMotionEnabled(value) self.motion = value end
 	function o:GetCenter() return 500, 500 end
 	function o:Update() end
 	return o
@@ -139,6 +141,10 @@ local function TotemButton()
 	return b
 end
 local first, second = TotemButton(), TotemButton()
+local tooltip = { owner = first, shown = true }
+function tooltip:IsOwned(owner) return self.owner == owner end
+function tooltip:Hide() self.shown = false end
+env.GameTooltip = tooltip
 local active = { first }
 local totem = Object('Frame')
 totem.totemPool = { EnumerateActive = function()
@@ -149,7 +155,18 @@ Load('TotemFrame.lua')
 local feature = ns.Features.TotemFrame
 db.totemFrameStyleIcons, db.totemFrameFontSize = true, 12
 feature:Enable()
+local function AssertInset(icon)
+	local points = icon.Texture.points
+	assert(#points == 2 and points[1][1] == 'TOPLEFT' and points[1][2] == icon
+		and points[1][4] == 2 and points[1][5] == -2
+		and points[2][1] == 'BOTTOMRIGHT' and points[2][2] == icon
+		and points[2][4] == -2 and points[2][5] == 2,
+		'Totem artwork reaches beyond the inner edge of the square border')
+end
+AssertInset(first.Icon)
+for _, sample in ipairs(feature.mover.Previews) do AssertInset(sample.Icon) end
 assert(first.Icon.width == 30 and first.Border.alpha == 0 and first.Duration.font == font)
+assert(first.motion == false and not tooltip.shown and first.nativeClick, 'Totem tooltip remained enabled or clicks were removed')
 assert(first.slot == 2 and first.nativeClick and first.scripts.OnUpdate == nil, 'Skin replaced native tracking/click behavior')
 first.Duration:SetVertexColor(1, 0.82, 0)
 assert(first.Duration.color[2] == 1, 'Native duration update revived yellow text')
@@ -157,6 +174,11 @@ combat = true
 active = { second }
 totem:Update(); Drain()
 assert(second.Icon.width == 30, 'New unprotected Totem remained circular in combat')
+assert(second.motion == false, 'New pooled totem retained hover tooltip')
+AssertInset(second.Icon)
+-- Replacing the pooled texture with another totem's art retains the same
+-- interior geometry; high-contrast Surging Totem does not need special UVs.
+second.Icon.Texture:SetTexture('surging-totem'); totem:Update(); Drain(); AssertInset(second.Icon)
 local protected = TotemButton()
 protected.protected = true
 active = { second, protected }
@@ -170,11 +192,14 @@ db.totemFrameStyleIcons = false
 for _, callback in ipairs(listeners) do callback() end
 Drain()
 assert(first.Icon.width == 22 and second.Icon.width == 22, 'Style toggle missed a released pool button')
+assert(first.motion == false and second.motion == false, 'Circular style reenabled totem tooltips while feature is active')
 assert(first.Border.alpha == 1 and first.Duration.font == originalFont and first.Duration.color[2] == 0.82)
+assert(#first.Icon.Texture.points == 0 and #second.Icon.Texture.points == 0, 'Native circular opt-out retained square inset anchors')
 db.totemFrameStyleIcons = true
 for _, callback in ipairs(listeners) do callback() end
 Drain()
 assert(second.Icon.width == 30)
+AssertInset(second.Icon)
 feature:ResetPosition()
 assert(db.totemFrameX == nil and db.totemFrameY == nil)
 combat = true
@@ -183,4 +208,5 @@ assert(second.Icon.width == 30, 'Combat disable attempted structural restoration
 combat = false
 Fire('PLAYER_REGEN_ENABLED')
 assert(second.Icon.width == 22 and second.Border.alpha == 1 and not feature.mover.shown)
+assert(first.motion == true and second.motion == true and protected.motion == true, 'Disable failed to restore native hover behavior')
 print('PASS legacy icons: secure poison clicks, combat appearance deferral, stable previews, native Totem tracking, pooled restoration and circular opt-out')

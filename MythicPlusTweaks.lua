@@ -174,7 +174,8 @@ function Portals:UpdateStats(icon, showStats)
 
 	local overallScore
 	if C_MythicPlus.GetSeasonBestAffixScoreInfoForMap then
-		_, overallScore = C_MythicPlus.GetSeasonBestAffixScoreInfoForMap(icon.mapID)
+		local _, score = C_MythicPlus.GetSeasonBestAffixScoreInfoForMap(icon.mapID)
+		overallScore = score
 	end
 	overallScore = overallScore or info.dungeonScore or 0
 

@@ -346,7 +346,9 @@ end
 
 local function ApplyHealthColor(source, target, unitOverride)
 	local unit = unitOverride or (source and source.unit)
-	local classColor = GetClassColor(unit)
+	-- The player's pet belongs to its owner's class-color presentation, not
+	-- the NPC/reaction palette (which can change as native pet state updates).
+	local classColor = GetClassColor(source and source == _G.PetFrameHealthBar and "player" or unit)
 	if classColor then
 		target:SetStatusBarColor(classColor.r, classColor.g, classColor.b, 1)
 		return
@@ -1260,8 +1262,6 @@ local function GetPlayerSpec()
 			container.FrameTexture,
 			container.VehicleFrameTexture,
 			container.AlternatePowerFrameTexture,
-			container.FrameFlash,
-			main.StatusTexture,
 			contextual and contextual.PlayerPortraitCornerIcon,
 			contextual and contextual.PVPIcon,
 			contextual and contextual.PrestigePortrait,
@@ -1272,6 +1272,10 @@ local function GetPlayerSpec()
 			main.HitIndicator and main.HitIndicator.HitText,
 		},
 		reparentRegions = {
+			-- Blizzard animates these via SetAlpha every render frame. Keep
+			-- that native method untouched instead of hooking its hot path.
+			main.StatusTexture,
+			container.FrameFlash,
 			contextual and contextual.RoleIcon,
 			main.HitIndicator,
 		},
@@ -2092,6 +2096,63 @@ local function RestorePartyPlayerFrameVisibility(frame)
 	RestoreNativeRegion(frame.selectionHighlight)
 end
 
+local function EnsureCompactPartyText(frame, state)
+	local mode = (_G.BetterUIDB or NS.DB or {}).unitFramesPartyTextMode
+	if state.partyHealthText or not frame.name or IsInRaid()
+		or (mode ~= "percent" and mode ~= "value" and mode ~= "both") then return end
+	local name = frame:GetName()
+	if type(name) ~= "string" or not name:find("^CompactPartyFrameMember") then return end
+	local text = frame:CreateFontString(nil, "BORDER", nil, 7)
+	text:SetAllPoints(frame.name)
+	SetBetterUIFont(text, frame.name)
+	text:SetJustifyH(frame.name:GetJustifyH())
+	text:SetTextColor(1, 1, 1, 1)
+	text:Hide(); state.partyHealthText = text
+end
+
+local function RestoreCompactPartyText(frame, state)
+	if state.partyHealthText then state.partyHealthText:Hide() end
+	if state.partyHealthActive then
+		state.partyHealthActive = false
+		RestoreNativeRegion(frame.name)
+	end
+end
+
+local function UpdateCompactPartyText(frame, refreshName)
+	local state = frame and compactStates[frame]
+	if not state then return end
+	local mode = (_G.BetterUIDB or NS.DB or {}).unitFramesPartyTextMode
+	if not Feature._enabled or IsInRaid() or IsEditModeActive()
+		or (mode ~= "percent" and mode ~= "value" and mode ~= "both") then
+		RestoreCompactPartyText(frame, state); return
+	end
+	local name = frame.GetName and frame:GetName()
+	local unit = Scrub(frame.displayedUnit) or Scrub(frame.unit)
+	if type(name) ~= "string" or not name:find("^CompactPartyFrameMember")
+		or type(unit) ~= "string" or unit == "" or not state.partyHealthText
+		or not UnitHealth or not AbbreviateNumbers
+		or (mode ~= "value" and (not UnitHealthPercent or not CurveConstants or not CurveConstants.ScaleTo100)) then
+		RestoreCompactPartyText(frame, state); return
+	end
+	-- Native name/font/color refreshes can expose the FontString without
+	-- invoking SetAlpha. Reassert after name/layout updates, not every HP tick.
+	if not state.partyHealthActive or refreshName then
+		HideNativeRegion(frame.name, true)
+		state.partyHealthActive = true
+	end
+	local text = state.partyHealthText
+	-- Opaque values go straight into secret-capable native formatters/setters.
+	-- Never divide health, inspect the formatted string, or cache private data.
+	if mode == "percent" then
+		text:SetFormattedText("%.0f%%", UnitHealthPercent(unit, false, CurveConstants.ScaleTo100))
+	elseif mode == "value" then
+		text:SetText(AbbreviateNumbers(UnitHealth(unit, false)))
+	else
+		text:SetFormattedText("%s | %.0f%%", AbbreviateNumbers(UnitHealth(unit, false)), UnitHealthPercent(unit, false, CurveConstants.ScaleTo100))
+	end
+	text:Show()
+end
+
 local function LayoutCompactBorder(frame, state)
 	EnsureCompactBorder(frame, state)
 	local pixel = GetPixelSize(frame)
@@ -2167,7 +2228,9 @@ local function StyleCompactFrame(frame)
 		-- sublevel. BORDER keeps names above health/shield fills but beneath
 		-- the native dispel overlays in ARTWORK.
 		frame.name:SetDrawLayer("BORDER", 7)
+		EnsureCompactPartyText(frame, state)
 	end
+	UpdateCompactPartyText(frame, true)
 	if frame.statusText then
 		StyleNativeText(frame.statusText)
 	end
@@ -2258,6 +2321,7 @@ local function RestoreCompactFrames()
 		region:SetShadowOffset(unpack(state.shadowOffset))
 	end
 	for frame, state in pairs(compactStates) do
+		RestoreCompactPartyText(frame, state)
 		if state.overflowAbsorb then
 			state.overflowAbsorb.bar:Hide()
 			frame.totalAbsorb:SetAlpha(state.overflowAbsorb.normalAlpha)
@@ -2428,6 +2492,14 @@ local function InstallHooks()
 			hooksecurefunc(PartyMemberFrameMixin, "ToVehicleArt", QueueApply)
 		end
 	end
+	if not Feature._partyHealthTextHooked and _G.CompactUnitFrame_UpdateHealth and _G.CompactUnitFrame_UpdateName then
+		Feature._partyHealthTextHooked = true
+		local function Update(frame) if Feature._enabled then UpdateCompactPartyText(frame) end end
+		hooksecurefunc("CompactUnitFrame_UpdateHealth", Update)
+		hooksecurefunc("CompactUnitFrame_UpdateName", function(frame)
+			if Feature._enabled then UpdateCompactPartyText(frame, true) end
+		end)
+	end
 	if not Feature._compactUpdateHooked and _G.CompactUnitFrame_UpdateAll then
 		Feature._compactUpdateHooked = true
 		-- SetUpFrame already calls UpdateAll. Observe that one exit point so a
@@ -2529,6 +2601,9 @@ function Feature:Disable()
 end
 
 EventRegistry:RegisterCallback("EditMode.Exit", QueueApply, eventFrame)
+EventRegistry:RegisterCallback("EditMode.Enter", function()
+	for frame, state in pairs(compactStates) do RestoreCompactPartyText(frame, state) end
+end, eventFrame)
 EventRegistry:RegisterCallback("EditMode.SavedLayouts", QueueApply, eventFrame)
 
 eventFrame:RegisterEvent("ADDON_LOADED")

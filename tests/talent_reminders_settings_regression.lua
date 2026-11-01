@@ -47,7 +47,8 @@ function feature:SetRuleEnabled(index, value) rules[index].enabled = value end
 function feature:Enable() enables = enables + 1 end
 function feature:Disable() enables = enables + 1 end
 function feature:Check() return {}, "Checked" end
-function feature:OpenTalents() end
+local shortcutRequests = 0
+function feature:ShowTalentShortcut() shortcutRequests = shortcutRequests + 1 end
 function feature:Context() return { instanceID = 22 } end
 function feature:SetUpcomingBoss(id) self.upcoming = id end
 function feature:GetUpcomingBossName() return self.upcoming == 500 and "Boss C" or nil end
@@ -86,6 +87,7 @@ local editor = feature.editor
 content:Show()
 assert(instanceReads == 1 and talentReads == 1 and #editor.where.filtered == 7 and #editor.what.filtered == 2)
 assert(not editor.add.enabled and not Button("Clear").shown)
+Click("Talents shortcut"); assert(shortcutRequests == 1 and writes == 0)
 editor.where.next.scripts.OnClick(editor.where.next); assert(editor.where.page == 2 and editor.where.rows[1].choice.name == "Dungeon F")
 local beforeInstance, beforeTalent = instanceReads, talentReads
 editor.where.search:SetText("Dungeon A"); editor.what.search:SetText("Talent A")
@@ -137,9 +139,24 @@ assert(writes == beforeWrites and talentReads == previousReads + 1 and textWrite
 combat = false; content:Hide(); assert(not next(listener.events) and not editor.where.search.focus and not editor.what.search.focus)
 previousReads = talentReads; listener.scripts.OnEvent(listener, "TRAIT_CONFIG_UPDATED"); Drain(); assert(talentReads == previousReads)
 content:Show(); feature:ResetEditor(); assert(not editor.add.enabled and editor.where.search:GetText() == "" and editor.what.search:GetText() == "")
+Click("Dungeon"); Pick(editor.where); Pick(editor.what); Click("Avoid")
+assert(Button("Avoid").active.shown and not Button("Require").active.shown and editor.summary.text:find("Avoid:", 1, true))
+local count = #rules; Click("Add reminder"); assert(#rules == count + 1 and rules[#rules].policy == "avoid")
+Click("Require"); Click("Add reminder"); assert(rules[#rules].policy == "require" and Button("Require").active.shown)
 assert(Read("Settings.lua"):find('"talentReminders", "Talent reminders"', 1, true))
 assert(not Read("TalentRemindersUI.lua"):find('"Select instance"', 1, true) and not Read("TalentRemindersUI.lua"):find('"Choose requirement"', 1, true))
 assert(not Read("TalentRemindersUI.lua"):find("[^\1-\127]"), "Unsupported non-ASCII UI symbols returned")
+for _, object in ipairs(objects) do
+	local points = {}
+	for _, point in ipairs(object.points or {}) do points[point[1]] = point end
+	if points.TOPLEFT then
+		assert(not points.RIGHT, "Editor combines a top anchor with the parent's vertical center")
+		if points.TOPRIGHT then
+			local left, right = points.TOPLEFT, points.TOPRIGHT
+			assert(left[#left] == right[#right], "Editor top corners have different vertical offsets")
+		end
+	end
+end
 local anchoredRows = 0
 for _, object in ipairs(objects) do
 	if object.kind == "Button" and (object.choice or object.remove) then

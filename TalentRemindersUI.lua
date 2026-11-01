@@ -5,6 +5,7 @@ local FULL_COORDS = { 0, 1, 0, 1 }
 
 function Feature:BuildSettings(content, changed, sliderFactory)
 	local scope, requirement, instance, boss, selected = "dungeon", "talent"
+	local policy = "require"
 	local chosen = {}
 	local rows, refresh, loading, expanded = {}, nil, false, false
 	local where, what, add, summary, back
@@ -14,7 +15,7 @@ function Feature:BuildSettings(content, changed, sliderFactory)
 		text:SetJustifyH("LEFT"); text:SetText(caption); return text
 	end
 	local function Label(caption, y, height)
-		local text = Text(content, caption); text:SetPoint("TOPLEFT", 16, y); text:SetPoint("RIGHT", -16, 0); text:SetHeight(height); return text
+		local text = Text(content, caption); text:SetPoint("TOPLEFT", 16, y); text:SetPoint("TOPRIGHT", -16, y); text:SetHeight(height); return text
 	end
 	local function Button(parent, caption, width, x, y, action)
 		local button = NS.ReminderStyle.Button(parent, caption, width, 26)
@@ -33,11 +34,11 @@ function Feature:BuildSettings(content, changed, sliderFactory)
 		local description
 		if scope == "boss" then description = boss and boss.name or (instance and instance.name) or "Choose a raid and boss"
 		else description = targets[1] and (targets[1].name .. (#targets > 1 and (" + " .. (#targets - 1) .. " more") or "")) or "Choose encounters" end
-		summary:SetText("For: " .. description .. "\nRequires: " .. (selected and selected.name or "Choose a talent or build"))
+		summary:SetText("For: " .. description .. "\n" .. (policy == "avoid" and "Avoid: " or "Requires: ") .. (selected and selected.name or "Choose a talent or build"))
 		if back then back:SetText(scope == "boss" and "Back" or "Clear"); back:SetShown(scope == "boss" and instance ~= nil or scope ~= "boss" and #targets > 0) end
 		if where then
 			where.title:SetText(scope == "boss" and instance and ("Boss in " .. instance.name) or ("1. Where" .. (scope ~= "boss" and #targets > 0 and (" - " .. #targets .. " selected") or "")))
-			where.title:SetPoint("RIGHT", back and back:IsShown() and -72 or -8, 0)
+			where.title:SetPoint("TOPRIGHT", back and back:IsShown() and -72 or -8, -8)
 		end
 	end
 	local function Segments(parent, options, current, choose)
@@ -59,7 +60,7 @@ function Feature:BuildSettings(content, changed, sliderFactory)
 			pane:SetPoint("TOPLEFT", content, "TOPLEFT", 16, -92); pane:SetPoint("TOPRIGHT", content, "TOP", -6, -92)
 		else pane:SetPoint("TOPLEFT", content, "TOP", 6, -92); pane:SetPoint("TOPRIGHT", content, "TOPRIGHT", -16, -92) end
 		local bg = pane:CreateTexture(nil, "BACKGROUND"); bg:SetAllPoints(pane); bg:SetColorTexture(0.10, 0.10, 0.10, 0.85)
-		local title = Text(pane, caption, "GameFontHighlight"); title:SetPoint("TOPLEFT", 8, -8); title:SetPoint("RIGHT", -8, 0); title:SetWordWrap(false); title:SetHeight(16)
+		local title = Text(pane, caption, "GameFontHighlight"); title:SetPoint("TOPLEFT", 8, -8); title:SetPoint("TOPRIGHT", -8, -8); title:SetWordWrap(false); title:SetHeight(16)
 		local search = CreateFrame("EditBox", nil, pane, "InputBoxTemplate"); search:SetAutoFocus(false); search:SetHeight(24)
 		search:SetPoint("TOPLEFT", 12, -64); search:SetPoint("TOPRIGHT", -10, -64); search:SetMaxLetters(80)
 		search:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
@@ -100,7 +101,7 @@ function Feature:BuildSettings(content, changed, sliderFactory)
 			picker.empty:SetShown(#picker.filtered == 0)
 			picker.empty:SetText(#picker.data == 0 and (side == "left" and "No encounter data yet. Open Adventure Guide, then reopen this section." or "No talent/build data. Apply or cancel pending changes in Talents, then reopen this section.") or "No matches. Try another name.")
 		end
-		picker.empty = Text(pane, "No matches. Try another name."); picker.empty:SetPoint("TOPLEFT", 10, -104); picker.empty:SetPoint("RIGHT", -10, 0); picker.empty:SetHeight(48)
+		picker.empty = Text(pane, "No matches. Try another name."); picker.empty:SetPoint("TOPLEFT", 10, -104); picker.empty:SetPoint("TOPRIGHT", -10, -104); picker.empty:SetHeight(48)
 		picker.previous = Button(pane, "Prev", 46, 140, -258, function() picker.page = math.max(1, picker.page - 1); Render() end)
 		picker.next = Button(pane, "Next", 46, 190, -258, function() picker.page = picker.page + 1; Render() end)
 		function picker:Filter()
@@ -152,6 +153,19 @@ function Feature:BuildSettings(content, changed, sliderFactory)
 	back = Button(where.pane, "Clear", 54, 0, 0, function() if scope == "boss" then instance, boss = nil, nil else chosen = {} end; where.search:SetText(""); LoadContext(); Selection() end)
 	back:ClearAllPoints(); back:SetPoint("TOPRIGHT", -8, -4); back:SetHeight(20)
 	summary = Label("", -384, 32)
+	summary:ClearAllPoints(); summary:SetPoint("TOPLEFT", 196, -384); summary:SetPoint("TOPRIGHT", -16, -384)
+	local policyTabs = {}
+	for index, value in ipairs({ "require", "avoid" }) do
+		local key = value
+		local tab = Button(content, key == "require" and "Require" or "Avoid", 80, 16 + (index - 1) * 84, -386, function()
+			policy = key
+			for name, button in pairs(policyTabs) do button.active:SetShown(name == policy) end
+			Selection()
+		end)
+		tab.active = tab:CreateTexture(nil, "OVERLAY"); tab.active:SetColorTexture(1, 0.78, 0.18, 1)
+		tab.active:SetPoint("BOTTOMLEFT"); tab.active:SetPoint("BOTTOMRIGHT"); tab.active:SetHeight(2); tab.active:SetShown(key == policy)
+		policyTabs[key] = tab
+	end
 	add = Button(content, "Add reminder", 146, 16, -424, function()
 		local targets = Targets()
 		if not selected or (scope == "boss" and (not instance or not boss)) or (scope ~= "boss" and #targets == 0) then return end
@@ -162,7 +176,7 @@ function Feature:BuildSettings(content, changed, sliderFactory)
 			for _, target in ipairs(targets) do if target.kind ~= savedScope then savedScope = "instances"; break end end
 		end
 		local rule = { scope = savedScope, instanceID = first.id, bossID = boss and boss.id, name = boss and boss.name or (first.name .. (#targets > 1 and (" + " .. (#targets - 1) .. " more") or "")),
-			requirement = requirement, entryID = selected.entryID, spellID = selected.spellID, configID = selected.id, expectedName = selected.name,
+			requirement = requirement, policy = policy, entryID = selected.entryID, spellID = selected.spellID, configID = selected.id, expectedName = selected.name,
 			contextIcon = boss and boss.icon or first.icon, icon = selected.icon }
 		if scope ~= "boss" then
 			rule.instances = {}
@@ -171,9 +185,9 @@ function Feature:BuildSettings(content, changed, sliderFactory)
 		if Feature:AddRule(rule) then Message("Reminder saved."); refresh(); changed() else Message("Couldn't save. Refresh talents or check the 64-rule limit.") end
 	end)
 	-- Place status below the action strip rather than over the buttons.
-	status:ClearAllPoints(); status:SetPoint("TOPLEFT", 16, -460); status:SetPoint("RIGHT", -16, 0)
+	status:ClearAllPoints(); status:SetPoint("TOPLEFT", 16, -460); status:SetPoint("TOPRIGHT", -16, -460)
 	Button(content, "Check now", 116, 170, -424, function() local _, message = Feature:Check(true); Message(message) end)
-	Button(content, "Open Talents", 136, 294, -424, function() Feature:OpenTalents() end)
+	Button(content, "Talents shortcut", 136, 294, -424, function() Feature:ShowTalentShortcut() end)
 	local enabled = CreateFrame("CheckButton", nil, content, "UICheckButtonTemplate"); enabled:SetPoint("TOPLEFT", 16, -4); enabled.Text:SetText("Enable talent reminders")
 	enabled:SetScript("OnClick", function(self)
 		if not Editable() then return end
@@ -182,7 +196,7 @@ function Feature:BuildSettings(content, changed, sliderFactory)
 		if NS.FireSettingChanged then NS.FireSettingChanged() end
 		refresh()
 	end)
-	Label("Select encounters on the left, then a talent/build on the right. Click again to deselect; choices survive search and tabs. Build rules check the selected loadout's name only. Talent rules check the talent itself. Saved per specialization.", -38, 44)
+	Label("Select encounters and a talent/build, then Require or Avoid. Avoid warns when that talent is taken or that build name is selected. Build checks are name-only. Rules are saved per specialization.", -38, 44)
 	local upcoming = Button(content, "Upcoming boss: auto", 280, 16, -500, function(self)
 		local context = Feature:Context(); if not context then Message("Enter a raid to select the upcoming boss."); return end
 		MenuUtil.CreateContextMenu(self, function(_, menu)
@@ -192,7 +206,7 @@ function Feature:BuildSettings(content, changed, sliderFactory)
 			end
 		end)
 	end)
-	local appearance = CreateFrame("Frame", nil, content); appearance:SetPoint("TOPLEFT", 0, -540); appearance:SetPoint("RIGHT"); appearance:SetHeight(140); appearance:Hide()
+	local appearance = CreateFrame("Frame", nil, content); appearance:SetPoint("TOPLEFT", 0, -540); appearance:SetPoint("TOPRIGHT", 0, -540); appearance:SetHeight(140); appearance:Hide()
 	local appearanceToggle = Button(content, "Position & size", 150, 0, -4, function(self)
 		expanded = not expanded; appearance:SetShown(expanded); self:SetText(expanded and "Hide position & size" or "Position & size"); refresh(); changed()
 	end)
@@ -204,7 +218,7 @@ function Feature:BuildSettings(content, changed, sliderFactory)
 	local savedHeading = Label("SAVED REMINDERS - click to enable/disable", -548, 24)
 	refresh = function()
 		local extra = expanded and 152 or 0
-		savedHeading:ClearAllPoints(); savedHeading:SetPoint("TOPLEFT", 16, -548 - extra); savedHeading:SetPoint("RIGHT", -16, 0)
+		savedHeading:ClearAllPoints(); savedHeading:SetPoint("TOPLEFT", 16, -548 - extra); savedHeading:SetPoint("TOPRIGHT", -16, -548 - extra)
 		enabled:SetChecked(NS.DB.enableTalentReminders == true); lock:SetChecked(NS.DB.talentReminderLocked ~= false); width:RefreshResourceValue(NS.DB.enableTalentReminders == true)
 		back:SetShown(scope == "boss" and instance ~= nil)
 		local name = Feature:GetUpcomingBossName(); upcoming:SetText(name and ("Upcoming: " .. name) or "Upcoming boss: auto")
@@ -225,7 +239,7 @@ function Feature:BuildSettings(content, changed, sliderFactory)
 			row:ClearAllPoints(); row:SetPoint("TOPLEFT", content, "TOPLEFT", 16, y); row:SetPoint("TOPRIGHT", content, "TOPRIGHT", -16, y)
 			local a, b, coords = Feature:GetRuleIcons(rule); row.context:SetTexture(a); row.context:SetTexCoord(unpack(coords)); row.talent:SetTexture(b)
 			row.mark:SetColorTexture(rule.enabled == false and 0.4 or 0.9, rule.enabled == false and 0.4 or 0.68, 0.15, 1)
-			row.text:SetText((rule.enabled == false and "[Off] " or "[On] ") .. rule.name .. "\n" .. (rule.expectedName or "Unknown requirement"))
+			row.text:SetText((rule.enabled == false and "[Off] " or "[On] ") .. rule.name .. "\n" .. (rule.policy == "avoid" and "Avoid: " or "Require: ") .. (rule.expectedName or "Unknown requirement"))
 			row:SetScript("OnClick", function() if Editable() then Feature:SetRuleEnabled(position, saved.enabled == false); refresh() end end)
 			row:SetScript("OnEnter", function(self)
 				if not Editable() then return end

@@ -14,6 +14,7 @@ NS.Features[FEATURE_NAME] = Feature
 
 local eventFrame = CreateFrame("Frame")
 local buttonStyles = setmetatable({}, { __mode = "k" })
+local tooltipStates = setmetatable({}, { __mode = "k" })
 local QueueApply
 
 local function Public(value)
@@ -34,7 +35,12 @@ local function SetSquareIcon(icon, square)
 	-- Native buttons advance by 31 units; 30-unit icons leave a clean gap.
 	icon:SetSize(square and 30 or PREVIEW_ICON_SIZE, square and 30 or PREVIEW_ICON_SIZE)
 	icon.Texture:ClearAllPoints()
-	if square then icon.Texture:SetAllPoints(icon) end
+	if square then
+		-- Keep the actual artwork inside the two-unit border, rather than
+		-- relying on backdrop drawing to conceal bright pixels at its edge.
+		icon.Texture:SetPoint("TOPLEFT", icon, "TOPLEFT", 2, -2)
+		icon.Texture:SetPoint("BOTTOMRIGHT", icon, "BOTTOMRIGHT", -2, 2)
+	end
 	icon.Texture:SetTexCoord(square and 0.08 or 0, square and 0.92 or 1,
 		square and 0.08 or 0, square and 0.92 or 1)
 	if square then
@@ -68,7 +74,34 @@ local function RestoreButton(button, saved)
 	text:SetShadowOffset(saved.shadowX, saved.shadowY)
 end
 
+local function ApplyTooltipPolicy(enabled)
+	if not enabled then
+		for button, original in pairs(tooltipStates) do
+			if InCombatLockdown() and button:IsProtected() then Feature._pendingRefresh = true
+			else button:SetMouseMotionEnabled(original); tooltipStates[button] = nil end
+		end
+		return
+	end
+	local pool = _G.TotemFrame and TotemFrame.totemPool
+	if not pool then return end
+	for button in pool:EnumerateActive() do
+		if not (button.IsForbidden and button:IsForbidden()) then
+			if InCombatLockdown() and button:IsProtected() then Feature._pendingRefresh = true
+			else
+				if tooltipStates[button] == nil then
+					local motion = Public(button:IsMouseMotionEnabled())
+					tooltipStates[button] = motion ~= false
+				end
+				-- Disable hover only; mouse clicks still reach native dismissal.
+				button:SetMouseMotionEnabled(false)
+				if GameTooltip and GameTooltip:IsOwned(button) then GameTooltip:Hide() end
+			end
+		end
+	end
+end
+
 local function ApplyButtonStyles()
+	ApplyTooltipPolicy(Feature._enabled)
 	local db = _G.BetterUIDB or NS.DB or {}
 	local enabled = Feature._enabled and db.totemFrameStyleIcons ~= false
 	if not enabled then
@@ -352,6 +385,7 @@ function Feature:Restore()
 	end
 
 	frame.ignoreFramePositionManager = self._originalIgnoreFramePositionManager or nil
+	ApplyTooltipPolicy(false)
 	for button, saved in pairs(buttonStyles) do RestoreButton(button, saved) end
 	frame:ClearAllPoints()
 	frame:SetPoint("TOPRIGHT", PlayerFrame, "BOTTOMRIGHT", 0, 20)

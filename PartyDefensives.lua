@@ -24,12 +24,23 @@ Feature.classes = {
 	{ "WARLOCK", "Warlock", { { 104773 }, { 108416 } } },
 	{ "WARRIOR", "Warrior", { { 871 }, { 118038 }, { 184364 }, { 97462, auras = { 97463 } }, { 23920 }, { 190456 }, { 2565, auras = { 132404 } }, { 3411, auras = { 147833 } } } },
 }
+-- Shared renderer; each feature owns its filters, frame registry and driver.
+local function InitializePartyAuraFeature(Feature, offensive)
+local group = offensive and "offensives" or "defensives"
 local frames, targets = setmetatable({}, { __mode = "k" }), setmetatable({}, { __mode = "k" })
 local driver = CreateFrame("Frame")
 local queued, filters
 local units = { player = true, party1 = true, party2 = true, party3 = true, party4 = true }
 local function Secret(value) return issecretvalue and issecretvalue(value) end
-local function DB() return NS.DB or BetterUIDB or {} end
+local function RawDB() return NS.DB or BetterUIDB or {} end
+local function Key(key)
+	if not offensive then return key end
+	if key == "enablePartyDefensives" then return "enablePartyOffensives" end
+	return (key:gsub("^partyDefensive", "partyOffensive"))
+end
+local settings = setmetatable({}, { __index = function(_, key) return RawDB()[Key(key)] end,
+	__newindex = function(_, key, value) RawDB()[Key(key)] = value end })
+local function DB() return settings end
 local function Clamp(value, low, high, default)
 	if Secret(value) then return default end
 	value = tonumber(value)
@@ -97,7 +108,8 @@ local function Eligible()
 	return IsInGroup() and not IsInRaid()
 end
 local function LoadContainer()
-	if C_AddOns.IsAddOnLoaded("Blizzard_AuraContainer") then return true end
+	local loaded, loading = C_AddOns.IsAddOnLoaded("Blizzard_AuraContainer")
+	if loaded or loading then return true end
 	return C_AddOns.LoadAddOn("Blizzard_AuraContainer") and true or false
 end
 local function IsEditing()
@@ -180,22 +192,30 @@ local function Preview(display, spells)
 end
 -- Only marshal the public per-frame scalar settings consumed by Blizzard's
 -- private aura renderer. Never access its forbidden aura buttons or Lua lists.
+local function NotifyCenter(frame)
+	local marker = frame:GetAttribute("update-settings")
+	if Secret(marker) then marker = nil end
+	frame:SetAttribute("update-settings", marker ~= true)
+end
 local function RestoreCenter(frame, display)
 	if not display.centerActive then return end
 	if InCombatLockdown() then Feature._pending = true; return end
 	display.centerActive = false
 	frame:SetAttribute("show-big-defensive", display.centerOriginal)
-	frame:SetAttribute("update-settings", true)
+	-- The value is ignored by Blizzard's handler. Toggle it so an unchanged
+	-- true value cannot leave the secure renderer using a stale setting.
+	NotifyCenter(frame)
 end
 local function SuppressCenter(frame, display)
 	if not display.replaceCenter then return end
 	if InCombatLockdown() then Feature._pending = true; return end
 	local original = frame:GetAttribute("show-big-defensive")
 	if Secret(original) or (original ~= nil and type(original) ~= "boolean") then return end
-	if not display.centerActive or original ~= false then display.centerOriginal = original end
+	local first = not display.centerActive
+	if first or original ~= false then display.centerOriginal = original end
 	display.centerActive = true
 	if original ~= false then frame:SetAttribute("show-big-defensive", false); return true end
-	return false
+	return first
 end
 local function UpdateCenter(frame, display, replace)
 	display.replaceCenter = replace and true or false
@@ -208,12 +228,14 @@ local function UpdateCenter(frame, display, replace)
 					local value = frame:GetAttribute("show-big-defensive")
 					if not Secret(value) and (value == nil or type(value) == "boolean") then display.centerOriginal = value end
 					if not InCombatLockdown() then display.centerActive = false end
-					SuppressCenter(frame, display)
+					if SuppressCenter(frame, display) then
+						NotifyCenter(frame)
+					end
 				end
 			end)
 			display.centerHook = true
 		end
-		if SuppressCenter(frame, display) then frame:SetAttribute("update-settings", true) end
+		if SuppressCenter(frame, display) then NotifyCenter(frame) end
 	else RestoreCenter(frame, display) end
 end
 local function CreateDisplay(frame)
@@ -229,7 +251,7 @@ local function CreateDisplay(frame)
 	container:SetEditModePreviewEnabled(false)
 	container:SetPoint("TOPLEFT", host, "TOPLEFT"); container:SetEnabled(false)
 	ApplyFlow(container)
-	container:AddAuraGroup("defensives", "HELPFUL", {
+	container:AddAuraGroup(group, "HELPFUL", {
 		candidateFilters = { includeSpellIDs = filters },
 		maxFrameCount = Clamp(DB().partyDefensiveMaxIcons, 1, 12, 8),
 		layout = { elementSpacing = 2, lineSpacing = 2, elementWidth = size, elementHeight = size },
@@ -276,7 +298,10 @@ local function Refresh()
 					display.host:ClearAllPoints()
 					local x = Clamp(DB().partyDefensiveOffsetX, -200, 200, 0) / scale
 					local y = Clamp(DB().partyDefensiveOffsetY, -200, 200, 0) / scale
-					if DB().partyDefensivePlacement == "outside" then
+					if DB().partyDefensivePlacement == "left" or (offensive and DB().partyDefensivePlacement == nil) then
+						local columns = Layout()
+						display.host:SetPoint("TOPLEFT", frame, "TOPLEFT", x - (columns * (BASE_SIZE + 2) - 2) - 6 / scale, y)
+					elseif DB().partyDefensivePlacement == "outside" then
 						display.host:SetPoint("TOPLEFT", frame, "TOPRIGHT", (x + 6 / scale), y)
 					else
 						local columns, rows = Layout()
@@ -284,10 +309,10 @@ local function Refresh()
 							y + (rows * (BASE_SIZE + 2) - 2) / 2)
 					end
 					if display.filters ~= filters then
-						display.container:SetAuraGroupCandidateFilters("defensives", { includeSpellIDs = filters })
+						display.container:SetAuraGroupCandidateFilters(group, { includeSpellIDs = filters })
 						display.filters = filters
 					end
-					display.container:SetAuraGroupMaxFrameCount("defensives", Clamp(DB().partyDefensiveMaxIcons, 1, 12, 8))
+					display.container:SetAuraGroupMaxFrameCount(group, Clamp(DB().partyDefensiveMaxIcons, 1, 12, 8))
 					ApplyFlow(display.container)
 					display.host:Show()
 					if samples and visible then Preview(display, samples)
@@ -295,7 +320,7 @@ local function Refresh()
 				end
 			end
 			if display and display.container then
-				UpdateCenter(frame, display, DB().partyDefensiveReplaceNative ~= false and (activeParty or editing) and visible)
+				if not offensive then UpdateCenter(frame, display, DB().partyDefensiveReplaceNative ~= false and (activeParty or editing) and visible) end
 				if unit and display.unit ~= unit then display.container:SetUnit(unit); display.unit = unit end
 				display.container:SetEnabled(eligible and visible and unit ~= nil)
 			end
@@ -371,3 +396,23 @@ driver:SetScript("OnEvent", function(_, event, name)
 	Queue()
 end)
 Feature.displays = frames
+if not offensive then
+	function Feature:PrintCenterDiagnostics()
+		local function Value(value) if Secret(value) then return "secret" end; return tostring(value) end
+		NS.Print("Party center: enabled=" .. Value(self._enabled == true) .. ", replace=" .. Value(DB().partyDefensiveReplaceNative ~= false)
+			.. ", inRaid=" .. Value(IsInRaid()) .. ", combat=" .. Value(InCombatLockdown()))
+		for index = 1, 5 do
+			local frame = _G["CompactPartyFrameMember" .. index]
+			if frame and not (frame.IsForbidden and frame:IsForbidden()) then
+				local display = frames[frame]
+				NS.Print("Slot " .. index .. ": unit=" .. Value(frame.unit) .. ", display=" .. Value(display ~= nil)
+					.. ", replace=" .. Value(display and display.replaceCenter) .. ", active=" .. Value(display and display.centerActive)
+					.. ", native=" .. Value(frame:GetAttribute("show-big-defensive"))
+					.. ", marker=" .. Value(frame:GetAttribute("update-settings")))
+			end
+		end
+	end
+end
+end
+NS.InitializePartyAuraFeature = InitializePartyAuraFeature
+InitializePartyAuraFeature(Feature, false)

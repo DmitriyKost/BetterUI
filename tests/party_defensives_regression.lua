@@ -48,7 +48,12 @@ function first:GetAttribute(key) return self.attributes[key] end
 function first:SetAttribute(key, value)
 	assert(not combat, "Mutated native secure attributes in combat")
 	assert(key == "show-big-defensive" or key == "update-settings", "Changed unrelated aura settings")
+	local old = self.attributes[key]
 	self.attributes[key] = value
+	if key == "update-settings" and value ~= old then
+		self.rendererShowsCenter = self.attributes["show-big-defensive"]
+		self.rendererUpdates = (self.rendererUpdates or 0) + 1
+	end
 end
 function first:SetPrivateAuraAnchorSettings() self:SetAttribute("show-big-defensive", self.nativeCenter ~= false) end
 local ns = { Features = {}, DB = { enablePartyDefensives = false } }
@@ -65,15 +70,23 @@ local env = setmetatable({
 	C_Spell = { GetSpellInfo = function(value) local id = tonumber(value); return id and { spellID = id } end },
 	C_UnitAuras = setmetatable({}, { __index = function() error("Addon queried live party aura data") end }),
 	EventRegistry = {
-		RegisterCallback = function(_, name, callback, owner) registry[name] = { callback, owner } end,
-		UnregisterCallback = function(_, name, owner) assert(registry[name] and registry[name][2] == owner); registry[name] = nil end,
+		RegisterCallback = function(_, name, callback, owner)
+			local entry = registry[name] or { owners = {} }; registry[name] = entry; entry.owners[owner] = callback
+			entry[1] = function(...) for _, fn in pairs(entry.owners) do fn(...) end end
+		end,
+		UnregisterCallback = function(_, name, owner)
+			local entry = assert(registry[name]); assert(entry.owners[owner]); entry.owners[owner] = nil
+			if not next(entry.owners) then registry[name] = nil end
+		end,
 	},
 	InCombatLockdown = function() return combat end,
 	IsInGroup = function() return grouped end, IsInRaid = function() return raid end,
 	issecretvalue = function(value) return value == secret end,
 	CompactUnitFrame_SetUnit = function() end,
 	hooksecurefunc = function(owner, name, callback)
-		if type(owner) == "string" then assert(owner == "CompactUnitFrame_SetUnit"); hooks[owner] = name
+		if type(owner) == "string" then
+			assert(owner == "CompactUnitFrame_SetUnit"); local old = hooks[owner]
+			hooks[owner] = function(...) if old then old(...) end; name(...) end
 		else local original = owner[name]; owner[name] = function(...) original(...); callback(...) end end
 	end,
 }, { __index = _G }); env._G = env
@@ -90,7 +103,9 @@ local display = assert(feature.displays[first]); local container = display.conta
 assert(display.host.parent == first and container.unitToken == "party1" and container.enabled)
 assert(display.host.point[3] == "CENTER" and first.attributes["show-big-defensive"] == false)
 assert(first.attributes["max-buffs"] == 3 and first.attributes["max-debuffs"] == 3, "Replacement touched normal aura slots")
+first.rendererShowsCenter = true -- A pre-existing native renderer still has its previous setting.
 first:SetPrivateAuraAnchorSettings()
+assert(first.rendererShowsCenter == false, "Native settings post-hook suppressed only the attribute, not the renderer")
 assert(first.attributes["show-big-defensive"] == false, "Native refresh exposed center defensive")
 ns.DB.partyDefensiveReplaceNative = false; feature:RefreshSettings(); Drain()
 assert(first.attributes["show-big-defensive"] == true, "Disabling replacement did not restore native choice")
@@ -234,6 +249,49 @@ ns.DB.enablePartyDefensives = true; feature:RefreshSettings(); Drain()
 ns.DB.enablePartyDefensives = false; feature:RefreshSettings()
 assert(first.attributes["show-big-defensive"] == false, "Replacement lost native false setting")
 editing = false
+-- Independent offensive feature shares only the renderer implementation.
+local offensiveLoader = assert(loadfile(root .. "PartyOffensives.lua")); setfenv(offensiveLoader, env); offensiveLoader("BetterUI", ns)
+local offensive, offensiveDriver = ns.Features.PartyOffensives, objects[#objects]
+assert(not offensive._enabled and not next(offensiveDriver.events) and not next(offensive.displays))
+ns.DB.enablePartyOffensives = true
+ns.DB.partyOffensiveMaxIcons, ns.DB.partyOffensiveColumns = 4, 1
+ns.DB.partyOffensiveFillOrder, ns.DB.partyOffensivePlacement = "column", "left"
+ns.DB.partyOffensiveDisabledSpells, ns.DB.partyOffensiveExtraSpells = {}, {}
+first.nativeCenter = true; first:SetPrivateAuraAnchorSettings()
+local nativeUpdates = first.rendererUpdates
+grouped = true; offensive:RefreshSettings(); Drain()
+local damage = assert(offensive.displays[first])
+assert(damage ~= display and damage.container ~= container and damage.container.enabled)
+assert(damage.host.point[1] == "TOPLEFT" and damage.host.point[3] == "TOPLEFT" and damage.host.point[4] < 0,
+	"Offensive display does not default to the left")
+assert(damage.container.axis == env.AnchorUtil.FlowLayoutAxis.Vertical or damage.container.flowAxis == env.AnchorUtil.FlowLayoutAxis.Vertical)
+assert(first.attributes["show-big-defensive"] and first.rendererUpdates == nativeUpdates, "Offensives altered native defensive settings")
+assert(damage.container.filters.includeSpellIDs[365362] and not damage.container.filters.includeSpellIDs[365350], "Offensive filter uses Arcane Surge cast instead of buff")
+assert(damage.container.filters.includeSpellIDs[186254] and damage.container.filters.includeSpellIDs[194249])
+assert(not damage.container.filters.includeSpellIDs[31224] and not damage.container.filters.includeSpellIDs[360194], "Offensive filter includes defensive or hostile debuff")
+local oldDefensive = ns.DB.partyDefensiveDisabledSpells
+offensive:SetSelected(13750, false); Drain(); assert(not offensive:IsSelected(13750) and feature:IsSelected(13750))
+assert(ns.DB.partyDefensiveDisabledSpells == oldDefensive and ns.DB.partyOffensiveDisabledSpells[13750])
+assert(offensive:AddSpell("999991")); Drain(); assert(damage.container.filters.includeSpellIDs[999991] and not ns.DB.partyDefensiveExtraSpells[999991])
+-- Both can remain enabled, with separate pools/settings/filters.
+ns.DB.enablePartyDefensives = true; feature:RefreshSettings(); Drain()
+assert(container.enabled and damage.container.enabled and first.attributes["show-big-defensive"] == false)
+editing = true; registry["EditMode.Enter"][1](); Drain()
+assert(display.preview.shown and damage.preview.shown and not container.enabled and not damage.container.enabled)
+editing = false; registry["EditMode.Exit"][1](); Drain()
+assert(container.enabled and damage.container.enabled)
+local offFilters = damage.container.filterUpdates or 0
+ns.DB.partyOffensiveOffsetY = 10; offensive:RefreshSettings(); Drain()
+assert((damage.container.filterUpdates or 0) == offFilters, "Offensive layout edit rebuilt unchanged aura filters")
+raid = true; offensiveDriver.scripts.OnEvent(offensiveDriver, "GROUP_ROSTER_UPDATE"); driver.scripts.OnEvent(driver, "GROUP_ROSTER_UPDATE"); Drain()
+assert(not container.enabled and not damage.container.enabled and first.attributes["show-big-defensive"] == true)
+raid = false; offensiveDriver.scripts.OnEvent(offensiveDriver, "GROUP_ROSTER_UPDATE"); driver.scripts.OnEvent(driver, "GROUP_ROSTER_UPDATE"); Drain()
+combat = true; ns.DB.enablePartyOffensives = false; offensive:RefreshSettings()
+assert(not offensive._enabled and offensiveDriver.events.PLAYER_REGEN_ENABLED and feature._enabled)
+combat = false; offensiveDriver.scripts.OnEvent(offensiveDriver, "PLAYER_REGEN_ENABLED")
+assert(not damage.host.shown and not damage.container.enabled and container.enabled, "Disabling offense changed defensives")
+ns.DB.enablePartyDefensives = false; feature:RefreshSettings()
+assert(first.attributes["show-big-defensive"] == true and not next(registry), "Independent cleanup left native setting/callbacks modified")
 -- Optional second argument validates the installed client's actual filter
 -- policy without making the normal regression suite depend on a UI checkout.
 if arg[2] then

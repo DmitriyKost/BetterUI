@@ -46,15 +46,27 @@ local function Object(parent)
 	function obj:GetParent() return self.parent end
 	function obj:GetFrameLevel() return self.level end
 	function obj:SetFrameLevel(level) self.level = level end
-	function obj:SetFont(file, size, flags) self.font = { file, size, flags } end
+	function obj:SetFont(file, size, flags)
+		assert(not self.forbidden, 'Restyled renderer-owned forbidden text')
+		self.font = { file, size, flags }
+	end
+	function obj:SetFontObject(font)
+		assert(not self.forbidden, 'Changed font on renderer-owned forbidden text')
+		self.fontObject = font
+	end
 	function obj:GetFont() return 'native-font', 14, 'OUTLINE' end
 	function obj:GetCountdownFontString() return self.textRegion end
-	function obj:SetApplicationCount(text) self.applicationText = text end
+	function obj:SetApplicationCount(text, options) self.applicationText, self.applicationOptions = text, options end
 	function obj:SetDurationCooldown(cd) self.durationCooldown = cd end
+	function obj:SetHideCountdownNumbers(hidden) self.hideCountdownNumbers = hidden end
+	function obj:SetReverse(reverse) self.reverse = reverse end
+	function obj:SetSwipeTexture(texture) self.swipeTexture = texture end
+	function obj:SetSwipeColor(...) self.swipeColor = { ... } end
+	function obj:SetDurationText(text, options) self.durationText, self.durationOptions = text, options; text.forbidden = true end
 	return obj
 end
 local settings = Read('Settings.lua')
-for _, class in ipairs({ 'ROGUE', 'MONK', 'PRIEST' }) do
+for _, class in ipairs({ 'ROGUE', 'MONK', 'PRIEST', 'SHAMAN' }) do
 	local db = { enableCooldownManager = true, cooldownManagerStyleTrackedBars = true,
 		cooldownManagerTrackedBarFontSize = 13, cooldownManagerPowerInfusion = true,
 		cooldownManagerWindwalkerHitCombo = false, cooldownManagerWindwalkerHotJS = true }
@@ -97,6 +109,7 @@ for _, class in ipairs({ 'ROGUE', 'MONK', 'PRIEST' }) do
 		'Constructing CDM controls wrote settings or scanned native frames')
 	assert((panel._buiCooldownManagerWindwalker ~= nil) == (class == 'MONK'))
 	assert((panel._buiCooldownManagerHitCombo ~= nil) == (class == 'MONK'))
+	assert((panel._buiCooldownManagerEarthShield ~= nil) == (class == 'SHAMAN'))
 	local height = section.height
 	panel._buiRefreshCooldownManagerEnabledState()
 	assert(section.height == height and changes == 0 and scans == 0, 'CDM control refresh has side effects')
@@ -110,6 +123,7 @@ for _, class in ipairs({ 'ROGUE', 'MONK', 'PRIEST' }) do
 	db.enableCooldownManager = false
 	panel._buiRefreshCooldownManagerEnabledState()
 	assert(not panel._buiCooldownManagerTenths.enabled and not panel._buiCooldownManagerPowerInfusion.enabled)
+	if class == 'SHAMAN' then assert(not panel._buiCooldownManagerEarthShield.enabled) end
 	local before = reads
 	panelShown = false
 	section.Content.scripts.OnHide(section.Content)
@@ -138,7 +152,7 @@ item.Cooldown.textRegion:SetScale(3)
 viewer.itemFramePool = { EnumerateActive = function()
 	local used = false; return function() if not used then used = true; return item end end
 end }
-local containers = {}
+local containers, trackerCombat = {}, false
 local env = setmetatable({
 	CreateFrame = function(kind, _, parent)
 		local obj = Object(parent)
@@ -150,22 +164,44 @@ local env = setmetatable({
 				self.button = Object(self)
 				options.initializeFrame(self.button)
 			end
+			function obj:SetUnit(unit) self.unit = unit end
 		end
 		return obj
 	end,
-	InCombatLockdown = function() return false end,
+	InCombatLockdown = function() return trackerCombat end,
 	LoadAuraContainer = function() return true end,
 	IsSecret = function() return false end,
 	GetSpellTexture = function(id) return id end,
 	AddCooldownManagerIconArt = function() end,
 	ConfigureTrackerCooldown = function() end,
 	EnsureCountdownFonts = function() end,
+	CreateFont = function() return Object() end,
+	Enum = { SecondsFormatterAbbreviation = { OneLetter = 2 }, SecondsFormatterIntervalWhitespace = { StripIgnoreLocale = 2 },
+		SecondsFormatterInterval = { Seconds = 0, Days = 3 }, SecondsFormatterRounding = { Truncate = 1 } },
+	C_StringUtil = { CreateNumericRuleFormatter = function()
+		local formatter = { breakpoints = {} }
+		function formatter:AddBreakpoint(rule) self.breakpoints[#self.breakpoints + 1] = rule end
+		function formatter:Format(value)
+			local selected
+			for _, rule in ipairs(self.breakpoints) do if value >= rule.threshold then selected = rule end end
+			return selected and string.format(selected.format, value) or ""
+		end
+		return formatter
+	end, CreateSecondsFormatter = function()
+		local formatter = {}
+		for _, name in ipairs({ 'SetDefaultAbbreviation', 'SetStripIntervalWhitespace', 'SetDesiredUnitCount', 'SetMinInterval', 'SetMaxInterval', 'SetRounding' }) do
+			formatter[name] = function(self, value) self[name .. 'Value'] = value end
+		end
+		return formatter
+	end },
 	HIT_COMBO_DEFAULT_SIZE = 40, HIT_COMBO_GAP = 4, HIT_COMBO_AURA_ID = 196741,
+	EARTH_SHIELD_SPELL_ID = 974, EARTH_SHIELD_SELF_AURA_ID = 383648,
+	CDM_SWIPE_TEXTURE = 'Interface\\HUD\\UI-HUD-CoolDownManager-Icon-Swipe',
 	POWER_INFUSION_DEFAULT_SIZE = 40, POWER_INFUSION_GAP = 4, POWER_INFUSION_AURA_ID = 10060,
 }, { __index = _G }); env._G = env
-local loader = assert(loadstring('local hitComboTracker, powerInfusionTracker, hitComboApplicationFormatter\n'
+local loader = assert(loadstring('local hitComboTracker, earthShieldTracker, powerInfusionTracker, hitComboApplicationFormatter, earthShieldApplicationFormatter, earthShieldDurationFormatter\n'
 	.. Section(cdm, 'local function GetHitComboApplicationFormatter(', 'local function CreateBloodlustTracker(')
-	.. '\nreturn AttachPowerInfusionTracker, AttachHitComboTracker, DetachAuraTracker, function() return powerInfusionTracker, hitComboTracker end'))
+	.. '\nreturn AttachPowerInfusionTracker, AttachHitComboTracker, DetachAuraTracker, function() return powerInfusionTracker, hitComboTracker, earthShieldTracker end'))
 setfenv(loader, env)
 local attachPI, attachHit, detach, states = loader()
 attachPI(viewer); attachHit(viewer)
@@ -181,4 +217,56 @@ attachPI(viewer); attachHit(viewer)
 assert(#containers == count, 'Reattach allocated duplicate aura containers')
 detach(pi); detach(hit)
 assert(not pi.host.shown and not hit.host.shown and not pi.enabled and not hit.enabled)
+trackerCombat = true
+local beforeEarth = #containers; attachHit(viewer, true)
+local _, _, notCreated = states(); assert(not notCreated and #containers == beforeEarth, 'Earth Shield created its native aura container in combat')
+trackerCombat = false; attachHit(viewer, true)
+local _, _, earth = states()
+assert(earth ~= hit and earth.container.filters.includeSpellIDs[974] and earth.container.filters.includeSpellIDs[383648]
+	and not earth.container.filters.includeSpellIDs[196741], 'Earth Shield reused the Hit Combo container or wrong aura filter')
+assert(earth.container.unit == 'player', 'Earth Shield tracks a target other than the player')
+local charges = assert(earth.container.button.applicationOptions.formatter)
+assert(charges:Format(0) == '' and charges:Format(1) == '1' and charges:Format(9) == '9',
+	'Earth Shield must hide absent charges but retain positive charge counts')
+assert(hit.container.button.applicationOptions.formatter:Format(0) == '0', 'Earth Shield zero-charge policy changed Hit Combo')
+assert(earth.host.point[4] * earth.host.scale == 4 and earth.host.width == 40)
+assert(earth.container.button.durationText and earth.container.button.applicationText and earth.container.button.durationCooldown,
+	'Earth Shield must bind the native swipe, independent duration text and charges')
+assert(earth.container.button.durationCooldown.hideCountdownNumbers,
+	'Earth Shield shows a duplicate countdown underneath the charges')
+assert(earth.container.button.durationCooldown.reverse == true,
+	'Earth Shield shades the wrong sector compared with the native Buff CDM reverse=true template')
+assert(earth.container.button.durationCooldown.swipeTexture == env.CDM_SWIPE_TEXTURE
+	and earth.container.button.durationCooldown.swipeColor[4] == 0.7,
+	'Earth Shield shading differs from the native buff swipe texture and opacity')
+assert(earth.container.button.applicationText.parent.level > earth.container.button.durationCooldown.level,
+	'Earth Shield swipe shades the charge text')
+assert(earth.container.button.durationText.fontObject == earth.countdownFont
+	and earth.countdownFont.font[1] == 'native-font' and earth.countdownFont.font[2] == 21,
+	'Earth Shield duration does not match the native buff countdown font and effective size')
+assert(earth.container.button.applicationText.parent.level < earth.container.button.durationText.parent.level,
+	'Earth Shield stacks render above duration instead of matching native buff icons')
+local durationOptions = earth.container.button.durationOptions
+assert(durationOptions and durationOptions.textColor == nil, 'Earth Shield still applies a duration visibility threshold')
+local durationFormatter = durationOptions.textFormatter
+assert(durationFormatter.SetStripIntervalWhitespaceValue == env.Enum.SecondsFormatterIntervalWhitespace.StripIgnoreLocale
+	and durationFormatter.SetDefaultAbbreviationValue == env.Enum.SecondsFormatterAbbreviation.OneLetter
+	and durationFormatter.SetDesiredUnitCountValue == 1,
+	'Earth Shield native formatter retains spaces or expands the time suffix')
+local earthContainers = #containers; attachHit(viewer, true); assert(#containers == earthContainers)
+function item.Cooldown.textRegion:GetFont() return 'updated-native-font', 16, 'OUTLINE' end
+attachHit(viewer, true)
+assert(earth.container.button.durationText.forbidden and earth.countdownFont.font[1] == 'updated-native-font'
+	and earth.countdownFont.font[2] == 24,
+	'Earth Shield retained stale font metrics after native viewer styling changed')
+detach(earth); assert(not earth.host.shown and not earth.container.enabled)
+local class, learned, enabled = 'SHAMAN', true, true
+env.UnitClassBase = function() return class end
+env.GetDB = function() return { cooldownManagerShamanEarthShield = enabled } end
+env.IsSpellKnown = function(id) return learned and id == 974 end
+local gateLoader = assert(loadstring(Section(cdm, 'local function EarthShieldTrackerEnabled()', 'local function PowerInfusionTrackerEnabled()') .. '\nreturn EarthShieldTrackerEnabled'))
+setfenv(gateLoader, env); local earthEnabled = gateLoader()
+assert(earthEnabled()); class = 'MONK'; assert(not earthEnabled())
+class, learned = 'SHAMAN', false; assert(not earthEnabled())
+learned, enabled = true, false; assert(not earthEnabled())
 print('PASS CDM optional trackers: native-scaled gaps, PI countdown metrics at initialization, whitelist filters, reattach reuse, detach')

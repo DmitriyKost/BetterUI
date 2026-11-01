@@ -10,6 +10,50 @@ NS.Features.ActionBarClickThrough = NS.Features.ActionBarClickThrough or {}
 
 local Feature = NS.Features.ActionBarClickThrough
 
+-- Read-only diagnostics for native action/visibility taint. Do not invoke
+-- button updates or try to repair secure state from addon execution.
+function NS.PrintActionBarDiagnostics()
+	if type(issecurevariable) ~= "function" then NS.Print("Action diagnostics unavailable."); return end
+	local grabber = _G.BugGrabber
+	if grabber and grabber.GetDB and grabber.GetSessionId then
+		local session, matches = grabber:GetSessionId(), 0
+		for _, record in ipairs(grabber:GetDB() or {}) do
+			if record.session == session and type(record.message) == "string"
+				and record.message:find("MultiBarBottomRightButton1:SetShown()", 1, true) then matches = matches + 1 end
+		end
+		NS.Print("BugGrabber session " .. tostring(session) .. ": matching action-bar error records=" .. matches)
+	end
+	local count = 0
+	local function Check(owner, key, label)
+		local secure, source
+		if owner then secure, source = issecurevariable(owner, key) else secure, source = issecurevariable(key) end
+		if secure == false then
+			count = count + 1
+			NS.Print(label .. "." .. key .. " tainted by " .. tostring(source or "unknown"))
+		end
+	end
+	for _, key in ipairs({ "ActionButton_UpdateCooldown", "ActionButton_ApplyCooldown", "ActionBarActionButtonMixin", "ActionBarMixin" }) do
+		Check(nil, key, "global")
+	end
+	for _, name in ipairs({ "MainMenuBar", "MultiBarBottomLeft", "MultiBarBottomRight", "MultiBarLeft", "MultiBarRight", "MultiBar5", "MultiBar6", "MultiBar7" }) do
+		local bar = _G[name]
+		if bar then
+			for _, key in ipairs({ "actionButtons", "numButtonsShowable", "shownButtonContainers", "UpdateShownButtons" }) do Check(bar, key, name) end
+		end
+		local prefix = name == "MainMenuBar" and "ActionButton" or name .. "Button"
+		for index = 1, 12 do
+			local label = prefix .. index
+			local button = _G[label]
+			if button then
+				for _, key in ipairs({ "action", "bar", "index", "CalculateAction", "UpdateAction", "OnActionBarSlotChanged", "Update", "OnEvent" }) do
+					Check(button, key, label)
+				end
+			end
+		end
+	end
+	NS.Print("Action diagnostics: " .. count .. " tainted fields/functions; combat=" .. tostring(InCombatLockdown()))
+end
+
 Feature._saved = Feature._saved or {}
 Feature._pendingApply = false
 

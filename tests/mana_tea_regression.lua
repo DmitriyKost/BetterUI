@@ -29,15 +29,36 @@ local function Object(kind, parent)
 	function o:SetApplicationBar(bar, options) self.applicationBar, self.applicationOptions = bar, options end
 	function o:SetApplicationCount(count, options) self.applicationCount, self.countOptions = count, options end
 	function o:SetDurationText(text, options) self.durationText, self.durationOptions = text, options end
+	function o:SetFontObject(font) assert(not self.forbidden, "Restyled renderer-owned forbidden text"); self.font = font end
+	function o:SetTextHeight() assert(not self.forbidden, "Resized renderer-owned forbidden text") end
 	return setmetatable(o, { __index = function(_, key)
 		if key:match("^Set") or key == "EnableMouse" or key == "ClearAllPoints" then return function() end end
 	end })
 end
 local prerequisites = 0
+local baseFonts = {}
+local base = { GetFontObjectForAlphabet = function(_, alphabet)
+	if alphabet == "roman" or alphabet == "russian" then
+		baseFonts[alphabet] = baseFonts[alphabet] or { GetFont = function() return alphabet .. ".ttf", 12, "OUTLINE" end }
+		return baseFonts[alphabet]
+	end
+end }
+local createdFonts = 0
 local ns = { Features = {}, DB = { enableManaTeaBar = true, manaTeaBarWidth = 220, manaTeaBarHeight = 16, manaTeaBarFontSize = 12 },
 	EnsurePersonalResourceDisplay = function(request) assert(next(request) == nil); prerequisites = prerequisites + 1; return true end }
 local env = setmetatable({
 	CreateFrame = function(kind, _, parent) return Object(kind, parent) end,
+	SystemFont_NamePlateCastBar = base,
+	CreateFontFamily = function(_, definitions)
+		createdFonts = createdFonts + 1
+		local members = {}
+		for _, definition in ipairs(definitions) do
+			local member = { height = definition.height, file = definition.file, flags = definition.flags }
+			function member:SetFont(file, height, flags) self.file, self.height, self.flags = file, height, flags end
+			members[definition.alphabet] = member
+		end
+		return { GetFontObjectForAlphabet = function(_, alphabet) return members[alphabet] end }
+	end,
 	InCombatLockdown = function() return combat end,
 	UnitClassBase = function() return class end,
 	GetSpecialization = function() return 2 end,
@@ -58,6 +79,9 @@ local feature, driver = ns.Features.ManaTeaBar, objects[#objects]
 feature:Disable(); assert(not feature.host and not next(driver.events), "Disabled startup has work")
 feature:RequestPrerequisites(); feature:Enable()
 local host, container = feature.host, feature.container
+container.button.applicationCount.forbidden, container.button.durationText.forbidden = true, true
+local shared = container.button.applicationCount.font
+assert(shared == container.button.durationText.font and createdFonts == 1)
 assert(host and host.parent == env.PersonalResourceDisplayFrame and host.width == 220 and host.height == 16)
 assert(host.point[1] == "BOTTOM" and host.point[2] == env.PersonalResourceDisplayFrame and host.point[3] == "BOTTOM" and host.point[5] == 0,
 	"Mana Tea occupies the cast bar's space below PRD rather than inside it")
@@ -77,9 +101,11 @@ container.button.applicationBar.value, container.button.applicationCount.text = 
 container.button.durationText.text = secret
 local allocated = #objects
 combat = true; feature:Enable(); assert(#objects == allocated and container.button.applicationBar.value == secret)
-combat = false; ns.DB.manaTeaBarWidth = 240; driver.event(driver, "PLAYER_REGEN_ENABLED")
+combat = false; ns.DB.manaTeaBarWidth, ns.DB.manaTeaBarFontSize = 240, 18; driver.event(driver, "PLAYER_REGEN_ENABLED")
 assert(host.width == 240 and #objects == allocated and prerequisites == 1)
 assert(container.button.durationText.text == secret, "Layout update reads or overwrites native restricted duration text")
+assert(shared:GetFontObjectForAlphabet("roman").height == 18 and shared:GetFontObjectForAlphabet("russian").height == 18
+	and createdFonts == 1, "Font-size setting failed to resize the reusable addon-owned multilingual family")
 maximum = 30; driver.event(driver, "SPELLS_CHANGED")
 assert(container.button.applicationOptions.maxApplications == 30, "Native max stack changes left stale scaling")
 spec = 268; driver.event(driver, "PLAYER_SPECIALIZATION_CHANGED", "player")

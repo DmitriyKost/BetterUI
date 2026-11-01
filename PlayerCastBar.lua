@@ -1208,6 +1208,7 @@ eventFrame:RegisterEvent("EDIT_MODE_LAYOUTS_UPDATED")
 eventFrame:RegisterEvent("PLAYER_ENTERING_WORLD")
 eventFrame:RegisterEvent("PLAYER_REGEN_ENABLED")
 eventFrame:RegisterEvent("UI_SCALE_CHANGED")
+eventFrame:RegisterEvent("PLAYER_LEVEL_UP")
 
 eventFrame:RegisterUnitEvent("UNIT_SPELLCAST_START", "player")
 eventFrame:RegisterUnitEvent("UNIT_SPELLCAST_STOP", "player")
@@ -1276,6 +1277,17 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1)
 			end
 		end
 
+		return
+	end
+
+	if event == "PLAYER_LEVEL_UP" then
+		if Feature._enabled then
+			-- Level-up UI changes can reapply the native cast-bar dimensions.
+			-- Defer until all listeners finish, then reuse the bounded layout
+			-- settle window for late updates. Never write saved preferences.
+			QueueApply()
+			if not IsStructuralUpdateBlocked(PlayerCastingBarFrame) then ArmStructuralSettle(0.5) end
+		end
 		return
 	end
 
