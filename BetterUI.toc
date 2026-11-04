@@ -18,6 +18,7 @@ PersonalResourceDisplay.lua
 PersonalResourceBars.lua
 StaggerBar.lua
 ManaTeaBar.lua
+MaelstromWeaponBar.lua
 ClassResourceBars.lua
 BlackOxStatueRemoval.lua
 ReminderStyle.lua

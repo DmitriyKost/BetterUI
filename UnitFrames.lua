@@ -1055,6 +1055,80 @@ local function UpdatePetPowerLayout(state, maximum)
 	end
 end
 
+local readyCheckIconStates = setmetatable({}, { __mode = "k" })
+local readyCheckFlatAtlases = {
+	["UI-LFG-PendingMark"] = "UI-LFG-PendingMark-Raid",
+	["UI-LFG-ReadyMark"] = "UI-LFG-ReadyMark-Raid",
+	["UI-LFG-DeclineMark"] = "UI-LFG-DeclineMark-Raid",
+}
+local function StylePlayerReadyCheckIcon(frame)
+	local texture = frame.Texture
+	if not texture or (texture.IsForbidden and texture:IsForbidden()) then return end
+	local state = readyCheckIconStates[texture]
+	if not state then
+		state = {}
+		readyCheckIconStates[texture] = state
+		hooksecurefunc(texture, "SetAtlas", function(_, atlas, useAtlasSize)
+			if state.setting or not state.active then return end
+			atlas = Scrub(atlas)
+			if type(atlas) ~= "string" then return end
+			state.nativeAtlas, state.nativeSize = atlas, Scrub(useAtlasSize)
+			local flat = readyCheckFlatAtlases[atlas]
+			if flat then
+				state.setting = true; texture:SetAtlas(flat, state.nativeSize); state.setting = false
+			end
+		end)
+	end
+	if not state.active then
+		state.nativeAtlas, state.nativeSize = Scrub(texture:GetAtlas()), true
+	end
+	state.active = true
+	local flat = readyCheckFlatAtlases[state.nativeAtlas]
+	if flat then
+		state.setting = true; texture:SetAtlas(flat, state.nativeSize); state.setting = false
+	end
+end
+
+local function RestorePlayerReadyCheck(state)
+	local saved = state.readyCheckLayout
+	if not saved then return end
+	local frame = saved.frame
+	if frame.IsForbidden and frame:IsForbidden() then return end
+	local iconState = frame.Texture and readyCheckIconStates[frame.Texture]
+	if iconState then
+		iconState.active = false
+		if type(iconState.nativeAtlas) == "string" then frame.Texture:SetAtlas(iconState.nativeAtlas, iconState.nativeSize) end
+	end
+	frame:ClearAllPoints()
+	for _, point in ipairs(saved.points) do frame:SetPoint(unpack(point, 1, 5)) end
+	frame:SetFrameLevel(saved.level)
+	state.readyCheckLayout = nil
+end
+
+local function LayoutPlayerReadyCheck(state, frame)
+	if not frame or (frame.IsForbidden and frame:IsForbidden()) then return end
+	if state.readyCheckLayout and state.readyCheckLayout.frame ~= frame then RestorePlayerReadyCheck(state) end
+	local level = Scrub(state.textFrame:GetFrameLevel())
+	if type(level) ~= "number" then return end
+	if not state.readyCheckLayout then
+		local count, nativeLevel = Scrub(frame:GetNumPoints()), Scrub(frame:GetFrameLevel())
+		if type(count) ~= "number" or count < 1 or type(nativeLevel) ~= "number" then return end
+		local points = {}
+		for index = 1, count do
+			local point = { frame:GetPoint(index) }
+			for field = 1, 5 do
+				if issecretvalue and issecretvalue(point[field]) then return end
+			end
+			points[index] = point
+		end
+		state.readyCheckLayout = { frame = frame, points = points, level = nativeLevel }
+	end
+	frame:ClearAllPoints()
+	frame:SetPoint("CENTER", state.healthBar, "CENTER", 0, 0)
+	frame:SetFrameLevel(level + 1)
+	StylePlayerReadyCheckIcon(frame)
+end
+
 local function StyleLegacyFrame(root, spec)
 	if not root or not spec or not spec.healthBar or not spec.powerBar then
 		return
@@ -1090,6 +1164,7 @@ local function StyleLegacyFrame(root, spec)
 		end
 	end
 	LayoutLegacyHolder(state.holder, spec)
+	if spec.readyCheck then LayoutPlayerReadyCheck(state, spec.readyCheck) end
 	if spec.nameOnly then
 		state.powerBar:Hide()
 		state.healthBar:ClearAllPoints()
@@ -1252,6 +1327,7 @@ local function GetPlayerSpec()
 	end
 	return {
 		unit = "player",
+		readyCheck = contextual and contextual.ReadyCheck,
 		healthBar = healthBar,
 		powerBar = powerBar,
 		width = 186,
@@ -2582,6 +2658,7 @@ function Feature:Disable()
 	self._pendingApply = false
 	for _, state in pairs(legacyStates) do
 		state.holder:Hide()
+		if state.readyCheckLayout then RestorePlayerReadyCheck(state) end
 		if state.nativeSmallGeometry then
 			local saved = state.nativeSmallGeometry
 			state.root:SetScale(saved.scale)

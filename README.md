@@ -411,6 +411,22 @@ and Edit Mode scale changes their visible size.
 
 ---
 
+## Enhancement Maelstrom Weapon
+
+**Personal Resources & Class Tools → Segmented Resources → Show Maelstrom
+Weapon (Enhancement)** adds blue stack segments inside the Personal Resource
+Display. Shares width, height, and spacing with Chi/Combo Points. Blizzard's
+native aura renderer supplies the stack fill; the client-reported stack limit
+determines the segment count, including talent changes. Empty segments remain
+charcoal when the buff is absent, with transparent gaps and no continuous
+background strip. Each segment uses Blizzard's native application-bar renderer;
+Lua never compares the stack count.
+If BetterBlizzPlates is installed, disable its **Shaman: Maelstrom Weapon Combo
+Points** option to avoid a second, circular stack display. Enhancement only,
+per character, defaults off.
+Visibility follows the PRD. No aura-value queries, polling, or recharge ticker.
+A full client restart is required when first installing the new module.
+
 ## Chat
 
 **Frames & Visuals → Chat → Style permanent chat windows** is an opt-in,
@@ -423,6 +439,10 @@ Bundled font choices are **BetterUI default (Friz Quadrata)**, **Arial Narrow**,
 is account-wide and applies to messages, tab labels, and input while preserving
 native text size and locale-specific alphabet files. Changes defer in combat;
 the selector disables with the skin without clearing its saved choice.
+Turning **Style permanent chat windows** off **immediately reloads the UI**.
+The disabled preference is saved first; rebuilding the UI restores Blizzard's
+chat without live font restoration, which froze the tested client. Enabling
+and font selection still apply without an automatic reload.
 Native text alignment is preserved. Tabs use addon-owned labels with one fixed size,
 independent of native button-state fonts, plus a thin gold selected-tab underline.
 Selected labels are bright gold; inactive labels are light gray. The
@@ -705,14 +725,6 @@ Optional refinements for Blizzard's Cooldown Manager:
 * Fixes Heart of the Jade Serpent countdowns for Windwalker Monks.
 * Adds active Power Infusion on the left of Buff CDM and talented Windwalker
   Hit Combo stacks/missing-buff warning on the right.
-* Shaman can enable **Earth Shield - right of buff icons** under Additional
-  trackers. It occupies Hit Combo's position and tracks Earth Shield **on
-  yourself**, including the Elemental Orbit self-buff variant. Blizzard renders
-  charges above the cooldown swipe and a separate duration above the stacks,
-  so the swipe does not dim the charges. A dim red icon with `!`
-  warns when missing. Requires
-  Earth Shield to be learned and BetterUI's CDM enhancements enabled. Defaults
-  off, saved per character, without extra aura polling or repeating timers.
 
 Under **Combat & Tracking → Cooldown Manager**, settings are grouped into
 **Icon readability**, **Tracked buff bars**, and **Additional trackers**.
@@ -1049,6 +1061,13 @@ All merchant actions are disabled by default.
 - Follows Blizzard Edit Mode's text-size and background-opacity controls, and inherits the tracker's native positioning, height, and scale.
 - Preserves native quest interactions, links, item actions, widget colors, and timer warnings. Changes only rendered regions, with no native layout/dirty calls or addon polling.
 - Available under **Frames & Visuals → Objective Tracker** and disabled by default on new installations. Mythic+ timer enhancements remain independently configurable under **Combat & Tracking → Mythic+**.
+- **Combat & Tracking → Mythic+ → Show elapsed / time limit** optionally changes
+  the key clock from remaining time to `12:34 / 34:00`. Requires Mythic+ timer
+  enhancements; defaults off. The bar starts empty and fills in elapsed mode;
+  remaining mode starts full and drains. Elapsed time continues past the limit
+  with a full bar, retaining
+  Blizzard's red expired warning. The preparation countdown is unchanged. Uses
+  existing native timer updates, without an extra ticker or layout changes.
 
 ---
 

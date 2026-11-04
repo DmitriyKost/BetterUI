@@ -42,6 +42,7 @@ local defaults = {
 	partyOffensiveOffsetY = 0,
 	enableStaggerBar = false,
 	enableManaTeaBar = false,
+	enableMaelstromWeaponBar = false,
 	manaTeaBarWidth = 200,
 	manaTeaBarHeight = 14,
 	manaTeaBarFontSize = 12,
@@ -125,7 +126,6 @@ local defaults = {
 	cooldownManagerTrackedBarColorOverrides = {},
 	cooldownManagerWindwalkerHotJS = true,
 	cooldownManagerWindwalkerHitCombo = true,
-	cooldownManagerShamanEarthShield = false,
 	cooldownManagerPowerInfusion = true,
 	cooldownManagerBloodlustLockout = true,
 	cooldownManagerBattleRes = true,
@@ -174,6 +174,7 @@ local defaults = {
 	merchantUseGuildRepair = true,
 	enableMythicPlusTweaks = false,
 	enableMythicPlusTimer = false,
+	mythicPlusElapsedTimer = false,
 	enableObjectiveTracker = false,
 	mythicPlusShowRunStats = true,
 	mythicPlusHighlightOwnedKeystone = true,
@@ -212,6 +213,7 @@ end
 local CHARACTER_ENABLE_KEYS = {
 	enableStaggerBar = true, enableChiBar = true, enableComboPointBar = true,
 	enableManaTeaBar = true,
+	enableMaelstromWeaponBar = true,
 	enableClassResourceBar = true, enablePersonalResourceBars = true,
 	enableCooldownManager = true, enableGeneralUtility = true, enableSpellHistory = true,
 	enableRoguePoisonReminder = true, enableStatueKill = true,
@@ -398,6 +400,9 @@ f:SetScript("OnEvent", function(_, event, addon)
 	_G.BetterUIDB = _G.BetterUIDB or {}
 	InitializeCharacterSettings(_G.BetterUIDB)
 	_G.BetterUIDB.playerCastBarDisableGlowAnimations = nil
+	-- Retired standalone CDM tracker; leave native aura tracking untouched.
+	_G.BetterUIDB.cooldownManagerShamanEarthShield = nil
+	if _G.BetterUICharDB then _G.BetterUICharDB.cooldownManagerShamanEarthShield = nil end
 	InitializeSegmentedResourceAppearance(_G.BetterUIDB)
 
 	for k, v in pairs(defaults) do
@@ -450,6 +455,7 @@ function NS.ApplySettings()
 
 	ApplyFeature("StaggerBar", db.enableStaggerBar)
 	ApplyFeature("ManaTeaBar", db.enableManaTeaBar)
+	ApplyFeature("MaelstromWeaponBar", db.enableMaelstromWeaponBar)
 	ApplyFeature("ChiBar", db.enableChiBar)
 	ApplyFeature("ComboPointBar", db.enableComboPointBar)
 	ApplyFeature("ClassResourceBar", db.enableClassResourceBar)

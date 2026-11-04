@@ -168,6 +168,7 @@ local SEGMENTED_RESOURCE_OPTIONS = {
 	WARLOCK = { key = "enableClassResourceBar", label = "Replace Soul Shards", tip = "Displays Soul Shards as rectangular segments, including fractional shard progress for Destruction." },
 	DEATHKNIGHT = { key = "enableClassResourceBar", label = "Replace Runes", tip = "Displays six independent Rune recharge bars in Blizzard's order. Recharge animates only while needed." },
 	EVOKER = { key = "enableClassResourceBar", label = "Replace Essence", tip = "Displays Essence as rectangular segments with partial recharge progress." },
+	SHAMAN = { key = "enableMaelstromWeaponBar", label = "Show Maelstrom Weapon (Enhancement)", tip = "Shows Maelstrom Weapon buff stacks as rectangular segments inside the Personal Resource Display. Enhancement only; follows Blizzard's current stack limit." },
 }
 
 local function ResourceHeading(parent, title, y)
@@ -524,12 +525,20 @@ local function BuildPanelUI(panel)
 		local content, y = section.Content, -4
 		local RefreshFont
 		panel._buiChecks[#panel._buiChecks + 1] = CreateCheckbox(content, "Style permanent chat windows",
-			"Charcoal panels and input artwork, bright flat tabs and BetterUI outlined fonts. Preserves message colors, text size, routing, chat filters, docking and input behavior. Temporary whisper windows keep native styling.",
+			"Charcoal panels and input artwork, bright flat tabs and BetterUI outlined fonts. Preserves message colors, text size, routing, chat filters, docking and input behavior. Temporary whisper windows keep native styling. Turning this off reloads the UI to restore Blizzard's fonts safely.",
 			"enableChatStyle", y, 16, function()
+				if InCombatLockdown() then return end
+				if not (NS.DB or BetterUIDB or {}).enableChatStyle and NS.Features.ChatStyle._enabled then
+					-- Disabling froze the client with deep native font recursion.
+					-- Avoid the live restoration path. The checkbox
+					-- already saved false; rebuild the UI instead of restoring live.
+					ReloadUI()
+					return
+				end
 				NS.Features.ChatStyle:RefreshSettings()
 				if RefreshFont then RefreshFont() end
 			end)
-		y = ResourceNote(content, "Account-wide. Native chat settings control text size and background opacity; Edit Mode controls placement. Appearance changes wait until combat ends. New whispers are not rerouted by this option.", y - 34, 60)
+		y = ResourceNote(content, "Account-wide. Turning styling off reloads the UI to safely restore native chat. Native settings control text size/opacity; Edit Mode controls placement. New whispers are not rerouted.", y - 34, 60)
 		local label = content:CreateFontString(nil, "ARTWORK", "GameFontNormal")
 		label:SetPoint("TOPLEFT", content, "TOPLEFT", 16, y)
 		label:SetText("Font (messages, tabs and input)")
@@ -739,7 +748,13 @@ local function BuildPanelUI(panel)
 		local section = CreateCollapsibleSection(panel, root, "segmentedResources", "Segmented Resources")
 		local content, y = section.Content, -4
 		y = ResourceNote(content, ResourceScopeNote() .. " Replaces point/shard/rune displays; independent of continuous health and power bars.", y)
-		local check = CreateCheckbox(content, segmentedOption.label, segmentedOption.tip, segmentedOption.key, y)
+		local check = CreateCheckbox(content, segmentedOption.label, segmentedOption.tip, segmentedOption.key, y,
+			nil, segmentedOption.key == "enableMaelstromWeaponBar" and function()
+				local feature = NS.Features.MaelstromWeaponBar
+				if feature then
+					if NS.DB.enableMaelstromWeaponBar then feature:RequestPrerequisites(); feature:Enable() else feature:Disable() end
+				end
+			end or nil)
 		panel._buiChecks[#panel._buiChecks + 1] = check
 		y = ResourceHeading(content, "Segment appearance", y - 42)
 		local sliders = {}
@@ -1538,14 +1553,6 @@ local function BuildPanelUI(panel)
 		panel._buiChecks[#panel._buiChecks + 1] = panel._buiCooldownManagerPowerInfusion
 		trackerY = trackerY - 32
 		local monk = UnitClassBase("player") == "MONK"
-		local shaman = UnitClassBase("player") == "SHAMAN"
-		if shaman then
-			panel._buiCooldownManagerEarthShield = CreateCheckbox(trackerHost, "Earth Shield - right of buff icons (Shaman)",
-				"Tracks Earth Shield on yourself, showing charges and duration with Blizzard's aura renderer. Shows a missing-buff warning. Requires Earth Shield to be learned.",
-				"cooldownManagerShamanEarthShield", trackerY, 32)
-			panel._buiChecks[#panel._buiChecks + 1] = panel._buiCooldownManagerEarthShield
-			trackerY = trackerY - 32
-		end
 		if monk then
 			panel._buiCooldownManagerHitCombo = CreateCheckbox(trackerHost, "Hit Combo — right of buff icons (Windwalker)",
 				"Shows Hit Combo stacks on the right of Buff CDM, or a missing-buff warning. Requires Windwalker and the Hit Combo talent.",
@@ -1586,7 +1593,6 @@ local function BuildPanelUI(panel)
 		viewerGuide:SetPoint("CENTER", guide, "TOPLEFT", 185, -18)
 		viewerGuide:SetText("←  Buff CDM icons  →")
 		local hitGuide = monk and GuideIcon(196741, 310, "Hit Combo", "5") or nil
-		local earthGuide = shaman and GuideIcon(974, 310, "Earth Shield", "9") or nil
 		local trackerHeight = -trackerY + 72
 		trackerHost:SetHeight(trackerHeight)
 
@@ -1764,11 +1770,9 @@ local function BuildPanelUI(panel)
 			SetCheckboxEnabled(panel._buiCooldownManagerPowerInfusion, enabled)
 			SetCheckboxEnabled(panel._buiCooldownManagerWindwalker, enabled)
 			SetCheckboxEnabled(panel._buiCooldownManagerHitCombo, enabled)
-			SetCheckboxEnabled(panel._buiCooldownManagerEarthShield, enabled)
 			local db = _G.BetterUIDB or NS.DB or {}
 			piGuide:SetAlpha(enabled and db.cooldownManagerPowerInfusion and 1 or 0.3)
 			if hitGuide then hitGuide:SetAlpha(enabled and db.cooldownManagerWindwalkerHitCombo and 1 or 0.3) end
-			if earthGuide then earthGuide:SetAlpha(enabled and db.cooldownManagerShamanEarthShield and 1 or 0.3) end
 			panel._buiRefreshTrackedBarColors()
 		end
 		panel._buiCooldownManagerEnable:HookScript("OnClick", panel._buiRefreshCooldownManagerEnabledState)
@@ -1776,9 +1780,6 @@ local function BuildPanelUI(panel)
 		panel._buiCooldownManagerPowerInfusion:HookScript("OnClick", panel._buiRefreshCooldownManagerEnabledState)
 		if panel._buiCooldownManagerHitCombo then
 			panel._buiCooldownManagerHitCombo:HookScript("OnClick", panel._buiRefreshCooldownManagerEnabledState)
-		end
-		if panel._buiCooldownManagerEarthShield then
-			panel._buiCooldownManagerEarthShield:HookScript("OnClick", panel._buiRefreshCooldownManagerEnabledState)
 		end
 		panel._buiRefreshCooldownManagerEnabledState()
 		local trackedColorsRegistered
@@ -2403,6 +2404,13 @@ local function BuildPanelUI(panel)
 			"enableMythicPlusTimer",
 			y
 		)
+		y = y - 30
+		panel._buiChecks[#panel._buiChecks + 1] = CreateCheckbox(content,
+			"Show elapsed / time limit", "Displays key time as elapsed / limit (12:34 / 34:00) instead of remaining time. Requires Mythic+ timer enhancements; the pre-run countdown and expired warning are unchanged.",
+			"mythicPlusElapsedTimer", y, 32, function()
+				local feature = NS.Features.MythicPlusTimer
+				if feature then feature:RefreshClockFormat() end
+			end)
 		y = y - 30
 
 		panel._buiMythicPlusEnable = CreateCheckbox(

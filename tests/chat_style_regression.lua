@@ -304,7 +304,22 @@ assert(feature._pending and env.ChatFrame1Background.alpha == 0.6)
 ns.DB.enableChatStyle = false; feature:RefreshSettings()
 assert(not eventFrame.events.UPDATE_CHAT_WINDOWS and not eventFrame.events.PLAYER_ENTERING_WORLD, "Disabled skin retained setup listeners")
 assert(feature._pending and eventFrame.events.PLAYER_REGEN_ENABLED)
+env.ChatFrame1Background:SetAlpha(0.6)
+assert(env.ChatFrame1Background.alpha == 0.6, "Disabled skin continues enforcing native opacity")
+-- Native font restoration may refresh its tab text synchronously. Once the
+-- feature is disabled, permanent hooks must not hide the native text again.
+local nativeSetFont, restorationRefreshes = env.ChatFrame1.SetFont, 0
+function env.ChatFrame1:SetFont(...)
+	nativeSetFont(self, ...)
+	if not feature._enabled then
+		restorationRefreshes = restorationRefreshes + 1
+		tab.Text:Show()
+		assert(tab.Text.shown, "Disabled chat hook re-entered native label suppression during font restoration")
+		tab:SetText("Restored native tab")
+	end
+end
 combat = false; eventFrame.scripts.OnEvent(eventFrame, "PLAYER_REGEN_ENABLED")
+assert(restorationRefreshes == 1)
 assert(env.ChatFrame1Background.alpha == 0.6 and env.ChatFrame1Tab.Left.alpha == 0.4)
 assert(env.ChatFrame1.file == "Native.ttf" and env.ChatFrame1.fontHeight == 18 and env.ChatFrame1.flags == "")
 assert(env.ChatFrame1:GetSpacing() == 0, "Disabling did not restore native message spacing")
@@ -367,6 +382,15 @@ ns.DB.chatFont = "invalid"; feature:RefreshSettings(); callbacks[1](); callbacks
 assert(feature:GetFontKey() == "default" and label.file == "roman.ttf", "Unknown saved font did not fall back")
 feature:Disable()
 assert(env.ChatFrame1.file == "Native.ttf" and env.ChatFrame1:GetSpacing() == 0)
+local beforeToggles = #objects
+for _ = 1, 5 do
+	ns.DB.enableChatStyle = true; feature:RefreshSettings()
+	local work = callbacks; callbacks = {}; for _, callback in ipairs(work) do callback() end
+	ns.DB.enableChatStyle = false; feature:RefreshSettings()
+	assert(not feature._enabled and tab.Text.shown and not label.shown and not underline.shown)
+	assert(env.ChatFrame1.file == "Native.ttf" and env.ChatFrame1:GetSpacing() == 0)
+end
+assert(#objects == beforeToggles, "Repeated toggles allocate new regions or hooks")
 assert(not source:find("CHAT_MSG_") and not source:find("SetCVar") and not source:find("NewTicker")
 	and not source:find("HookScript") and not source:find("HasFocus"), "Chat skin touches forbidden lifecycle paths")
 print("PASS chat style: UIParent header/clipping mirror, selection, joined panels, descender allowance/secret-safe restoration, alignment, fonts and routing isolation")
@@ -392,7 +416,10 @@ local panel, settingsRoot = {}, Widget()
 local saved = { enableChatStyle = false }
 ns.DB.enableChatStyle = false
 local fontButton, menuChoices
+local reloads = 0
 local uiEnv = setmetatable({
+	InCombatLockdown = function() return combat end,
+	ReloadUI = function() reloads = reloads + 1 end,
 	CreateFrame = function(_, _, _, template)
 		local widget = Widget()
 		if template == "UIPanelButtonTemplate" then fontButton = widget end
@@ -406,9 +433,9 @@ local uiEnv = setmetatable({
 	end },
 	SECTION_HEADER_HEIGHT = 24, SECTION_CONTENT_OFFSET = 28, SECTION_SPACING = 8,
 	LEGACY_SECTION_KEYS = {}, BetterUIDB = saved, ADDON_NAME = "BetterUI", NS = ns,
-	CreateCheckbox = function(_, _, _, key)
+	CreateCheckbox = function(_, _, _, key, _, _, changed)
 		assert(panel._buiSections and panel._buiRefreshSectionLayout, "Section was constructed before panel layout initialization")
-		return { key = key }
+		return { key = key, changed = changed }
 	end,
 	ResourceNote = function(_, _, y, height) return y - height end,
 }, { __index = _G }); uiEnv._G = uiEnv
@@ -431,6 +458,10 @@ callbacks[1](); callbacks = {}
 assert(ns.DB.chatFont == "arial" and fontButton.text == "Arial Narrow" and menuChoices[2].selected()
 	and label.file == "Number12Font-roman.ttf", "Font menu did not save/apply selected choice")
 ns.DB.enableChatStyle = false
+local beforeDisableFont = env.ChatFrame1.file
+panel._buiChecks[1].changed()
+assert(reloads == 1 and feature._enabled and env.ChatFrame1.file == beforeDisableFont,
+	"Turning chat styling off restores native font objects live instead of requesting a UI reload")
 panel._buiRefreshChatEnabledState()
 assert(not fontButton.enabled and ns.DB.chatFont == "arial", "Disabling cleared font preference")
 feature:Disable()

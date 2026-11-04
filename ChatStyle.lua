@@ -191,6 +191,7 @@ local function MaskArt(region, replacement)
 		hooksecurefunc(region, "SetAlpha", function(_, value)
 			if state.setting or not state.active or not PublicNumber(value) then return end
 			state.alpha = value
+			if not Feature._enabled then return end
 			if state.replacement then state.replacement:SetAlpha(value) end
 			if InCombatLockdown() then Feature._pending = true; return end
 			SetHiddenAlpha(region, state)
@@ -207,6 +208,11 @@ local function MaskArt(region, replacement)
 end
 
 local function Restore(state)
+	-- Deactivate the tab hooks before any native geometry/font/alpha setters.
+	-- Those setters can synchronously refresh its visibility and label even
+	-- when another window is being restored or reused as a temporary frame.
+	local savedTab = state.tab and tabs[state.tab]
+	if savedTab then savedTab.active = false end
 	RestoreClip(state)
 	for _, region in ipairs(state.regions) do
 		local saved = art[region]
@@ -222,18 +228,16 @@ local function Restore(state)
 		state.messageFrame:SetSpacing(state.nativeSpacing)
 		state.spacingActive = false
 	end
-	if state.tab and tabs[state.tab] then
-		local saved = tabs[state.tab]
-		saved.active = false
-		RestoreTabText(saved)
-		saved.label:Hide()
-		saved.underline:Hide()
-		saved.view:Hide()
+	if savedTab then
+		RestoreTabText(savedTab)
+		savedTab.label:Hide()
+		savedTab.underline:Hide()
+		savedTab.view:Hide()
 	end
 end
 
 local function UpdateTabLabel(tab, state)
-	if not state.active then return end
+	if not Feature._enabled or not state.active then return end
 	if InCombatLockdown() then Feature._pending = true; return end
 	local text = state.text:GetText()
 	if Secret(text) or (text ~= nil and type(text) ~= "string") then
@@ -249,7 +253,7 @@ local function UpdateTabLabel(tab, state)
 end
 
 local function SyncTabVisibility(tab, state)
-	if not state.active then state.view:Hide(); return end
+	if not Feature._enabled or not state.active then state.view:Hide(); return end
 	local shown = tab:IsShown()
 	state.view:SetShown(not Secret(shown) and shown and true or false)
 end
@@ -322,7 +326,7 @@ local function StyleTab(tab, text, frame)
 		state = { text = text, label = label, underline = underline, view = view, nativeShown = nativeShown }
 		tabs[tab] = state
 		local function NativeVisibility(shown)
-			if state.settingVisibility or not state.active or Secret(shown) then return end
+			if not Feature._enabled or state.settingVisibility or not state.active or Secret(shown) then return end
 			state.nativeShown = shown and true or false
 			if state.fallback then return end
 			state.label:SetShown(state.nativeShown)

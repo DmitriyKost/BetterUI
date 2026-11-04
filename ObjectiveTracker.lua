@@ -8,6 +8,7 @@ NS.Features.ObjectiveTracker = TrackerFeature
 local FLAT_FILL_TEXTURE = "Interface\\Buttons\\WHITE8X8"
 local NATIVE_PROGRESS_TEXTURE = "Interface\\TargetingFrame\\UI-StatusBar"
 local TIMER_COLOR = { 0.75, 0.65, 0.12, 1 }
+local TIMER_EXPIRED_COLOR = { 0.70, 0.18, 0.16, 1 }
 local FORCES_COLOR = { 0.32, 0.32, 0.32, 1 }
 local BACKGROUND_COLOR = { 0.12, 0.12, 0.12, 0.9 }
 local BORDER_PIXELS = 2
@@ -636,6 +637,53 @@ local function GetChallengeState(block)
 	return challengeState
 end
 
+local challengeClock = setmetatable({}, { __mode = "k" })
+
+local function UpdateChallengeClock(block, elapsed)
+	local text = block and block.TimeLeft
+	if not text then return end
+	local state = challengeClock[block]
+	local hasSample = elapsed ~= nil
+	local limit = Scrub(block.timeLimit)
+	elapsed = Scrub(elapsed)
+	if type(elapsed) == "number" and elapsed >= 0 and elapsed < math.huge
+		and type(limit) == "number" and limit > 0 and limit < math.huge then
+		local native = Scrub(text:GetText())
+		if type(native) == "string" then
+			state = state or {}
+			state.elapsed, state.limit, state.native = elapsed, limit, native
+			challengeClock[block] = state
+		else
+			challengeClock[block] = nil
+			return
+		end
+	elseif hasSample then
+		challengeClock[block] = nil
+		return
+	end
+	if not state then return end
+	local db = NS.DB or _G.BetterUIDB or {}
+	if block.StatusBar and ShouldStyleModule(_G.ScenarioObjectiveTracker) then
+		local color = Feature._enabled and db.mythicPlusElapsedTimer and state.elapsed >= state.limit
+			and TIMER_EXPIRED_COLOR or TIMER_COLOR
+		block.StatusBar:SetStatusBarColor(unpack(color))
+	end
+	if Feature._enabled and db.mythicPlusElapsedTimer then
+		text:SetText(SecondsToClock(state.elapsed) .. " / " .. SecondsToClock(state.limit))
+		if block.StatusBar then block.StatusBar:SetValue(math.min(state.elapsed, state.limit)) end
+		state.active = true
+	elseif state.active then
+		text:SetText(state.native)
+		if block.StatusBar then block.StatusBar:SetValue(math.max(0, state.limit - state.elapsed)) end
+		state.active = false
+	end
+end
+
+function Feature:RefreshClockFormat()
+	local tracker = _G.ScenarioObjectiveTracker
+	UpdateChallengeClock(tracker and tracker.ChallengeModeBlock)
+end
+
 local function StyleChallengeBlock()
 	local tracker = _G.ScenarioObjectiveTracker
 	local block = tracker and tracker.ChallengeModeBlock
@@ -652,6 +700,7 @@ local function StyleChallengeBlock()
 	-- Blizzard retains ownership of the white/red time-expired warning color.
 	StyleFont(block.TimeLeft, TIMER_TEXT_SIZE, "native")
 	StyleFont(block.DeathCount and block.DeathCount.Count)
+	UpdateChallengeClock(block)
 	state.styled = true
 end
 
@@ -1354,6 +1403,9 @@ local function InstallHooks()
 	local block = tracker and tracker.ChallengeModeBlock
 	if not block or Feature._hooksInstalled then return end
 	Feature._hooksInstalled = true
+	if type(block.UpdateTime) == "function" then
+		hooksecurefunc(block, "UpdateTime", UpdateChallengeClock)
+	end
 	hooksecurefunc(block, "Activate", function()
 		if not countdownEnd or GetTime() >= countdownEnd then
 			countdownEnd, countdownDuration = nil, nil
@@ -1384,6 +1436,7 @@ function Feature:Disable()
 		return
 	end
 	self._enabled = false
+	self:RefreshClockFormat()
 	ResetPresentation()
 	RefreshTrackerStyle()
 end

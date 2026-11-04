@@ -21,6 +21,7 @@ local options = {
 	MONK = 'enableChiBar', ROGUE = 'enableComboPointBar', DRUID = 'enableComboPointBar',
 	PALADIN = 'enableClassResourceBar', MAGE = 'enableClassResourceBar', WARLOCK = 'enableClassResourceBar',
 	DEATHKNIGHT = 'enableClassResourceBar', EVOKER = 'enableClassResourceBar',
+	SHAMAN = 'enableMaelstromWeaponBar',
 }
 for _, class in ipairs({ 'MONK', 'ROGUE', 'DRUID', 'PALADIN', 'MAGE', 'WARLOCK', 'DEATHKNIGHT', 'EVOKER',
 	'WARRIOR', 'HUNTER', 'SHAMAN', 'PRIEST', 'DEMONHUNTER' }) do
@@ -124,7 +125,7 @@ for _, class in ipairs({ 'MONK', 'ROGUE', 'DRUID', 'PALADIN', 'MAGE', 'WARLOCK',
 	for _, object in ipairs(objects) do
 		if object.kind == 'Slider' then sliders[object._key] = object end
 	end
-	for _, key in ipairs({ 'enableChiBar', 'enableComboPointBar', 'enableClassResourceBar' }) do
+	for _, key in ipairs({ 'enableChiBar', 'enableComboPointBar', 'enableClassResourceBar', 'enableMaelstromWeaponBar' }) do
 		assert((checks[key] ~= nil) == (key == options[class]), class .. ': irrelevant resource checkbox shown')
 	end
 	assert((sections.brewmaster ~= nil) == (class == 'MONK'), 'Brewmaster controls shown for another class')

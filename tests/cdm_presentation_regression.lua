@@ -109,7 +109,6 @@ for _, class in ipairs({ 'ROGUE', 'MONK', 'PRIEST', 'SHAMAN' }) do
 		'Constructing CDM controls wrote settings or scanned native frames')
 	assert((panel._buiCooldownManagerWindwalker ~= nil) == (class == 'MONK'))
 	assert((panel._buiCooldownManagerHitCombo ~= nil) == (class == 'MONK'))
-	assert((panel._buiCooldownManagerEarthShield ~= nil) == (class == 'SHAMAN'))
 	local height = section.height
 	panel._buiRefreshCooldownManagerEnabledState()
 	assert(section.height == height and changes == 0 and scans == 0, 'CDM control refresh has side effects')
@@ -123,7 +122,6 @@ for _, class in ipairs({ 'ROGUE', 'MONK', 'PRIEST', 'SHAMAN' }) do
 	db.enableCooldownManager = false
 	panel._buiRefreshCooldownManagerEnabledState()
 	assert(not panel._buiCooldownManagerTenths.enabled and not panel._buiCooldownManagerPowerInfusion.enabled)
-	if class == 'SHAMAN' then assert(not panel._buiCooldownManagerEarthShield.enabled) end
 	local before = reads
 	panelShown = false
 	section.Content.scripts.OnHide(section.Content)
@@ -195,13 +193,12 @@ local env = setmetatable({
 		return formatter
 	end },
 	HIT_COMBO_DEFAULT_SIZE = 40, HIT_COMBO_GAP = 4, HIT_COMBO_AURA_ID = 196741,
-	EARTH_SHIELD_SPELL_ID = 974, EARTH_SHIELD_SELF_AURA_ID = 383648,
 	CDM_SWIPE_TEXTURE = 'Interface\\HUD\\UI-HUD-CoolDownManager-Icon-Swipe',
 	POWER_INFUSION_DEFAULT_SIZE = 40, POWER_INFUSION_GAP = 4, POWER_INFUSION_AURA_ID = 10060,
 }, { __index = _G }); env._G = env
-local loader = assert(loadstring('local hitComboTracker, earthShieldTracker, powerInfusionTracker, hitComboApplicationFormatter, earthShieldApplicationFormatter, earthShieldDurationFormatter\n'
+local loader = assert(loadstring('local hitComboTracker, powerInfusionTracker, hitComboApplicationFormatter\n'
 	.. Section(cdm, 'local function GetHitComboApplicationFormatter(', 'local function CreateBloodlustTracker(')
-	.. '\nreturn AttachPowerInfusionTracker, AttachHitComboTracker, DetachAuraTracker, function() return powerInfusionTracker, hitComboTracker, earthShieldTracker end'))
+	.. '\nreturn AttachPowerInfusionTracker, AttachHitComboTracker, DetachAuraTracker, function() return powerInfusionTracker, hitComboTracker end'))
 setfenv(loader, env)
 local attachPI, attachHit, detach, states = loader()
 attachPI(viewer); attachHit(viewer)
@@ -217,56 +214,4 @@ attachPI(viewer); attachHit(viewer)
 assert(#containers == count, 'Reattach allocated duplicate aura containers')
 detach(pi); detach(hit)
 assert(not pi.host.shown and not hit.host.shown and not pi.enabled and not hit.enabled)
-trackerCombat = true
-local beforeEarth = #containers; attachHit(viewer, true)
-local _, _, notCreated = states(); assert(not notCreated and #containers == beforeEarth, 'Earth Shield created its native aura container in combat')
-trackerCombat = false; attachHit(viewer, true)
-local _, _, earth = states()
-assert(earth ~= hit and earth.container.filters.includeSpellIDs[974] and earth.container.filters.includeSpellIDs[383648]
-	and not earth.container.filters.includeSpellIDs[196741], 'Earth Shield reused the Hit Combo container or wrong aura filter')
-assert(earth.container.unit == 'player', 'Earth Shield tracks a target other than the player')
-local charges = assert(earth.container.button.applicationOptions.formatter)
-assert(charges:Format(0) == '' and charges:Format(1) == '1' and charges:Format(9) == '9',
-	'Earth Shield must hide absent charges but retain positive charge counts')
-assert(hit.container.button.applicationOptions.formatter:Format(0) == '0', 'Earth Shield zero-charge policy changed Hit Combo')
-assert(earth.host.point[4] * earth.host.scale == 4 and earth.host.width == 40)
-assert(earth.container.button.durationText and earth.container.button.applicationText and earth.container.button.durationCooldown,
-	'Earth Shield must bind the native swipe, independent duration text and charges')
-assert(earth.container.button.durationCooldown.hideCountdownNumbers,
-	'Earth Shield shows a duplicate countdown underneath the charges')
-assert(earth.container.button.durationCooldown.reverse == true,
-	'Earth Shield shades the wrong sector compared with the native Buff CDM reverse=true template')
-assert(earth.container.button.durationCooldown.swipeTexture == env.CDM_SWIPE_TEXTURE
-	and earth.container.button.durationCooldown.swipeColor[4] == 0.7,
-	'Earth Shield shading differs from the native buff swipe texture and opacity')
-assert(earth.container.button.applicationText.parent.level > earth.container.button.durationCooldown.level,
-	'Earth Shield swipe shades the charge text')
-assert(earth.container.button.durationText.fontObject == earth.countdownFont
-	and earth.countdownFont.font[1] == 'native-font' and earth.countdownFont.font[2] == 21,
-	'Earth Shield duration does not match the native buff countdown font and effective size')
-assert(earth.container.button.applicationText.parent.level < earth.container.button.durationText.parent.level,
-	'Earth Shield stacks render above duration instead of matching native buff icons')
-local durationOptions = earth.container.button.durationOptions
-assert(durationOptions and durationOptions.textColor == nil, 'Earth Shield still applies a duration visibility threshold')
-local durationFormatter = durationOptions.textFormatter
-assert(durationFormatter.SetStripIntervalWhitespaceValue == env.Enum.SecondsFormatterIntervalWhitespace.StripIgnoreLocale
-	and durationFormatter.SetDefaultAbbreviationValue == env.Enum.SecondsFormatterAbbreviation.OneLetter
-	and durationFormatter.SetDesiredUnitCountValue == 1,
-	'Earth Shield native formatter retains spaces or expands the time suffix')
-local earthContainers = #containers; attachHit(viewer, true); assert(#containers == earthContainers)
-function item.Cooldown.textRegion:GetFont() return 'updated-native-font', 16, 'OUTLINE' end
-attachHit(viewer, true)
-assert(earth.container.button.durationText.forbidden and earth.countdownFont.font[1] == 'updated-native-font'
-	and earth.countdownFont.font[2] == 24,
-	'Earth Shield retained stale font metrics after native viewer styling changed')
-detach(earth); assert(not earth.host.shown and not earth.container.enabled)
-local class, learned, enabled = 'SHAMAN', true, true
-env.UnitClassBase = function() return class end
-env.GetDB = function() return { cooldownManagerShamanEarthShield = enabled } end
-env.IsSpellKnown = function(id) return learned and id == 974 end
-local gateLoader = assert(loadstring(Section(cdm, 'local function EarthShieldTrackerEnabled()', 'local function PowerInfusionTrackerEnabled()') .. '\nreturn EarthShieldTrackerEnabled'))
-setfenv(gateLoader, env); local earthEnabled = gateLoader()
-assert(earthEnabled()); class = 'MONK'; assert(not earthEnabled())
-class, learned = 'SHAMAN', false; assert(not earthEnabled())
-learned, enabled = true, false; assert(not earthEnabled())
 print('PASS CDM optional trackers: native-scaled gaps, PI countdown metrics at initialization, whitelist filters, reattach reuse, detach')
