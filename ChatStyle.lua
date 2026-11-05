@@ -4,8 +4,8 @@ local Feature = {}
 NS.Features.ChatStyle = Feature
 
 -- Keep Blizzard's frame tables, routing and input machinery untouched. Only
--- permanent windows get addon-owned presentation regions; temporary whispers
--- may contain restricted identity/geometry and deliberately retain native art.
+-- windows get addon-owned presentation regions. Temporary whispers never
+-- expose targets or anchor values to Lua; native font restoration needs reload.
 local frames = setmetatable({}, { __mode = "k" })
 local art = setmetatable({}, { __mode = "k" })
 local fonts = setmetatable({}, { __mode = "k" })
@@ -74,6 +74,8 @@ local function Family(height)
 end
 
 local function CaptureFont(object)
+	if not object then return nil end
+	if object.IsForbidden and object:IsForbidden() then return nil end
 	local file, height, flags = object:GetFont()
 	local font = object:GetFontObject()
 	local horizontal, vertical = object:GetJustifyH(), object:GetJustifyV()
@@ -163,25 +165,28 @@ end
 
 local function HideTabText(state)
 	if InCombatLockdown() then Feature._pending = true; return end
+	if state.text.IsForbidden and state.text:IsForbidden() then return end
 	state.settingVisibility = true
 	state.text:Hide()
 	state.settingVisibility = false
 end
 
 local function RestoreTabText(state)
+	if state.text.IsForbidden and state.text:IsForbidden() then return end
 	state.settingVisibility = true
 	state.text:SetShown(state.nativeShown)
 	state.settingVisibility = false
 end
 
 local function SetHiddenAlpha(region, state)
+	if region.IsForbidden and region:IsForbidden() then return end
 	state.setting = true
 	region:SetAlpha(0)
 	state.setting = false
 end
 
 local function MaskArt(region, replacement)
-	if not region then return end
+	if not region or (region.IsForbidden and region:IsForbidden()) then return end
 	local state = art[region]
 	if not state then
 		local alpha = region:GetAlpha()
@@ -213,6 +218,12 @@ local function Restore(state)
 	-- when another window is being restored or reused as a temporary frame.
 	local savedTab = state.tab and tabs[state.tab]
 	if savedTab then savedTab.active = false end
+	if state.messageFrame.IsForbidden and state.messageFrame:IsForbidden() then
+		state.body:Hide(); state.header:Hide()
+		if state.inputBackground then state.inputBackground:Hide() end
+		if savedTab then savedTab.view:Hide() end
+		return
+	end
 	RestoreClip(state)
 	for _, region in ipairs(state.regions) do
 		local saved = art[region]
@@ -223,7 +234,14 @@ local function Restore(state)
 	end
 	state.body:Hide(); state.header:Hide()
 	if state.inputBackground then state.inputBackground:Hide() end
-	for _, object in ipairs(state.fonts or {}) do RestoreFont(object) end
+	for _, object in ipairs(state.fonts or {}) do
+		if state.temporary then
+			-- A released pop-out is reused via Blizzard's CopyChatSettings.
+			-- Do not restore inherited native fonts live: that path froze the
+			-- client. Re-capture the copied settings on the next attachment.
+			if fonts[object] then fonts[object].active = false end
+		else RestoreFont(object) end
+	end
 	if state.spacingActive then
 		state.messageFrame:SetSpacing(state.nativeSpacing)
 		state.spacingActive = false
@@ -239,6 +257,7 @@ end
 local function UpdateTabLabel(tab, state)
 	if not Feature._enabled or not state.active then return end
 	if InCombatLockdown() then Feature._pending = true; return end
+	if state.text.IsForbidden and state.text:IsForbidden() then state.label:Hide(); return end
 	local text = state.text:GetText()
 	if Secret(text) or (text ~= nil and type(text) ~= "string") then
 		state.label:Hide()
@@ -254,6 +273,7 @@ end
 
 local function SyncTabVisibility(tab, state)
 	if not Feature._enabled or not state.active then state.view:Hide(); return end
+	if tab.IsForbidden and tab:IsForbidden() then state.view:Hide(); return end
 	local shown = tab:IsShown()
 	state.view:SetShown(not Secret(shown) and shown and true or false)
 end
@@ -275,6 +295,7 @@ local function HeaderLayer(parent)
 		layer:EnableMouse(false)
 		headerLayers[source] = layer
 		local function Visibility()
+			if source.IsForbidden and source:IsForbidden() then layer:Hide(); return end
 			local visible = source:IsVisible()
 			layer:SetShown(Feature._enabled and not Secret(visible) and visible and true or false)
 		end
@@ -292,6 +313,7 @@ local function HeaderLayer(parent)
 end
 
 local function StyleTab(tab, text, frame)
+	if (tab.IsForbidden and tab:IsForbidden()) or (text.IsForbidden and text:IsForbidden()) then return end
 	-- Copy geometry, not native container parenting/rendering state.
 	local parent = tab:GetParent()
 	if Secret(parent) or not parent or (parent.IsForbidden and parent:IsForbidden()) then return end
@@ -327,6 +349,7 @@ local function StyleTab(tab, text, frame)
 		tabs[tab] = state
 		local function NativeVisibility(shown)
 			if not Feature._enabled or state.settingVisibility or not state.active or Secret(shown) then return end
+			if text.IsForbidden and text:IsForbidden() then return end
 			state.nativeShown = shown and true or false
 			if state.fallback then return end
 			state.label:SetShown(state.nativeShown)
@@ -384,11 +407,45 @@ local function IsPermanent(frame)
 	return not Secret(temporary) and not temporary
 end
 
+local function CanStyle(frame)
+	if IsPermanent(frame) then return true end
+	if not frame or (frame.IsForbidden and frame:IsForbidden()) then return false end
+	local temporary, chatType, inUse = frame.isTemporary, frame.chatType, frame.inUse
+	return not Secret(temporary) and temporary == true and not Secret(chatType)
+		and (chatType == "WHISPER" or chatType == "BN_WHISPER")
+		and not Secret(inUse) and inUse == true
+end
+
+local function EachChatFrame(callback)
+	local seen = {}
+	local function Visit(name)
+		if Secret(name) or type(name) ~= "string" or not name:match("^ChatFrame%d+$") then return end
+		local frame = _G[name]
+		if not Secret(frame) and frame and not seen[frame] then
+			seen[frame] = true; callback(frame, name)
+		end
+	end
+	for index = 1, NUM_CHAT_WINDOWS or 10 do Visit("ChatFrame" .. index) end
+	-- Pop-outs start beyond MaxChatWindows and are recycled by Blizzard.
+	for _, name in ipairs(_G.CHAT_FRAMES or {}) do Visit(name) end
+end
+
 local function Style(frame, name)
-	if not IsPermanent(frame) then
+	if frame.IsForbidden and frame:IsForbidden() then
+		local state = frames[frame]
+		if state then
+			state.body:Hide(); state.header:Hide()
+			if state.inputBackground then state.inputBackground:Hide() end
+			local tab = state.tab and tabs[state.tab]
+			if tab then tab.active = false; tab.view:Hide() end
+		end
+		return
+	end
+	if not CanStyle(frame) then
 		if frames[frame] then Restore(frames[frame]) end
 		return
 	end
+	local temporary = not IsPermanent(frame)
 	local background = _G[name .. "Background"]
 	if not background then return end
 	local state = frames[frame]
@@ -406,6 +463,8 @@ local function Style(frame, name)
 		state.header:SetColorTexture(0.10, 0.10, 0.10, 0.65)
 		frames[frame] = state
 	end
+	if state.temporary ~= nil and state.temporary ~= temporary then Restore(state) end
+	state.temporary = temporary
 	-- Rebuild references, not regions/hooks, after a frame has been reused.
 	state.regions = {}
 	local function Add(region, replacement)
@@ -428,14 +487,16 @@ local function Style(frame, name)
 		local spacing = frame:GetSpacing()
 		state.nativeSpacing = PublicNumber(spacing) and spacing or nil
 	end
-	local object = state.nativeSpacing ~= nil and ApplyFont(frame)
+	local currentFont = temporary and CaptureFont(frame)
+	local object = state.nativeSpacing ~= nil and (not temporary or currentFont)
+		and ApplyFont(frame, currentFont and currentFont.height)
 	if object and not state.messageFont then state.fonts[#state.fonts + 1] = object; state.messageFont = true end
 	if object then
 		frame:SetSpacing(state.nativeSpacing + MESSAGE_LINE_GAP)
 		state.spacingActive = true
 	end
-	StyleClip(frame, state)
-	-- Only the permanent window's named input: no focus, text, anchor getters,
+	if not temporary then StyleClip(frame, state) end
+	-- Only the window's named input: no focus, text, anchor getters,
 	-- secure mixin calls, or script hooks on potentially restricted edit boxes.
 	local editBox = _G[name .. "EditBox"]
 	if editBox and not (editBox.IsForbidden and editBox:IsForbidden()) then
@@ -450,18 +511,20 @@ local function Style(frame, name)
 		for _, suffix in ipairs({ "Left", "Mid", "Right", "FocusLeft", "FocusMid", "FocusRight" }) do
 			Add(_G[name .. "EditBox" .. suffix])
 		end
-		local inputFont = ApplyFont(editBox)
+		local currentInputFont = temporary and CaptureFont(editBox)
+		local inputFont = (not temporary or currentInputFont) and ApplyFont(editBox, currentInputFont and currentInputFont.height)
 		local inputState = fonts[editBox]
 		-- The native baseline stays fixed below the chat frame. Allow space
 		-- below it for descenders and outline, not just nominal font height.
-		local panelHeight = math.max(26, math.min(40, (inputState and inputState.saved.height or 14) + 12))
+		local panelHeight = math.max(26, math.min(40, (currentInputFont and currentInputFont.height
+			or inputState and inputState.saved and inputState.saved.height or 14) + 12))
 		state.inputBackground:SetHeight(panelHeight)
 		state.header:SetHeight(panelHeight)
 		state.inputBackground:Show()
 		if inputFont and not state.inputFont then state.fonts[#state.fonts + 1] = inputFont; state.inputFont = true end
 		for _, key in ipairs({ "header", "headerSuffix", "languageHeader", "prompt", "NewcomerHint" }) do
 			local label = editBox[key]
-			local labelFont = ApplyFont(label)
+			local labelFont = (not temporary or CaptureFont(label)) and ApplyFont(label)
 			if labelFont and not state.inputLabels[labelFont] then
 				state.fonts[#state.fonts + 1] = labelFont
 				state.inputLabels[labelFont] = true
@@ -576,21 +639,16 @@ function Feature:Apply()
 	-- The visual comparison is bright at TOOLTIP but attenuated at LOW.
 	-- Use the lowest normal UI stratum above LOW, not a permanent tooltip.
 	presentationStrata = "MEDIUM"
-	for index = 1, NUM_CHAT_WINDOWS or 10 do
-		local frame = _G["ChatFrame" .. index]
-		if IsPermanent(frame) then
+	EachChatFrame(function(frame)
+		if CanStyle(frame) then
 			local level = frame:GetFrameLevel()
 			if PublicNumber(level) then presentationLevel = math.max(presentationLevel, level + 1) end
 			local strata = frame:GetFrameStrata()
 			if not Secret(strata) and type(strata) == "string" and strataOrder[strata]
 				and strataOrder[strata] > strataOrder[presentationStrata] then presentationStrata = strata end
 		end
-	end
-	for index = 1, NUM_CHAT_WINDOWS or 10 do
-		local name = "ChatFrame" .. index
-		local frame = _G[name]
-		if frame then Style(frame, name) end
-	end
+	end)
+	EachChatFrame(Style)
 end
 
 Queue = function()
@@ -606,7 +664,7 @@ function Feature:Enable()
 	if not self._hooks then
 		self._hooks = true
 		-- Native lifecycle observations only: no message/input script or fade hooks.
-		for _, name in ipairs({ "FCF_OpenNewWindow", "FCF_OpenTemporaryWindow", "FCF_Close", "FCF_DockUpdate", "FCFDock_SelectWindow" }) do
+		for _, name in ipairs({ "FCF_OpenNewWindow", "FCF_OpenTemporaryWindow", "FCF_SetTemporaryWindowType", "FCF_Close", "FCF_DockUpdate", "FCFDock_SelectWindow" }) do
 			if type(_G[name]) == "function" then hooksecurefunc(name, Queue) end
 		end
 		if type(FCFTab_UpdateColors) == "function" then hooksecurefunc("FCFTab_UpdateColors", TabColor) end
@@ -616,7 +674,7 @@ function Feature:Enable()
 				frame = frame or (FCF_GetCurrentChatFrame and FCF_GetCurrentChatFrame()) or _G.SELECTED_CHAT_FRAME
 				local state = frame and frames[frame]
 				local fontState = frame and fonts[frame]
-				if state and fontState and IsPermanent(frame) then
+				if state and fontState and CanStyle(frame) then
 					local current = CaptureFont(frame)
 					if current then
 						-- A size selection must not save our styled file/flags as

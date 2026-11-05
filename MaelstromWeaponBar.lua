@@ -4,6 +4,7 @@ NS.Features.MaelstromWeaponBar = Feature
 local AURA_ID = 344179
 local host, container, pending, refreshing, maximum
 local segments = {}
+local specRefreshQueued
 local driver = CreateFrame("Frame")
 local function Secret(value) return issecretvalue and issecretvalue(value) end
 local function Enhancement()
@@ -122,7 +123,7 @@ function Feature:IsEnabled() return self._enabled == true end
 function Feature:Enable()
 	self._enabled = true
 	if UnitClassBase("player") ~= "SHAMAN" then return end
-	for _, event in ipairs({ "PLAYER_ENTERING_WORLD", "PLAYER_SPECIALIZATION_CHANGED", "PLAYER_REGEN_ENABLED", "SPELLS_CHANGED", "ADDON_LOADED", "UI_SCALE_CHANGED", "DISPLAY_SIZE_CHANGED" }) do driver:RegisterEvent(event) end
+	for _, event in ipairs({ "PLAYER_ENTERING_WORLD", "PLAYER_SPECIALIZATION_CHANGED", "ACTIVE_PLAYER_SPECIALIZATION_CHANGED", "PLAYER_REGEN_ENABLED", "SPELLS_CHANGED", "ADDON_LOADED", "UI_SCALE_CHANGED", "DISPLAY_SIZE_CHANGED" }) do driver:RegisterEvent(event) end
 	self:Refresh()
 end
 function Feature:Disable()
@@ -132,7 +133,22 @@ function Feature:Disable()
 end
 driver:SetScript("OnEvent", function(_, event, arg)
 	if event == "ADDON_LOADED" and arg ~= "Blizzard_AuraContainer" and arg ~= "Blizzard_PersonalResourceDisplay" then return end
-	if event == "PLAYER_SPECIALIZATION_CHANGED" and (Secret(arg) or arg ~= "player") then return end
+	if event == "PLAYER_SPECIALIZATION_CHANGED" or event == "ACTIVE_PLAYER_SPECIALIZATION_CHANGED" then
+		if event == "PLAYER_SPECIALIZATION_CHANGED" and not Secret(arg) and arg ~= "player" then return end
+		-- The active-player event has no unit argument. During synchronous
+		-- spec notifications the getter can still describe the outgoing spec.
+		-- Hide now and resolve the player's final specialization next frame.
+		if host then host:SetAlpha(0) end
+		if not Feature._enabled and not pending then return end
+		if InCombatLockdown() then pending = true; return end
+		if specRefreshQueued then return end
+		specRefreshQueued = true
+		C_Timer.After(0, function()
+			specRefreshQueued = nil
+			if Feature._enabled or pending then Feature:Refresh() end
+		end)
+		return
+	end
 	if Feature._enabled or pending then Feature:Refresh() end
 	if not Feature._enabled and not pending then driver:UnregisterAllEvents() end
 end)

@@ -524,8 +524,8 @@ local function BuildPanelUI(panel)
 		local section = CreateCollapsibleSection(panel, root, "chat", "Chat")
 		local content, y = section.Content, -4
 		local RefreshFont
-		panel._buiChecks[#panel._buiChecks + 1] = CreateCheckbox(content, "Style permanent chat windows",
-			"Charcoal panels and input artwork, bright flat tabs and BetterUI outlined fonts. Preserves message colors, text size, routing, chat filters, docking and input behavior. Temporary whisper windows keep native styling. Turning this off reloads the UI to restore Blizzard's fonts safely.",
+		panel._buiChecks[#panel._buiChecks + 1] = CreateCheckbox(content, "Style chat windows",
+			"Styles normal chat and character/Battle.net pop-out whispers with charcoal panels, flat tabs and BetterUI fonts. Preserves message colors, text size, routing, docking and input behavior. Turning this off reloads the UI to restore Blizzard's fonts safely.",
 			"enableChatStyle", y, 16, function()
 				if InCombatLockdown() then return end
 				if not (NS.DB or BetterUIDB or {}).enableChatStyle and NS.Features.ChatStyle._enabled then
@@ -538,7 +538,7 @@ local function BuildPanelUI(panel)
 				NS.Features.ChatStyle:RefreshSettings()
 				if RefreshFont then RefreshFont() end
 			end)
-		y = ResourceNote(content, "Account-wide. Turning styling off reloads the UI to safely restore native chat. Native settings control text size/opacity; Edit Mode controls placement. New whispers are not rerouted.", y - 34, 60)
+		y = ResourceNote(content, "Account-wide. Supports inline and pop-out whispers automatically. Turning styling off reloads the UI. Native settings control text size/opacity; Edit Mode controls placement. Whispers are not rerouted.", y - 34, 60)
 		local label = content:CreateFontString(nil, "ARTWORK", "GameFontNormal")
 		label:SetPoint("TOPLEFT", content, "TOPLEFT", 16, y)
 		label:SetText("Font (messages, tabs and input)")

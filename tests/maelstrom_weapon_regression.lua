@@ -1,6 +1,10 @@
 local root = (arg[1] or ".") .. "/"
 local objects, combat, spec, max, loaded, scale = {}, false, 263, 10, false, 1
 local secret = {}
+local callbacks = {}
+local function Drain()
+	local work = callbacks; callbacks = {}; for _, callback in ipairs(work) do callback() end
+end
 local function Object(parent)
 	local o = { parent = parent, events = {}, shown = true, slots = {}, alpha = 1 }
 	objects[#objects + 1] = o
@@ -55,6 +59,7 @@ local env = setmetatable({ CreateFrame = function(_, _, parent) return Object(pa
 	C_AddOns = { IsAddOnLoaded = function() return loaded, loaded end, LoadAddOn = function() loaded = true end },
 	C_Spell = { GetSpellMaxCumulativeAuraApplications = function(id) assert(id == 344179); return max end },
 	Enum = { StatusBarInterpolation = { Immediate = 0 } },
+	C_Timer = { After = function(_, callback) callbacks[#callbacks + 1] = callback end },
 }, { __index = _G })
 env.PersonalResourceDisplayFrame.ClassFrameContainer = Object(env.PersonalResourceDisplayFrame)
 env.hooksecurefunc = function() error("Aura rendering must not depend on hooks on exported frame proxies") end
@@ -62,6 +67,8 @@ local file = assert(io.open(root .. "MaelstromWeaponBar.lua")); local source = f
 local load = assert(loadstring(source)); setfenv(load, env); load("BetterUI", ns)
 local feature, driver = ns.Features.MaelstromWeaponBar, objects[#objects]
 feature:Disable(); assert(not feature.host)
+spec = 264; feature:Enable(); assert(not feature.host, "Restoration startup created a Maelstrom bar")
+spec = 263
 feature:RequestPrerequisites(); feature:Enable()
 local host, container = feature.host, feature.container
 assert(host.width == 220 and host.height == 16 and host.parent == env.PersonalResourceDisplayFrame)
@@ -105,9 +112,26 @@ scale = 1
 max = 5; feature:Refresh(); assert(not points[6].shown and not container.slots["maelstrom-point-6"].enabled)
 combat = true; spec = 262; feature:Refresh(); assert(host.alpha == 0)
 combat = false; driver.event(driver, "PLAYER_REGEN_ENABLED"); assert(not host.shown and not container.enabled and native.alpha == 0.7)
-spec = 263; driver.event(driver, "PLAYER_SPECIALIZATION_CHANGED", "player"); assert(host.shown and container.enabled)
+spec = 263; driver.event(driver, "PLAYER_SPECIALIZATION_CHANGED", "player"); Drain(); assert(host.shown and container.enabled)
 max = secret; feature:Refresh(); assert(host.alpha == 0)
 max = 10; driver.event(driver, "SPELLS_CHANGED"); assert(host.alpha == 1 and #objects == allocations)
+assert(driver.events.ACTIVE_PLAYER_SPECIALIZATION_CHANGED, "Missing player-only specialization lifecycle event")
+-- Synchronous notification can precede the getter's change: keep hidden until
+-- both notifications settle, then confirm Restoration, not the outgoing spec.
+driver.event(driver, "PLAYER_SPECIALIZATION_CHANGED", "player")
+driver.event(driver, "ACTIVE_PLAYER_SPECIALIZATION_CHANGED")
+assert(host.alpha == 0 and #callbacks == 1)
+spec = 264; Drain()
+assert(not host.shown and not container.enabled and container.unit == nil, "Enhancement display remained active in Restoration")
+driver.event(driver, "ACTIVE_PLAYER_SPECIALIZATION_CHANGED"); spec = 263; Drain()
+assert(host.shown and host.alpha == 1 and container.enabled)
+driver.event(driver, "PLAYER_SPECIALIZATION_CHANGED", secret); spec = 264; Drain()
+assert(not host.shown and not container.enabled, "Restricted unit payload lost a local specialization transition")
+spec = 263; driver.event(driver, "ACTIVE_PLAYER_SPECIALIZATION_CHANGED"); Drain()
+driver.event(driver, "PLAYER_SPECIALIZATION_CHANGED", "party1"); assert(#callbacks == 0)
+driver.event(driver, "ACTIVE_PLAYER_SPECIALIZATION_CHANGED")
+feature:Disable(); Drain(); assert(not host.shown and not container.enabled, "Queued spec callback revived a disabled bar")
+feature:Enable()
 combat = true; feature:Disable(); assert(host.alpha == 0)
 combat = false; driver.event(driver, "PLAYER_REGEN_ENABLED"); assert(not host.shown and not next(driver.events))
 assert(native.alpha == 0.7)

@@ -429,7 +429,7 @@ A full client restart is required when first installing the new module.
 
 ## Chat
 
-**Frames & Visuals → Chat → Style permanent chat windows** is an opt-in,
+**Frames & Visuals → Chat → Style chat windows** is an opt-in,
 account-wide presentation layer: joined charcoal background/header and input artwork,
 simplified native tab/border artwork, bright tab labels and
 outlined BetterUI text. Message fonts use a cached multilingual family at your
@@ -439,7 +439,16 @@ Bundled font choices are **BetterUI default (Friz Quadrata)**, **Arial Narrow**,
 is account-wide and applies to messages, tab labels, and input while preserving
 native text size and locale-specific alphabet files. Changes defer in combat;
 the selector disables with the skin without clearing its saved choice.
-Turning **Style permanent chat windows** off **immediately reloads the UI**.
+Normal chat, inline whispers, and character/Battle.net pop-out conversations are
+supported automatically by the same toggle. Pop-outs match panels, borders, tab labels, and the selected
+message/input font, including dynamically created and recycled windows. Native
+text sizes and alignment are preserved; restricted fonts are left untouched and
+restricted tab names retain native labels. No whisper targets, messages, or input text are queried.
+This does not change the game's whisper mode, routing, unread alerts, or input.
+New-window setup waits until combat ends.
+Closing a conversation never restores fonts live or reloads the UI; Blizzard
+copies fresh source-window settings when it reuses that conversation frame.
+Turning **Style chat windows** off **immediately reloads the UI**.
 The disabled preference is saved first; rebuilding the UI restores Blizzard's
 chat without live font restoration, which froze the tested client. Enabling
 and font selection still apply without an automatic reload.
@@ -476,7 +485,8 @@ Blizzard still controls message colors, native background opacity/fading, tabs, 
 docking, hyperlinks, input behavior and Edit Mode placement. No message-event filters, CVar
 changes, chat-frame field writes or recurring updates are used. Changes defer
 during combat, and disabling restores the latest observed native art alpha.
-Temporary whisper windows retain native styling. Input changes are cosmetic:
+Unsupported temporary windows (such as pet-battle logs) retain native styling.
+Input changes are cosmetic:
 a compact background joined directly to the body, no black underline,
 and no focus/text/geometry queries or script/mixin hooks. A full client
 restart is needed when first installing the new module.

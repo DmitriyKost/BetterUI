@@ -438,6 +438,7 @@ local uiEnv = setmetatable({
 		return { key = key, changed = changed }
 	end,
 	ResourceNote = function(_, _, y, height) return y - height end,
+	SetCheckboxEnabled = function(check, value) check.enabled = value end,
 }, { __index = _G }); uiEnv._G = uiEnv
 local prefix = settings:sub(sectionStart, buildStart - 1) .. settings:sub(buildStart, buildEnd - 1)
 	.. "\nend\nreturn BuildPanelUI"
@@ -466,3 +467,123 @@ panel._buiRefreshChatEnabledState()
 assert(not fontButton.enabled and ns.DB.chatFont == "arial", "Disabling cleared font preference")
 feature:Disable()
 print("PASS chat settings: real panel/section construction order, visible registered section, read-only saved state")
+
+-- Dynamic pop-outs use names above NUM_CHAT_WINDOWS and recycle the same
+-- native frame for different recipients. Input contents/clip geometry must
+-- remain untouched and native fonts must never be restored live on release.
+local function Whisper(index, chatType)
+	local name = "ChatFrame" .. index
+	local frame = Object()
+	frame.isTemporary, frame.inUse, frame.chatType, frame.isDocked = true, true, chatType, true
+	frame.GetMessageInfo = function() error("Read private whisper history") end
+	frame.SetFont = function() error("Restored temporary message font live") end
+	frame.FontStringContainer = Object()
+	frame.FontStringContainer.GetNumPoints = function() error("Read temporary clip geometry") end
+	env[name] = frame
+	for _, suffix in ipairs(suffixes) do env[name .. suffix] = Object() end
+	local tab = Object(); tab.parent = env.GENERAL_CHAT_DOCK; tab.Text = Object()
+	tab.Text:SetText("Whisper " .. index)
+	function tab:SetText(value) self.Text.text = value end
+	for _, key in ipairs({ "Left", "Middle", "Right", "ActiveLeft", "ActiveMiddle", "ActiveRight", "HighlightLeft", "HighlightMiddle", "HighlightRight", "glow" }) do tab[key] = Object() end
+	tab.conversationIcon = Object()
+	env[name .. "Tab"] = tab
+	local input = Object(); input.header = Object()
+	input.SetFont = function() error("Restored temporary input font live") end
+	input.GetNumPoints = function() error("Read temporary input geometry") end
+	input.GetText = function() error("Read whisper input") end
+	input.HasFocus = function() error("Read whisper input focus") end
+	input.header.SetFont = function() error("Restored temporary recipient font live") end
+	env[name .. "EditBox"] = input
+	for _, suffix in ipairs({ "Left", "Mid", "Right", "FocusLeft", "FocusMid", "FocusRight" }) do env[name .. "EditBox" .. suffix] = Object() end
+	return frame, tab, input
+end
+local function DrainChat()
+	local work = callbacks; callbacks = {}; for _, callback in ipairs(work) do callback() end
+	assert(#callbacks == 0, "Temporary styling created a recurring callback")
+end
+local whisper, whisperTab, whisperInput = Whisper(11, "WHISPER")
+local battleNet, battleTab = Whisper(12, "BN_WHISPER")
+local unsupported = Whisper(13, "PET_BATTLE_COMBAT_LOG")
+unsupported.CreateTexture = function() error("Styled non-whisper temporary window") end
+env.CHAT_FRAMES = { "ChatFrame1", "ChatFrame11", "ChatFrame11", "ChatFrame12", "ChatFrame13", { secret = true } }
+ns.DB.enableChatStyle = false
+feature:RefreshSettings(); DrainChat()
+assert(env.ChatFrame11Background.alpha == 0.4, "Disabled chat styling touched temporary windows")
+ns.DB.enableChatStyle = true; feature:RefreshSettings(); DrainChat()
+assert(env.ChatFrame11Background.alpha == 0 and env.ChatFrame12Background.alpha == 0,
+	"Character/Battle.net pop-outs above the regular frame range were not styled")
+assert(env.ChatFrame13Background.alpha == 0.4)
+assert(whisperInput.file == "Number12Font-roman.ttf" and whisper.file == "Number12Font-roman.ttf"
+	and whisperInput.header.file == "Number12Font-roman.ttf" and whisper.fontHeight == 16
+	and whisperInput.fontHeight == 16 and whisper.horizontal == "LEFT" and whisper:GetSpacing() == 2)
+local whisperLabel
+for _, object in ipairs(objects) do if object.target == whisperTab.Text then whisperLabel = object end end
+assert(whisperLabel and whisperLabel.text == "Whisper 11" and not whisperTab.Text.shown)
+assert(whisperTab.glow.alpha == 0.4 and whisperTab.conversationIcon.alpha == 0.4,
+	"Whisper skin altered native conversation/unread artwork")
+local allocated = #objects
+whisper.chatType = "BN_WHISPER"; whisperTab:SetText("Reused conversation")
+hooks.FCF_OpenTemporaryWindow(); DrainChat()
+assert(#objects == allocated and whisperLabel.text == "Reused conversation", "Reused pop-out leaked regions or retained its old label")
+whisper.file, whisper.fontHeight = "CopiedNative.ttf", 18
+whisperInput.file, whisperInput.fontHeight = "CopiedInput.ttf", 18
+ns.DB.chatFont = "morpheus"; feature:RefreshSettings(); DrainChat()
+assert(whisper.file == "QuestFont_Large-roman.ttf" and whisper.fontHeight == 18
+	and whisperInput.file == "QuestFont_Large-roman.ttf" and whisperInput.fontHeight == 18,
+	"Chat font choice or native copied size did not reach temporary typography")
+whisper.fontHeight = 20; hooks.FCF_SetChatWindowFontSize(nil, whisper); DrainChat()
+assert(whisper.fontHeight == 20 and whisper.file == "QuestFont_Large-roman.ttf")
+local undockedParent = Object()
+whisperTab:SetParent(undockedParent); DrainChat()
+assert(whisperLabel.parent.parent.target == undockedParent)
+whisperTab:Hide(); assert(not whisperLabel.parent.shown)
+whisperTab:Show(); assert(whisperLabel.parent.shown)
+allocated = #objects
+whisperTab:SetText({ secret = true })
+assert(not whisperLabel.shown and whisperTab.Text.shown, "Restricted whisper title did not retain native rendering")
+whisperTab:SetText("Public again")
+assert(whisperLabel.shown and not whisperTab.Text.shown)
+whisper.inUse = false; hooks.FCF_Close(); DrainChat()
+assert(env.ChatFrame11Background.alpha == 0.4 and not whisperLabel.parent.shown and whisperTab.Text.shown,
+	"Released temporary frame retained its artwork/tab replacement")
+whisper.inUse = true; hooks.FCF_OpenTemporaryWindow(); DrainChat()
+assert(env.ChatFrame11Background.alpha == 0 and #objects == allocated)
+whisper.chatType = "PET_BATTLE_COMBAT_LOG"; hooks.FCF_OpenTemporaryWindow(); DrainChat()
+assert(env.ChatFrame11Background.alpha == 0.4 and whisper.file == "QuestFont_Large-roman.ttf")
+whisper.chatType = "WHISPER"; hooks.FCF_OpenTemporaryWindow(); DrainChat()
+whisper.inUse = { secret = true }; feature:Apply()
+assert(env.ChatFrame11Background.alpha == 0.4, "Restricted pool state was treated as eligible")
+whisper.inUse = true; feature:Apply()
+ns.DB.enableChatStyle = false
+local beforeWhisperOff = whisper.file
+panel._buiChecks[1].changed()
+assert(reloads == 2 and whisper.file == beforeWhisperOff and env.ChatFrame11Background.alpha == 0,
+	"Unified chat off-toggle attempted live font restoration instead of requesting reload")
+-- In this isolated fixture ReloadUI does not actually rebuild Lua. Exercise
+-- lifecycle cleanup separately to ensure closing/pooled reuse never SetFont.
+feature:RefreshSettings(); DrainChat()
+assert(env.ChatFrame11Background.alpha == 0.4 and env.ChatFrame12Background.alpha == 0.4)
+assert(env.ChatFrame1Background.alpha == 0.6, "Unified disable did not restore permanent chat")
+ns.DB.enableChatStyle = true; feature:RefreshSettings(); DrainChat()
+combat = true
+local combatWhisper = Whisper(14, "WHISPER"); env.CHAT_FRAMES[#env.CHAT_FRAMES + 1] = "ChatFrame14"
+combatWhisper.GetFont = function() return { secret = true }, 16, "" end
+combatWhisper.SetFontObject = function() error("Styled restricted temporary font") end
+env.ChatFrame14EditBox.GetFont = combatWhisper.GetFont
+env.ChatFrame14EditBox.SetFontObject = combatWhisper.SetFontObject
+env.ChatFrame14EditBox.header.GetFont = combatWhisper.GetFont
+env.ChatFrame14EditBox.header.SetFontObject = combatWhisper.SetFontObject
+allocated = #objects
+hooks.FCF_OpenTemporaryWindow()
+assert(feature._pending and #callbacks == 0 and #objects == allocated and env.ChatFrame14Background.alpha == 0.4)
+combat = false; eventFrame.scripts.OnEvent(eventFrame, "PLAYER_REGEN_ENABLED")
+assert(env.ChatFrame14Background.alpha == 0 and not feature._pending)
+local combatLabel
+for _, object in ipairs(objects) do if object.target == env.ChatFrame14Tab.Text then combatLabel = object end end
+combatWhisper.forbidden = true
+combatWhisper.GetFrameLevel = function() error("Read forbidden temporary frame") end
+feature:Apply()
+assert(combatLabel and not combatLabel.parent.shown)
+feature:Disable()
+assert(env.ChatFrame11Background.alpha == 0.4 and env.ChatFrame12Background.alpha == 0.4)
+print("PASS unified chat: normal and pop-out fonts, native sizes, no temporary font restoration, restricted input/typography, dynamic reuse, combat deferral and reload-on-disable")
