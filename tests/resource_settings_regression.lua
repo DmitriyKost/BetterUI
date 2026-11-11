@@ -28,6 +28,7 @@ for _, class in ipairs({ 'MONK', 'ROGUE', 'DRUID', 'PALADIN', 'MAGE', 'WARLOCK',
 	local objects, sections = {}, {}
 	local writes, applies, dimensions, requests, editOpens = 0, 0, 0, 0, 0
 	local combat = false
+	local bladeEnables, bladeDisables, bladeRequests = 0, 0, 0
 	local current = { width = 206, healthHeight = 14, powerHeight = 18, customLayout = true }
 	local db = {
 		enablePersonalResourceBars = false, personalResourceHealth = true, personalResourcePower = true,
@@ -37,6 +38,7 @@ for _, class in ipairs({ 'MONK', 'ROGUE', 'DRUID', 'PALADIN', 'MAGE', 'WARLOCK',
 		segmentedResourceBarWidth = 237, segmentedResourceBarHeight = 17, segmentedResourceBarSpacing = 0,
 		enableStaggerBar = false, staggerBarWidth = 188, staggerBarHeight = 16, staggerBarFontSize = 11,
 		enableStatueKill = true, enableRoguePoisonReminder = false, roguePoisonUsePvPSuggestions = true,
+		enableBladeFlurryBar = false, bladeFlurryBarHeight = 10,
 		roguePoisonReminderLocked = false, unrelatedAccountSetting = { nested = 'preserve me' },
 	}
 	local original = Copy(db)
@@ -85,6 +87,10 @@ for _, class in ipairs({ 'MONK', 'ROGUE', 'DRUID', 'PALADIN', 'MAGE', 'WARLOCK',
 	local ns = {
 		DB = db, Features = { PersonalResourceBars = {
 			RequestBlizzardComponents = function() requests = requests + 1 end,
+		}, BladeFlurryBar = {
+			Enable = function() bladeEnables = bladeEnables + 1 end,
+			Disable = function() bladeDisables = bladeDisables + 1 end,
+			RequestPrerequisites = function() bladeRequests = bladeRequests + 1 end,
 		} },
 		ApplySettings = function() applies = applies + 1 end,
 		FireSettingChanged = function() writes = writes + 1 end,
@@ -130,6 +136,7 @@ for _, class in ipairs({ 'MONK', 'ROGUE', 'DRUID', 'PALADIN', 'MAGE', 'WARLOCK',
 	end
 	assert((sections.brewmaster ~= nil) == (class == 'MONK'), 'Brewmaster controls shown for another class')
 	assert((sections.rogue ~= nil) == (class == 'ROGUE'), 'Poison controls shown for another class')
+	assert((sections.bladeFlurry ~= nil) == (class == 'ROGUE'), 'Blade Flurry controls shown for another class')
 	assert((sections.segmentedResources ~= nil) == (options[class] ~= nil))
 	assert(not checks.personalResourceHealth.enabled and not checks.personalResourceHealthShowValue.enabled,
 		'Inactive native styling left dependent controls enabled')
@@ -141,6 +148,15 @@ for _, class in ipairs({ 'MONK', 'ROGUE', 'DRUID', 'PALADIN', 'MAGE', 'WARLOCK',
 		assert(check.enabled, 'User clicked a disabled control')
 		check:SetChecked(value)
 		check.scripts.OnClick(check)
+	end
+	if class == 'ROGUE' then
+		assert(not sliders.bladeFlurryBarHeight.enabled)
+		Click(checks.enableBladeFlurryBar, true)
+		assert(bladeRequests == 1 and bladeEnables == 1 and sliders.bladeFlurryBarHeight.enabled)
+		sliders.bladeFlurryBarHeight:SetValue(16)
+		assert(db.bladeFlurryBarHeight == 16 and bladeEnables == 2)
+		Click(checks.enableBladeFlurryBar, false)
+		assert(bladeDisables == 1 and not sliders.bladeFlurryBarHeight.enabled and db.bladeFlurryBarHeight == 16)
 	end
 	Click(checks.enablePersonalResourceBars, true)
 	assert(requests == 1 and dimensions == 0, 'Explicit styling toggle lost or duplicated visibility request')

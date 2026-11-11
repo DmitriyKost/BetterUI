@@ -104,6 +104,16 @@ editModeRefreshDriver:Hide()
 -- of attaching permanent AuraContainers to pooled item identities.
 local hotjsOverlay
 local hitComboTracker
+local rollTheBonesTracker
+-- Current self-buff IDs, verified against SpellName and SpellEffect (apply
+-- aura, self target). These aren't linked auras of the cast entry in every
+-- CDM catalogue, so tracker creation must not depend on that relationship.
+local ROLL_THE_BONES_AURAS = {
+	[1214933] = true, -- One of a Kind
+	[1214934] = true, -- Double Trouble
+	[1214935] = true, -- Triple Threat
+	[1214937] = true, -- Jackpot
+}
 local powerInfusionTracker
 local bloodlustTracker
 local battleResTracker
@@ -263,6 +273,16 @@ end
 
 local function PowerInfusionTrackerEnabled()
 	return GetDB().cooldownManagerPowerInfusion and true or false
+end
+
+local function RollTheBonesTrackerEnabled()
+	if not GetDB().cooldownManagerOutlawRollTheBones or UnitClassBase("player") ~= "ROGUE" then return false end
+	local index = GetSpecialization()
+	if IsSecret(index) or not index then return false end
+	local id = GetSpecializationInfo(index)
+	-- The old cast ID can still supply artwork without being a learned
+	-- spellbook entry. It must not gate the current outcome-aura tracker.
+	return not IsSecret(id) and id == 260
 end
 
 local function BloodlustTrackerEnabled()
@@ -1095,8 +1115,9 @@ local function GetViewerIconSize(viewer, defaultSize)
 	return defaultSize, defaultSize, 1
 end
 
-local function GetViewerCountdownFont(viewer)
+local function GetViewerCountdownFont(viewer, preferVisible)
 	local pool = viewer and viewer.itemFramePool
+	local hiddenFallback
 
 	if pool and pool.EnumerateActive then
 		for item in pool:EnumerateActive() do
@@ -1120,16 +1141,25 @@ local function GetViewerCountdownFont(viewer)
 					and type(itemScale) == "number"
 					and itemScale > 0
 				then
-					return fontFile, fontSize * (textScale / itemScale), fontFlags
+					local fontObject = countdownText.GetFontObject and countdownText:GetFontObject()
+					if IsSecret(fontObject) then fontObject = nil end
+					local shown = item.IsShown and item:IsShown()
+					local textShown = countdownText.IsShown and countdownText:IsShown()
+					if not preferVisible or (not IsSecret(shown) and shown == true and not IsSecret(textShown) and textShown == true) then
+						return fontFile, fontSize * (textScale / itemScale), fontFlags, fontObject, textScale / itemScale
+					end
+					hiddenFallback = hiddenFallback or { fontFile, fontSize * (textScale / itemScale), fontFlags, fontObject, textScale / itemScale }
 				end
 			end
 		end
 	end
+	if hiddenFallback then return unpack(hiddenFallback, 1, 5) end
 
 	local fallback = _G.GameFontHighlightLargeOutline or _G[PRIMARY_FONT_NAME]
 
 	if fallback then
-		return fallback:GetFont()
+		local file, size, flags = fallback:GetFont()
+		return file, size, flags, fallback, 1
 	end
 
 	return nil
@@ -1206,6 +1236,86 @@ local function CreateHitComboTracker(viewer)
 
 	state.initialized = true
 	return state
+end
+
+local function RefreshRollTheBonesFont(state, viewer)
+	local file, size, flags, source, scale = GetViewerCountdownFont(viewer, true)
+	if IsSecret(file) or type(file) ~= "string" or IsSecret(size) or type(size) ~= "number" or size <= 0 then return end
+	if IsSecret(scale) or type(scale) ~= "number" or scale <= 0 then scale = 1 end
+	state.fontFile, state.fontSize, state.fontFlags, state.fontSource, state.fontScale = file, size / scale,
+		not IsSecret(flags) and flags or "", source, scale
+end
+
+local function InitializeRollTheBonesButton(button)
+	button:SetAllPoints()
+	button:SetFrameLevel(button:GetParent():GetFrameLevel() + 2)
+	button:EnableMouse(false)
+	local icon = button:CreateTexture(nil, "ARTWORK")
+	icon:SetAllPoints(button)
+	AddCooldownManagerIconArt(button, icon, true)
+	-- Native Buff CDM uses a plain Cooldown, without the template's font
+	-- overrides. Preserve point size and local scale separately: baking scale
+	-- into a cloned font changes rasterization and outline weight.
+	local cooldown = CreateFrame("Cooldown", nil, button)
+	cooldown:SetAllPoints(button)
+	cooldown:SetHideCountdownNumbers(false)
+	cooldown:SetDrawEdge(false); cooldown:SetDrawBling(false)
+	if DecimalTimersEnabled() and cooldown.SetCountdownMillisecondsThreshold then
+		cooldown:SetCountdownMillisecondsThreshold(DECIMAL_THRESHOLD)
+	end
+	cooldown:SetReverse(true)
+	cooldown:SetDrawSwipe(true)
+	cooldown:SetSwipeTexture("Interface\\HUD\\UI-HUD-CoolDownManager-Icon-Swipe")
+	cooldown:SetSwipeColor(0, 0, 0, 0.7)
+	cooldown:SetFrameLevel(button:GetFrameLevel() + 1)
+	local state = rollTheBonesTracker
+	local text = cooldown:GetCountdownFontString()
+	if text and state then
+		if state.fontSource then text:SetFontObject(state.fontSource) end
+		if state.fontFile then text:SetFont(state.fontFile, state.fontSize, state.fontFlags) end
+		text:SetScale(state.fontScale or 1)
+		state.boundFont = { file = state.fontFile, size = state.fontSize, flags = state.fontFlags, scale = state.fontScale }
+	end
+	-- Complete styling before handing display elements to native ownership.
+	button:SetIcon(icon)
+	button:SetDurationCooldown(cooldown)
+end
+
+local function AttachRollTheBonesTracker(viewer)
+	if not viewer then Feature.rollTheBonesStatus = "Buff CDM viewer is not loaded"; return end
+	if InCombatLockdown() then Feature.rollTheBonesStatus = "Layout waits for combat to end"; return end
+	local state = rollTheBonesTracker
+	if not state then
+		if not LoadAuraContainer() then Feature.rollTheBonesStatus = "Aura renderer is not loaded"; return end
+		Feature.rollTheBonesStatus = "Creating host"
+		local host = CreateFrame("Frame", nil, viewer)
+		host:SetFrameLevel(viewer:GetFrameLevel() + 20); host:Hide()
+		local placeholder = host:CreateTexture(nil, "ARTWORK")
+		placeholder:SetAllPoints(host); placeholder:SetTexture(GetSpellTexture(315508))
+		placeholder:SetDesaturated(true); placeholder:SetVertexColor(0.65, 0.2, 0.2, 1); placeholder:SetAlpha(0.45)
+		AddCooldownManagerIconArt(host, placeholder, true)
+		local warning = host:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+		warning:SetPoint("CENTER", host, "CENTER", 0, 0); warning:SetText("!"); warning:SetTextColor(1, 0.15, 0.15, 1)
+		local container = CreateFrame("AuraContainer", nil, host, "CustomAuraContainerTemplate")
+		container:SetAllPoints(host); container:SetFrameLevel(host:GetFrameLevel() + 1)
+		state = { host = host, container = container, enabled = false }
+		rollTheBonesTracker = state
+		Feature.rollTheBonesStatus = "Initializing countdown font"
+		RefreshRollTheBonesFont(state, viewer)
+		Feature.rollTheBonesStatus = "Adding native aura slot"
+		container:AddAuraSlot("betterui-roll-the-bones", "HELPFUL", {
+			candidateFilters = { includeSpellIDs = ROLL_THE_BONES_AURAS }, initializeFrame = InitializeRollTheBonesButton,
+		})
+		container:SetUnit("player"); container:SetEnabled(false)
+	end
+	Feature.rollTheBonesStatus = "Applying layout"
+	local width, height, scale = GetViewerIconSize(viewer, HIT_COMBO_DEFAULT_SIZE)
+	state.host:SetSize(width, height); state.host:SetScale(scale)
+	state.host:ClearAllPoints(); state.host:SetPoint("LEFT", viewer, "RIGHT", HIT_COMBO_GAP / scale, 0)
+	if not state.enabled then
+		state.container:SetEnabled(true); state.container:Show(); state.host:Show(); state.enabled = true
+	end
+	Feature.rollTheBonesStatus = "Tracker attached"
 end
 
 local function AttachHitComboTracker(viewer)
@@ -2004,6 +2114,7 @@ local function ScanCooldownManager()
 	local trackedBarStylingEnabled = TrackedBarStylingEnabled()
 	local windwalkerTweaksEnabled = WindwalkerTweaksEnabled()
 	local hitComboTrackerEnabled = HitComboTrackerEnabled()
+	local rollTheBonesTrackerEnabled = RollTheBonesTrackerEnabled()
 	local powerInfusionTrackerEnabled = PowerInfusionTrackerEnabled()
 
 	if not decimalTimersEnabled then
@@ -2027,6 +2138,7 @@ local function ScanCooldownManager()
 	if not hitComboTrackerEnabled then
 		DetachAuraTracker(hitComboTracker)
 	end
+	if not rollTheBonesTrackerEnabled then DetachAuraTracker(rollTheBonesTracker) end
 
 	if not powerInfusionTrackerEnabled then
 		DetachAuraTracker(powerInfusionTracker)
@@ -2042,6 +2154,7 @@ local function ScanCooldownManager()
 	if hitComboTrackerEnabled then
 		AttachHitComboTracker(viewer)
 	end
+	if rollTheBonesTrackerEnabled then AttachRollTheBonesTracker(viewer) end
 
 	if powerInfusionTrackerEnabled then
 		AttachPowerInfusionTracker(viewer)
@@ -2214,6 +2327,7 @@ editModeRefreshDriver:SetScript("OnUpdate", function(self, elapsed)
 		and not TrackedBarStylingEnabled()
 		and not WindwalkerTweaksEnabled()
 		and not HitComboTrackerEnabled()
+		and not RollTheBonesTrackerEnabled()
 		and not PowerInfusionTrackerEnabled()
 	then
 		self:Hide()
@@ -2242,6 +2356,36 @@ editModeRefreshDriver:SetScript("OnUpdate", function(self, elapsed)
 	-- decimal thresholds and native-timer suppression stay in sync.
 	ScanCooldownManager()
 end)
+
+function Feature:PrintRollTheBonesDiagnostics()
+	local function Value(value)
+		if IsSecret(value) then return "restricted" end
+		if value == nil then return "nil" end
+		local kind = type(value)
+		if kind == "string" or kind == "boolean" or kind == "number" then return tostring(value) end
+		return "unavailable"
+	end
+	local index = GetSpecialization and GetSpecialization()
+	local spec
+	if not IsSecret(index) and index then spec = GetSpecializationInfo(index) end
+	local known = C_SpellBook and C_SpellBook.IsSpellKnown and C_SpellBook.IsSpellKnown(315508)
+	NS.Print("RTB direct-auras v2: master=" .. Value(GetDB().enableCooldownManager)
+		.. ", runtime=" .. Value(self._enabled) .. ", option=" .. Value(GetDB().cooldownManagerOutlawRollTheBones))
+	NS.Print("Class=" .. Value(UnitClassBase("player")) .. ", spec=" .. Value(spec)
+		.. ", knows315508=" .. Value(known) .. ", eligible=" .. Value(RollTheBonesTrackerEnabled()))
+	local function FrameInfo(label, frame)
+		if not frame then NS.Print(label .. ": absent"); return end
+		if frame.IsForbidden and frame:IsForbidden() then NS.Print(label .. ": forbidden"); return end
+		local width, height = frame:GetSize()
+		NS.Print(label .. ": shown=" .. Value(frame:IsShown()) .. ", visible=" .. Value(frame:IsVisible())
+			.. ", alpha=" .. Value(frame:GetAlpha()) .. ", effectiveAlpha=" .. Value(frame:GetEffectiveAlpha())
+			.. ", size=" .. Value(width) .. "x" .. Value(height))
+	end
+	FrameInfo("Buff CDM", _G.BuffIconCooldownViewer)
+	FrameInfo("RTB host", rollTheBonesTracker and rollTheBonesTracker.host)
+	NS.Print("RTB state: enabled=" .. Value(rollTheBonesTracker and rollTheBonesTracker.enabled)
+		.. ", stage=" .. Value(self.rollTheBonesStatus))
+end
 
 function Feature:Enable()
 	if ReducedGlowEnabled() then InstallProcGlowHook() end
@@ -2273,6 +2417,7 @@ function Feature:Disable()
 	RestoreTrackedBarStyles()
 	DetachHotJSOverlay(hotjsOverlay)
 	DetachAuraTracker(hitComboTracker)
+	DetachAuraTracker(rollTheBonesTracker)
 	DetachAuraTracker(powerInfusionTracker)
 end
 
@@ -2284,6 +2429,7 @@ eventFrame:RegisterEvent("PLAYER_ENTERING_WORLD")
 eventFrame:RegisterEvent("PLAYER_REGEN_ENABLED")
 eventFrame:RegisterEvent("PLAYER_REGEN_DISABLED")
 eventFrame:RegisterEvent("PLAYER_SPECIALIZATION_CHANGED")
+eventFrame:RegisterEvent("ACTIVE_PLAYER_SPECIALIZATION_CHANGED")
 eventFrame:RegisterEvent("TRAIT_CONFIG_UPDATED")
 eventFrame:RegisterEvent("EDIT_MODE_LAYOUTS_UPDATED")
 eventFrame:RegisterEvent("SPELL_ACTIVATION_OVERLAY_GLOW_SHOW")
@@ -2322,7 +2468,7 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1)
 
 	if not Feature._enabled then return end
 
-	if event == "PLAYER_SPECIALIZATION_CHANGED" and arg1 and arg1 ~= "player" then
+	if event == "PLAYER_SPECIALIZATION_CHANGED" and not IsSecret(arg1) and arg1 and arg1 ~= "player" then
 		return
 	end
 

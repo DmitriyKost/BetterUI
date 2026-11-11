@@ -109,6 +109,7 @@ for _, class in ipairs({ 'ROGUE', 'MONK', 'PRIEST', 'SHAMAN' }) do
 		'Constructing CDM controls wrote settings or scanned native frames')
 	assert((panel._buiCooldownManagerWindwalker ~= nil) == (class == 'MONK'))
 	assert((panel._buiCooldownManagerHitCombo ~= nil) == (class == 'MONK'))
+	assert((panel._buiCooldownManagerRollTheBones ~= nil) == (class == 'ROGUE'))
 	local height = section.height
 	panel._buiRefreshCooldownManagerEnabledState()
 	assert(section.height == height and changes == 0 and scans == 0, 'CDM control refresh has side effects')
@@ -122,6 +123,7 @@ for _, class in ipairs({ 'ROGUE', 'MONK', 'PRIEST', 'SHAMAN' }) do
 	db.enableCooldownManager = false
 	panel._buiRefreshCooldownManagerEnabledState()
 	assert(not panel._buiCooldownManagerTenths.enabled and not panel._buiCooldownManagerPowerInfusion.enabled)
+	if class == 'ROGUE' then assert(not panel._buiCooldownManagerRollTheBones.enabled) end
 	local before = reads
 	panelShown = false
 	section.Content.scripts.OnHide(section.Content)

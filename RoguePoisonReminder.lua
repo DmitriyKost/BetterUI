@@ -7,6 +7,17 @@ NS.Features.RoguePoisonReminder = Feature
 local Style = NS.ReminderStyle
 
 local WARNING_THRESHOLD = 5 * 60
+
+local function WarningThreshold()
+	if IsInInstance then
+		local inside, kind = IsInInstance()
+		if not (issecretvalue and (issecretvalue(inside) or issecretvalue(kind))) and inside == true and kind == "party" then
+			local db = NS.DB or BetterUIDB or {}
+			return math.max(0, math.min(120, tonumber(db.dungeonPrepMinimumMinutes) or 34)) * 60
+		end
+	end
+	return WARNING_THRESHOLD
+end
 local BUTTON_SIZE = 36
 local BUTTON_SPACING = 6
 local MAX_POISON_SLOTS = 4
@@ -359,8 +370,9 @@ function Feature:GetWarnings()
 	end
 
 	local warnings = {}
+	local threshold = WarningThreshold()
 	for _, poison in ipairs(active) do
-		if poison.remaining < WARNING_THRESHOLD then
+		if poison.remaining < threshold then
 			warnings[#warnings + 1] = poison
 		end
 	end
@@ -542,6 +554,7 @@ end
 
 local EventFrame = CreateFrame("Frame")
 EventFrame:RegisterEvent("PLAYER_LOGIN")
+EventFrame:RegisterEvent("PLAYER_ENTERING_WORLD")
 EventFrame:RegisterEvent("PLAYER_REGEN_ENABLED")
 EventFrame:RegisterEvent("PLAYER_SPECIALIZATION_CHANGED")
 EventFrame:RegisterEvent("SPELLS_CHANGED")

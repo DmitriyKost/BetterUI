@@ -42,6 +42,8 @@ local defaults = {
 	partyOffensiveOffsetY = 0,
 	enableStaggerBar = false,
 	enableManaTeaBar = false,
+	enableBladeFlurryBar = false,
+	bladeFlurryBarHeight = 10,
 	enableMaelstromWeaponBar = false,
 	manaTeaBarWidth = 200,
 	manaTeaBarHeight = 14,
@@ -126,6 +128,7 @@ local defaults = {
 	cooldownManagerTrackedBarColorOverrides = {},
 	cooldownManagerWindwalkerHotJS = true,
 	cooldownManagerWindwalkerHitCombo = true,
+	cooldownManagerOutlawRollTheBones = false,
 	cooldownManagerPowerInfusion = true,
 	cooldownManagerBloodlustLockout = true,
 	cooldownManagerBattleRes = true,
@@ -213,6 +216,7 @@ end
 local CHARACTER_ENABLE_KEYS = {
 	enableStaggerBar = true, enableChiBar = true, enableComboPointBar = true,
 	enableManaTeaBar = true,
+	enableBladeFlurryBar = true,
 	enableMaelstromWeaponBar = true,
 	enableClassResourceBar = true, enablePersonalResourceBars = true,
 	enableCooldownManager = true, enableGeneralUtility = true, enableSpellHistory = true,
@@ -227,6 +231,7 @@ local CHARACTER_PREFIXES = {
 	"personalResource", "cooldownManager", "generalUtility", "spellHistory", "roguePoison", "totemFrame",
 	"dungeonPrep",
 	"manaTeaBar",
+	"bladeFlurryBar",
 	"customUtility",
 	"talentReminder",
 }
@@ -455,6 +460,7 @@ function NS.ApplySettings()
 
 	ApplyFeature("StaggerBar", db.enableStaggerBar)
 	ApplyFeature("ManaTeaBar", db.enableManaTeaBar)
+	ApplyFeature("BladeFlurryBar", db.enableBladeFlurryBar)
 	ApplyFeature("MaelstromWeaponBar", db.enableMaelstromWeaponBar)
 	ApplyFeature("ChiBar", db.enableChiBar)
 	ApplyFeature("ComboPointBar", db.enableComboPointBar)

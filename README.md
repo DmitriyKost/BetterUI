@@ -367,7 +367,7 @@ BetterUI can replace Personal Resource Display's Combo Points with rectangular s
 
 ### Poison Reminder
 
-Shows compact clickable poison icons when an applied poison has less than five minutes remaining or a poison from the established setup is removed. The reminder has a lockable drag handle, remembers its position, and keeps poison icons in stable slots while applying them. PvE suggestions use Instant plus Atrophic Poison for Outlaw and Subtlety; PvP mode uses Wound plus Crippling Poison. Assassination suggestions account for Dragon-Tempered Blades and can guide a two-lethal, two-non-lethal setup. Applying one suggestion leaves the remaining setup icons visible, while alternate poison choices still satisfy their matching slots.
+Shows compact clickable poison icons when an applied poison falls below Dungeon Preparation's minimum duration inside a dungeon (**34 minutes by default**), below five minutes elsewhere, or a poison from the established setup is removed. Exactly the minimum duration passes. Dungeon entry/exit refreshes the threshold immediately; existing combat deferral and restricted-aura handling remain in effect. The reminder has a lockable drag handle, remembers its position, and keeps poison icons in stable slots while applying them. PvE suggestions use Instant plus Atrophic Poison for Outlaw and Subtlety; PvP mode uses Wound plus Crippling Poison. Assassination suggestions account for Dragon-Tempered Blades and can guide a two-lethal, two-non-lethal setup. Applying one suggestion leaves the remaining setup icons visible, while alternate poison choices still satisfy their matching slots.
 
 Under **Personal Resources & Class Tools → Rogue**, configure icon size and gap,
 lock/unlock placement, or reset the saved position. Icons use black borders,
@@ -410,6 +410,33 @@ apply and combat/empower/Edit Mode deferral path; dimensions are local UI units
 and Edit Mode scale changes their visible size.
 
 ---
+
+## Outlaw Roll the Bones tracker
+
+Under **Combat & Tracking → Cooldown Manager → Additional trackers**, enable
+**Roll the Bones — right of buff icons (Outlaw)**. Requires CDM enhancements.
+One box follows Buff CDM size/scale in Hit Combo's position. Active outcomes
+(**One of a Kind, Double Trouble, Triple Threat, Jackpot**) display their native
+icon and duration; with no matching aura, a dim red Roll the Bones icon and `!`
+warn that the buff is missing. Outlaw only,
+saved per character, default off. No tooltip or extra aura polling is added.
+
+Uses verified self-buff aura IDs **1214933 / 1214934 / 1214935 / 1214937**, rather
+than requiring CDM to link them to its Roll the Bones cast entry. Blizzard owns
+active-aura selection, icon and cooldown rendering. In-game validation of the
+four outcomes remains necessary.
+
+## Outlaw Blade Flurry
+
+Under **Personal Resources & Class Tools → Outlaw: Blade Flurry**, enable
+**Show Blade Flurry duration bar** for an orange remaining-duration bar directly
+below the segmented combo points. It shares their width, has an independent
+height control (6–30, default 10), and follows Personal Resource Display
+visibility. It disappears when Blade Flurry is absent. Outlaw only, saved per
+character, disabled by default. Blizzard renders the actual buff duration and
+countdown; no aura enumeration, polling, or addon-side duration arithmetic.
+Enabling requests PRD visibility without revealing native health/power bars.
+Fully restart WoW when first installing the new module.
 
 ## Enhancement Maelstrom Weapon
 
@@ -1042,6 +1069,26 @@ changing the interval replaces it.
 ## Spell History
 
 Optional movable row showing icons for the player's recent successful player-initiated spell casts and item-use spells. Actions are added only after `UNIT_SPELLCAST_SUCCEEDED`, so failed attempts that never succeed are omitted. Each visible action (except the oldest one) shows the elapsed time since the previous action in `0.0` format. Passive proc and damage-tick events are ignored. Entries remain visible for ten seconds; queue length and icon size are configurable. Recording can be toggled independently for the world, dungeons, raids, arenas, and battlegrounds. Unlocked mode previews empty icon slots for positioning.
+
+Elapsed time is centered at the **top** of each icon; combo-point information
+is centered at the **bottom**. Rogue finishers snapshot available player combo
+points instead of the advertised spell cost, so seven points aren't capped at
+six or reduced by a cost modifier. Damaging finishers include Supercharger's
+two effective bonus points, plus one for Forced Induction. Fang Strike
+(`1301405`) makes Dispatch/Coup use the maximum-point baseline when its presence
+can be verified. Coup de Grace (`441776`) is explicitly recognized, including
+Dispatch/Eviscerate overrides, and includes its five additional effective points.
+For example, 7 points plus Supercharger shows 9; Coup with both shows 14.
+
+Only public snapshots are used in those calculations. The set-bonus aura is
+queried only when its spell-specific secrecy predicate explicitly permits it;
+unknown resource/charge/tier state displays **`?`**, not a guessed count. At
+maximum points the tier override cannot change the baseline, so no tier query
+is needed. These are pre-cast effective-point snapshots attached to successful
+casts, not server-confirmed expenditure records; queue-time state changes can
+still differ. Druid actions retain the native pre-cast combo-point-cost display
+(including native secret-number formatting). Non-spenders stay blank. No
+resource polling or new recurring timers are added.
 
 Under **Combat & Tracking → Spell History**, per-character options are grouped
 into **Recording**, **Appearance**, and **Placement**. Unlock to position the

@@ -338,7 +338,7 @@ local SETTINGS_GROUPS = {
 	},
 	{
 		title = "Personal Resources & Class Tools",
-		sections = { "continuousResources", "segmentedResources", "brewmaster", "manaTea", "rogue" },
+		sections = { "continuousResources", "segmentedResources", "brewmaster", "manaTea", "bladeFlurry", "rogue" },
 	},
 	{
 		title = "Character & Utility",
@@ -674,6 +674,25 @@ local function BuildPanelUI(panel)
 		section:SetContentHeight(-y + 4)
 	end
 
+	if UnitClassBase("player") == "ROGUE" then
+		local section = CreateCollapsibleSection(panel, root, "bladeFlurry", "Outlaw: Blade Flurry")
+		local content, y = section.Content, -4
+		local function Apply()
+			local feature = NS.Features.BladeFlurryBar
+			if feature then if NS.DB.enableBladeFlurryBar then feature:Enable() else feature:Disable() end end
+		end
+		local check = CreateCheckbox(content, "Show Blade Flurry duration bar", "Outlaw only. Orange remaining-duration bar directly below segmented combo points. Blizzard renders the active buff and remaining time; hidden when inactive.", "enableBladeFlurryBar", y, nil, function()
+			local feature = NS.Features.BladeFlurryBar
+			if NS.DB.enableBladeFlurryBar and feature then feature:RequestPrerequisites() end
+			Apply(); panel._buiRefreshBladeFlurry()
+		end)
+		panel._buiChecks[#panel._buiChecks + 1] = check
+		y = ResourceNote(content, "Saved for this character; Outlaw only. Width follows Segmented Resources. Follows PRD visibility and hides without Blade Flurry. Enabling requests the PRD master switch without revealing health or power bars.", y - 36, 48)
+		local height = CreateResourceSlider(content, "bladeFlurryBarHeight", "Bar height", 6, 30, 10, y - 14, Apply, { targeted = true })
+		panel._buiRefreshBladeFlurry = function() height:RefreshResourceValue(NS.DB.enableBladeFlurryBar == true) end
+		panel._buiRefreshBladeFlurry(); section:SetContentHeight(-y + 62)
+	end
+
 	if UnitClassBase("player") == "MONK" then
 		local section = CreateCollapsibleSection(panel, root, "manaTea", "Mistweaver: Mana Tea")
 		local content, y, sliders = section.Content, -4, {}
@@ -786,7 +805,7 @@ local function BuildPanelUI(panel)
 		panel._buiRoguePoisonEnable = CreateCheckbox(
 			content,
 			"Enable poison reminder",
-			"Shows clickable poison icons below five minutes and guides a complete spec-appropriate setup when starting without poisons.",
+			"Shows clickable poison icons below the Dungeon Preparation minimum duration in dungeons (34 minutes by default), or below five minutes elsewhere. Guides a complete spec-appropriate setup when starting without poisons.",
 			"enableRoguePoisonReminder",
 			y
 		)
@@ -1553,6 +1572,13 @@ local function BuildPanelUI(panel)
 		panel._buiChecks[#panel._buiChecks + 1] = panel._buiCooldownManagerPowerInfusion
 		trackerY = trackerY - 32
 		local monk = UnitClassBase("player") == "MONK"
+		if UnitClassBase("player") == "ROGUE" then
+			panel._buiCooldownManagerRollTheBones = CreateCheckbox(trackerHost, "Roll the Bones — right of buff icons (Outlaw)",
+				"One active outcome icon with duration (One of a Kind, Double Trouble, Triple Threat or Jackpot), or a missing-buff warning. Uses Blizzard aura rendering and follows Buff CDM size/scale.",
+				"cooldownManagerOutlawRollTheBones", trackerY, 32)
+			panel._buiChecks[#panel._buiChecks + 1] = panel._buiCooldownManagerRollTheBones
+			trackerY = trackerY - 32
+		end
 		if monk then
 			panel._buiCooldownManagerHitCombo = CreateCheckbox(trackerHost, "Hit Combo — right of buff icons (Windwalker)",
 				"Shows Hit Combo stacks on the right of Buff CDM, or a missing-buff warning. Requires Windwalker and the Hit Combo talent.",
@@ -1593,6 +1619,7 @@ local function BuildPanelUI(panel)
 		viewerGuide:SetPoint("CENTER", guide, "TOPLEFT", 185, -18)
 		viewerGuide:SetText("←  Buff CDM icons  →")
 		local hitGuide = monk and GuideIcon(196741, 310, "Hit Combo", "5") or nil
+		local rollGuide = UnitClassBase("player") == "ROGUE" and GuideIcon(315508, 310, "Roll the Bones", "22") or nil
 		local trackerHeight = -trackerY + 72
 		trackerHost:SetHeight(trackerHeight)
 
@@ -1770,9 +1797,11 @@ local function BuildPanelUI(panel)
 			SetCheckboxEnabled(panel._buiCooldownManagerPowerInfusion, enabled)
 			SetCheckboxEnabled(panel._buiCooldownManagerWindwalker, enabled)
 			SetCheckboxEnabled(panel._buiCooldownManagerHitCombo, enabled)
+			SetCheckboxEnabled(panel._buiCooldownManagerRollTheBones, enabled)
 			local db = _G.BetterUIDB or NS.DB or {}
 			piGuide:SetAlpha(enabled and db.cooldownManagerPowerInfusion and 1 or 0.3)
 			if hitGuide then hitGuide:SetAlpha(enabled and db.cooldownManagerWindwalkerHitCombo and 1 or 0.3) end
+			if rollGuide then rollGuide:SetAlpha(enabled and db.cooldownManagerOutlawRollTheBones and 1 or 0.3) end
 			panel._buiRefreshTrackedBarColors()
 		end
 		panel._buiCooldownManagerEnable:HookScript("OnClick", panel._buiRefreshCooldownManagerEnabledState)
@@ -2835,6 +2864,7 @@ local function BuildPanelUI(panel)
 		if self._buiRefreshPRDSizes then self._buiRefreshPRDSizes() end
 		if self._buiRefreshStaggerEnabledState then self._buiRefreshStaggerEnabledState() end
 		if self._buiRefreshManaTea then self._buiRefreshManaTea() end
+		if self._buiRefreshBladeFlurry then self._buiRefreshBladeFlurry() end
 		if self._buiRefreshSegmentedEnabledState then self._buiRefreshSegmentedEnabledState() end
 		if self._buiRefreshUnitFramesEnabledState then self._buiRefreshUnitFramesEnabledState() end
 		if self._buiRefreshChatEnabledState then self._buiRefreshChatEnabledState() end
@@ -2971,6 +3001,11 @@ end
 
 SLASH_BETTERUI1 = "/bui"
 SlashCmdList.BETTERUI = function(message)
+	if message and message:lower():match("^%s*rtbdebug%s*$") then
+		local feature = NS.Features.CooldownManager
+		if feature and feature.PrintRollTheBonesDiagnostics then feature:PrintRollTheBonesDiagnostics() end
+		return
+	end
 	if message and message:lower():match("^%s*actiondebug%s*$") then
 		if NS.PrintActionBarDiagnostics then NS.PrintActionBarDiagnostics() end
 		return

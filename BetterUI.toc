@@ -20,6 +20,7 @@ StaggerBar.lua
 ManaTeaBar.lua
 MaelstromWeaponBar.lua
 ClassResourceBars.lua
+BladeFlurryBar.lua
 BlackOxStatueRemoval.lua
 ReminderStyle.lua
 RoguePoisonReminder.lua
