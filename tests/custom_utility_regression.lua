@@ -13,6 +13,8 @@ local function Object(parent)
 	function o:CreateTexture() return Object(self) end
 	function o:CreateMaskTexture() return Object(self) end
 	function o:CreateFontString() return Object(self) end
+	function o:GetParent() return self.parent end
+	function o:RemoveMaskTexture() end
 	function o:SetPoint(...) self.points[#self.points + 1] = { ... } end
 	function o:ClearAllPoints() self.points = {} end
 	function o:SetAllPoints(target) self.target = target end
@@ -58,7 +60,12 @@ local function Object(parent)
 	function o:StartMoving() self.moving = true end
 	function o:StopMovingOrSizing() self.moving = false end
 	function o:SetCooldown(start, duration) self.start, self.duration, self.durationObject = start, duration, nil end
-	function o:SetCooldownFromDurationObject(duration) self.durationObject = duration end
+	function o:SetCooldownFromDurationObject(duration, clearIfZero)
+		assert(clearIfZero == nil, 'Used clearIfZero as an unverified fallback/source-selection mechanism')
+		self.durationWrites = (self.durationWrites or 0) + 1
+		self.durationObject = duration
+		if self.notifyOnApply and self.scripts.OnCooldownDone then self.scripts.OnCooldownDone(self) end
+	end
 	function o:CreateAnimationGroup()
 		local animation = Object(self)
 		function animation:CreateAnimation() return Object(self) end
@@ -80,7 +87,7 @@ local function Object(parent)
 			or key:match("^StartMoving") or key:match("^StopMoving") then return function() end end
 	end })
 end
-local function Duration(ready) return { IsActive = function() if ready == secret then return secret end; return not ready end } end
+local function Duration(ready) return { nativeZero = ready == true, IsActive = function() if ready == secret then return secret end; return not ready end } end
 local normal = { [11] = Duration(true), [12] = Duration(false) }
 local charges, recharge, counts, itemCooldowns, inventory = {}, {}, { [100] = 3, [200] = 0 }, {}, { [13] = 200 }
 local categorySources = {}
@@ -146,6 +153,11 @@ local env = setmetatable({
 	},
 }, { __index = _G }); env._G = env
 local function Load(name) local chunk = assert(loadfile(root .. name)); setfenv(chunk, env); chunk("BetterUI", ns) end
+local squareMode = arg[2] == "square"
+if squareMode then
+	ns.DB.squareCooldownIcons, ns.DB.squareCooldownIconBorders = true, true
+	Load("SquareCooldownIcons.lua")
+end
 Load("ReminderStyle.lua"); Load("CustomUtility.lua")
 local feature = ns.Features.CustomUtility
 local driver = objects[#objects]
@@ -161,6 +173,16 @@ feature:UpdateEntry("left", 2, { glow = "combatReady" })
 ns.DB.enableCustomUtility = true; feature:RefreshSettings()
 local left, right = feature.groups.left, feature.groups.right
 local potion, spell = left.slots[1], left.slots[2]
+if squareMode then
+	for _, slot in ipairs({ potion, spell }) do
+		assert(slot.count:GetParent():GetFrameLevel() > slot.glow:GetFrameLevel(),
+			'Custom Utility counts render beneath the square border/halo')
+		local point = slot.count.points[1]
+		assert(point[1] == 'BOTTOMRIGHT' and point[2] == -2 and point[3] == 2,
+			'Counter layering changed its corner inset')
+		assert(slot.cooldown.target == slot.icon, 'Custom Utility cooldown still covers the full, uninset frame')
+	end
+end
 local function AssertPing(slot, field, id)
 	assert(slot.frame:GetAllowRadialWheel() == false, "Spell/item icon enables the world radial wheel")
 	assert(slot.frame:GetIsPingable() == (field ~= nil), "Wrong native ping eligibility")
@@ -191,7 +213,18 @@ assert(potion.frame.motion and env.GameTooltip.owner == potion.frame and env.Gam
 ns.DB.customUtilityShowTooltips = false; feature:RefreshSettings()
 assert(not potion.frame.motion and not env.GameTooltip.owner)
 AssertPing(potion, "itemID", 100); AssertPing(spell, "spellID", 11)
-assert(left.host.width == 84 and left.host.height == 84 and right.slots[4].frame.alpha == 0.35)
+assert(left.host.width == 80 and left.host.height == 80 and right.slots[4].frame.alpha == 0.35)
+local leftConfig = feature:GetGroup('left')
+local previousSpacing = leftConfig.spacing
+for _, gap in ipairs({ 0, 1, 2, 4, 8 }) do
+	leftConfig.spacing = gap; feature:RefreshSettings()
+	local second = left.slots[2].frame.points[1]
+	assert(second[4] == 40 + gap - 4, 'Custom Utility pitch does not match native CDM negative padding')
+	-- Both native rounded masks and the Custom Utility square crop reserve
+	-- two units on each edge. The resulting visible gap must equal the slider.
+	assert(second[4] - 40 + 4 == gap, 'Zero spacing retained an implicit artwork gap')
+end
+leftConfig.spacing = previousSpacing; feature:RefreshSettings()
 assert(potion.cooldown.scripts.OnCooldownDone and driver.events.SPELL_UPDATE_COOLDOWN)
 assert(left.host.points[1][2] == env.EssentialCooldownViewer and left.host.points[1][1] == "RIGHT")
 local allocated = #objects
@@ -216,12 +249,49 @@ assert(potion.glowHost.alpha == 0, "Combat-locked consumable falsely glows ready
 itemCooldowns[100] = { secret, secret, true }
 driver.scripts.OnEvent(driver, "BAG_UPDATE_COOLDOWN"); Drain()
 assert(potion.glowHost.alpha == 0 and potion.cooldown.duration == 0)
-charges[11] = { currentCharges = secret }; recharge[11] = Duration(false)
+charges[11] = { currentCharges = secret, maxCharges = 2 }; recharge[11] = Duration(false)
 driver.scripts.OnEvent(driver, "SPELL_UPDATE_CHARGES"); Drain()
 assert(spell.count.text == secret and spell.cooldown.durationObject == recharge[11] and spell.glowHost.alpha == 0)
 charges[11].currentCharges = 1; normal[11] = Duration(false)
 driver.scripts.OnEvent(driver, "SPELL_UPDATE_CHARGES"); Drain()
 assert(spell.glowHost.alpha == 1, "Usable charge did not glow while the next charge recharges")
+assert(spell.count.text == 1, 'One remaining charge out of two was incorrectly hidden')
+charges[11].maxCharges = 1
+driver.scripts.OnEvent(driver, 'SPELL_UPDATE_CHARGES'); Drain()
+assert(spell.count.text == '', 'Single-use bookkeeping charge leaked as a stack label')
+recharge[11] = Duration(true)
+local priorWrites = spell.cooldown.durationWrites
+driver.scripts.OnEvent(driver, 'SPELL_UPDATE_COOLDOWN'); Drain()
+assert(spell.cooldown.durationObject == normal[11] and spell.icon.desaturated == true and spell.glowHost.alpha == 0,
+	'Single-charge bookkeeping hid a real cooldown behind an empty recharge and marked the spell ready')
+assert(spell.cooldown.durationWrites == priorWrites + 1, 'Cooldown/recharge sources were layered onto the widget rather than selected')
+charges[11].currentCharges = 0
+driver.scripts.OnEvent(driver, 'SPELL_UPDATE_CHARGES'); Drain()
+assert(spell.cooldown.durationObject == normal[11], 'Inactive recharge overwrote the active cooldown for a spent single charge')
+recharge[11] = Duration(secret)
+driver.scripts.OnEvent(driver, 'SPELL_UPDATE_CHARGES'); Drain()
+assert(spell.cooldown.durationObject == normal[11], 'Private one-charge recharge displaced an active ordinary cooldown')
+normal[11] = Duration(true)
+driver.scripts.OnEvent(driver, 'SPELL_UPDATE_CHARGES'); Drain()
+assert(spell.cooldown.durationObject == recharge[11], 'Private recharge was discarded when it was the only active source')
+charges[11].currentCharges = 0; recharge[11] = Duration(false); normal[11] = Duration(true)
+driver.scripts.OnEvent(driver, 'SPELL_UPDATE_CHARGES'); Drain()
+assert(spell.cooldown.durationObject == recharge[11] and spell.icon.desaturated == true and spell.glowHost.alpha == 0,
+	'One-charge spell with active recharge but no ordinary cooldown lost its cooldown display')
+charges[11].currentCharges = 1; normal[11] = Duration(false)
+charges[11].maxCharges = secret
+driver.scripts.OnEvent(driver, 'SPELL_UPDATE_CHARGES'); Drain()
+assert(spell.count.text == '', 'Unknown maximum charge count was interpreted')
+assert(spell.glowHost.alpha == 0, 'Unknown maximum charge count produced a definite ready glow')
+local previousGlow = spell.entry.glow
+spell.entry.glow, spell.cooldown.notifyOnApply = 'brief', true
+charges[11].maxCharges = 1; normal[11] = Duration(secret)
+driver.scripts.OnEvent(driver, 'SPELL_UPDATE_COOLDOWN'); Drain()
+assert(not spell.flashActive, 'Applying cooldown sources generated a false native-completion ready flash')
+spell.entry.glow, spell.cooldown.notifyOnApply = previousGlow, nil
+normal[11] = Duration(false)
+charges[11].maxCharges = 2
+driver.scripts.OnEvent(driver, 'SPELL_UPDATE_CHARGES'); Drain()
 assert(#objects == allocated, "Cooldown refreshes allocate frames/animations")
 local before = potion.entry
 feature:UpdateEntry("left", 1, { glow = "always", pulse = true })
@@ -232,7 +302,7 @@ assert(potion.glowHost.alpha == 1, "Always glow incorrectly depends on readable 
 local pulse = potion.pulse
 feature:RefreshSettings(); assert(potion.pulse == pulse, "Settings refresh leaked animation groups")
 ns.DB.customUtilityLocked = true; ns.DB.customUtilityLeftColumns = 1; feature:RefreshSettings()
-assert(left.host.width == 40 and left.host.height == 84 and not left.header.shown and not right.host.shown)
+assert(left.host.width == 40 and left.host.height == 80 and not left.header.shown and not right.host.shown)
 assert(not left.slots[3].frame.shown)
 left.host.x, left.host.y = 50, -80
 left.header.scripts.OnDragStop()

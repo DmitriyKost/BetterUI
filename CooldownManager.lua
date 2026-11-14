@@ -105,6 +105,10 @@ editModeRefreshDriver:Hide()
 local hotjsOverlay
 local hitComboTracker
 local rollTheBonesTracker
+local opportunityOverlay
+local OPPORTUNITY_AURAS = { [195627] = true, [473192] = true }
+local opportunityCooldownIDs = {}
+local opportunityHookedItems = setmetatable({}, { __mode = "k" })
 -- Current self-buff IDs, verified against SpellName and SpellEffect (apply
 -- aura, self target). These aren't linked auras of the cast entry in every
 -- CDM catalogue, so tracker creation must not depend on that relationship.
@@ -140,7 +144,8 @@ local function DecimalTimersEnabled()
 end
 
 local function ReducedGlowEnabled()
-	return GetDB().cooldownManagerReduceGlowAnimation and true or false
+	return GetDB().cooldownManagerReduceGlowAnimation == true
+		or (NS.CooldownIconStyle and NS.CooldownIconStyle:IsSelected()) or false
 end
 
 local function TrackedBarStylingEnabled()
@@ -285,6 +290,14 @@ local function RollTheBonesTrackerEnabled()
 	return not IsSecret(id) and id == 260
 end
 
+local function OpportunityGlowEnabled()
+	if not GetDB().cooldownManagerOpportunityGlow or UnitClassBase("player") ~= "ROGUE" then return false end
+	local index = GetSpecialization()
+	if IsSecret(index) or not index then return false end
+	local spec = GetSpecializationInfo(index)
+	return not IsSecret(spec) and spec == 260
+end
+
 local function BloodlustTrackerEnabled()
 	return GetDB().cooldownManagerBloodlustLockout and true or false
 end
@@ -409,15 +422,24 @@ local function ApplyReducedGlow(item)
 	SuppressProcTexture(state.startTexture)
 	SuppressProcTexture(state.loopTexture)
 	local steady = steadyProcGlows[glow]
+	local square = NS.CooldownIconStyle and NS.CooldownIconStyle:IsSelected()
 	if not steady then
-		steady = glow:CreateTexture(nil, "OVERLAY")
-		steady:SetAtlas(STEADY_PROC_GLOW_ATLAS)
-		steady:SetBlendMode("ADD")
+		steady = square and NS.CooldownIconStyle:CreateGlow(glow, item)
+		if not steady then
+			steady = glow:CreateTexture(nil, "OVERLAY")
+			steady:SetAtlas(STEADY_PROC_GLOW_ATLAS)
+			steady:SetBlendMode("ADD")
+			square = false
+		end
 		steadyProcGlows[glow] = steady
 	end
-	steady:ClearAllPoints()
-	steady:SetPoint("TOPLEFT", item, "TOPLEFT", -STEADY_PROC_GLOW_PADDING, STEADY_PROC_GLOW_PADDING)
-	steady:SetPoint("BOTTOMRIGHT", item, "BOTTOMRIGHT", STEADY_PROC_GLOW_PADDING, -STEADY_PROC_GLOW_PADDING)
+	if not square then
+		steady:ClearAllPoints()
+		steady:SetPoint("TOPLEFT", item, "TOPLEFT", -STEADY_PROC_GLOW_PADDING, STEADY_PROC_GLOW_PADDING)
+		steady:SetPoint("BOTTOMRIGHT", item, "BOTTOMRIGHT", STEADY_PROC_GLOW_PADDING, -STEADY_PROC_GLOW_PADDING)
+	else
+		NS.CooldownIconStyle:LayoutGlow(steady, item)
+	end
 	-- Inherits native alert visibility, including hide/release and proc loss.
 	steady:Show()
 end
@@ -447,7 +469,9 @@ local function RestoreReducedGlows()
 	for glow, state in pairs(originalGlowStates) do
 		glow:SetFrameLevel(state.frameLevel)
 
-		if steadyProcGlows[glow] then steadyProcGlows[glow]:Hide() end
+		if steadyProcGlows[glow] then
+			steadyProcGlows[glow]:Hide()
+		end
 		RestoreProcTexture(state.startTexture)
 		RestoreProcTexture(state.loopTexture)
 	end
@@ -589,7 +613,7 @@ local function ApplyTrackedBarStyle(item)
 	end
 
 	local regions = EnsureTrackedBarRegions(item, bar)
-	fill:SetTexture(FLAT_FILL_TEXTURE)
+	fill:SetTexture(NS.BarAppearance and NS.BarAppearance:Texture(FLAT_FILL_TEXTURE) or FLAT_FILL_TEXTURE)
 	fill:SetTexCoord(0, 1, 0, 1)
 	if fill.SetSnapToPixelGrid then
 		fill:SetSnapToPixelGrid(false)
@@ -603,7 +627,7 @@ local function ApplyTrackedBarStyle(item)
 		bar.BarBG:SetAlpha(0)
 	end
 	if bar.Pip then
-		bar.Pip:SetTexture(FLAT_FILL_TEXTURE)
+		bar.Pip:SetTexture(NS.BarAppearance and NS.BarAppearance:Texture(FLAT_FILL_TEXTURE) or FLAT_FILL_TEXTURE)
 		bar.Pip:SetTexCoord(0, 1, 0, 1)
 		bar.Pip:SetSize(4, 19)
 		bar.Pip:SetGradient("HORIZONTAL", CreateColor(red, green, blue, 1), CreateColor(red, green, blue, 0))
@@ -852,12 +876,14 @@ local function AddCooldownManagerIconArt(parent, icon, showOverlay)
 	mask:SetAllPoints(parent)
 	icon:AddMaskTexture(mask)
 
+	local overlay
 	if showOverlay then
-		local overlay = parent:CreateTexture(nil, "OVERLAY")
+		overlay = parent:CreateTexture(nil, "OVERLAY")
 		overlay:SetAtlas("UI-HUD-CoolDownManager-IconOverlay")
 		overlay:SetPoint("TOPLEFT", parent, "TOPLEFT", -8, 7)
 		overlay:SetPoint("BOTTOMRIGHT", parent, "BOTTOMRIGHT", 8, -7)
 	end
+	if NS.CooldownIconStyle then NS.CooldownIconStyle:StyleOwned(parent, icon, mask, overlay, 2, true) end
 end
 
 local function ConfigureTrackerFont(fontString)
@@ -911,11 +937,13 @@ local function StyleUtilityIcon(state, size)
 		state.utilityOverlay:ClearAllPoints()
 		state.utilityOverlay:SetPoint("TOPLEFT", state.host, "TOPLEFT", -size / 5, size / 6)
 		state.utilityOverlay:SetPoint("BOTTOMRIGHT", state.host, "BOTTOMRIGHT", size / 5, -size / 6)
+		if NS.CooldownIconStyle and NS.CooldownIconStyle:IsSelected() then state.utilityOverlay:Hide() end
 	end
 	if state.cooldown then
 		state.cooldown:ClearAllPoints()
 		state.cooldown:SetAllPoints(state.host)
 		state.cooldown:SetSwipeTexture(CDM_SWIPE_TEXTURE)
+		if NS.CooldownIconStyle then NS.CooldownIconStyle:StyleCooldown(state.cooldown, state.host) end
 		-- Use the widget's font selector, as UtilityCooldownViewer does. Do
 		-- not stretch its internal FontString: cooldown text sizes itself.
 		state.cooldown:SetCountdownFont("GameFontHighlightOutline")
@@ -1057,10 +1085,13 @@ local function InitializeHitComboButton(button)
 
 	local icon = button:CreateTexture(nil, "ARTWORK")
 	icon:SetAllPoints(button)
-	button:SetIcon(icon)
 	AddCooldownManagerIconArt(button, icon, true)
+	button:SetIcon(icon)
 
-	local count = button:CreateFontString(nil, "OVERLAY", "NumberFontNormal")
+	local textLayer = CreateFrame("Frame", nil, button)
+	textLayer:SetAllPoints(button); textLayer:SetFrameLevel(button:GetFrameLevel() + 12)
+	textLayer:EnableMouse(false)
+	local count = textLayer:CreateFontString(nil, "OVERLAY", "NumberFontNormal")
 	count:SetPoint("BOTTOMRIGHT", button, "BOTTOMRIGHT", -2, 2)
 
 	local formatter = GetHitComboApplicationFormatter()
@@ -1074,7 +1105,6 @@ local function InitializePowerInfusionButton(button)
 
 	local icon = button:CreateTexture(nil, "ARTWORK")
 	icon:SetAllPoints(button)
-	button:SetIcon(icon)
 	AddCooldownManagerIconArt(button, icon, true)
 
 	local cooldown = CreateFrame("Cooldown", nil, button, "CooldownFrameTemplate")
@@ -1088,6 +1118,8 @@ local function InitializePowerInfusionButton(button)
 		countdownText:SetFont(tracker.fontFile, tracker.fontSize, tracker.fontFlags or "")
 	end
 
+	if NS.CooldownIconStyle then NS.CooldownIconStyle:StyleCooldown(cooldown, icon, false, true) end
+	button:SetIcon(icon)
 	button:SetDurationCooldown(cooldown)
 end
 
@@ -1277,17 +1309,44 @@ local function InitializeRollTheBonesButton(button)
 		state.boundFont = { file = state.fontFile, size = state.fontSize, flags = state.fontFlags, scale = state.fontScale }
 	end
 	-- Complete styling before handing display elements to native ownership.
+	if NS.CooldownIconStyle then NS.CooldownIconStyle:StyleCooldown(cooldown, icon, false, true) end
 	button:SetIcon(icon)
 	button:SetDurationCooldown(cooldown)
 end
 
+local function InitializeRollTheBonesPulse(button)
+	button:SetAllPoints()
+	button:SetFrameLevel(button:GetParent():GetFrameLevel() + 6)
+	button:EnableMouse(false)
+	local glow = NS.CooldownIconStyle and NS.CooldownIconStyle:CreateGlow(button, button)
+	if not glow then
+		glow = button:CreateTexture(nil, "OVERLAY")
+		glow:SetAtlas("UI-HUD-RotationHelper-ProcAltGlow")
+		glow:SetBlendMode("ADD"); glow:SetVertexColor(1, 1, 1, 1)
+		glow:SetPoint("TOPLEFT", button, "TOPLEFT", -2, 2)
+		glow:SetPoint("BOTTOMRIGHT", button, "BOTTOMRIGHT", 2, -2)
+	end
+	glow:SetAlpha(0)
+	local pulse = glow:CreateAnimationGroup()
+	pulse:SetLooping("NONE")
+	local minimum = NS.CooldownIconStyle and NS.CooldownIconStyle:IsSelected() and 0.2 or 0.45
+	for index = 1, 2 do
+		local up = pulse:CreateAnimation("Alpha")
+		up:SetFromAlpha(minimum); up:SetToAlpha(1); up:SetDuration(0.8); up:SetOrder(index * 2 - 1)
+		local down = pulse:CreateAnimation("Alpha")
+		down:SetFromAlpha(1); down:SetToAlpha(index == 2 and 0 or minimum); down:SetDuration(0.8); down:SetOrder(index * 2)
+	end
+	-- Native code plays on assignment and stops on removal. Export only after
+	-- initialization; never hook visibility, inspect auras, or revisit these
+	-- renderer-owned objects in addon refresh/cleanup code.
+	button:AddAuraAssignedAnimation(pulse)
+end
+
 local function AttachRollTheBonesTracker(viewer)
-	if not viewer then Feature.rollTheBonesStatus = "Buff CDM viewer is not loaded"; return end
-	if InCombatLockdown() then Feature.rollTheBonesStatus = "Layout waits for combat to end"; return end
+	if not viewer or InCombatLockdown() then return end
 	local state = rollTheBonesTracker
 	if not state then
-		if not LoadAuraContainer() then Feature.rollTheBonesStatus = "Aura renderer is not loaded"; return end
-		Feature.rollTheBonesStatus = "Creating host"
+		if not LoadAuraContainer() then return end
 		local host = CreateFrame("Frame", nil, viewer)
 		host:SetFrameLevel(viewer:GetFrameLevel() + 20); host:Hide()
 		local placeholder = host:CreateTexture(nil, "ARTWORK")
@@ -1300,22 +1359,23 @@ local function AttachRollTheBonesTracker(viewer)
 		container:SetAllPoints(host); container:SetFrameLevel(host:GetFrameLevel() + 1)
 		state = { host = host, container = container, enabled = false }
 		rollTheBonesTracker = state
-		Feature.rollTheBonesStatus = "Initializing countdown font"
 		RefreshRollTheBonesFont(state, viewer)
-		Feature.rollTheBonesStatus = "Adding native aura slot"
 		container:AddAuraSlot("betterui-roll-the-bones", "HELPFUL", {
 			candidateFilters = { includeSpellIDs = ROLL_THE_BONES_AURAS }, initializeFrame = InitializeRollTheBonesButton,
 		})
+		for _, id in ipairs({ 1214935, 1214937 }) do
+			container:AddAuraSlot("betterui-roll-the-bones-pulse-" .. id, "HELPFUL", {
+				candidateFilters = { includeSpellIDs = { [id] = true } }, initializeFrame = InitializeRollTheBonesPulse,
+			})
+		end
 		container:SetUnit("player"); container:SetEnabled(false)
 	end
-	Feature.rollTheBonesStatus = "Applying layout"
 	local width, height, scale = GetViewerIconSize(viewer, HIT_COMBO_DEFAULT_SIZE)
 	state.host:SetSize(width, height); state.host:SetScale(scale)
 	state.host:ClearAllPoints(); state.host:SetPoint("LEFT", viewer, "RIGHT", HIT_COMBO_GAP / scale, 0)
 	if not state.enabled then
 		state.container:SetEnabled(true); state.container:Show(); state.host:Show(); state.enabled = true
 	end
-	Feature.rollTheBonesStatus = "Tracker attached"
 end
 
 local function AttachHitComboTracker(viewer)
@@ -1866,7 +1926,6 @@ local function InitializeAuraTimerButton(button, fontName, yOffset, showManagedI
 	local icon = button:CreateTexture(nil, "ARTWORK")
 	icon:SetAllPoints(button)
 	icon:SetAlpha(showManagedIcon and 1 or 0)
-	button:SetIcon(icon)
 
 	if showManagedIcon then
 		-- Match CooldownViewerBuffIconItemTemplate exactly: Blizzard's tracked
@@ -1881,7 +1940,9 @@ local function InitializeAuraTimerButton(button, fontName, yOffset, showManagedI
 		overlay:SetAtlas("UI-HUD-CoolDownManager-IconOverlay")
 		overlay:SetPoint("TOPLEFT", button, "TOPLEFT", -8, 7)
 		overlay:SetPoint("BOTTOMRIGHT", button, "BOTTOMRIGHT", 8, -7)
+		if NS.CooldownIconStyle then NS.CooldownIconStyle:StyleOwned(button, icon, mask, overlay, 2, true) end
 	end
+	button:SetIcon(icon)
 
 	local parentLevel = button:GetParent():GetFrameLevel()
 	button:SetFrameLevel(parentLevel + frameLevelOffset)
@@ -1891,6 +1952,9 @@ local function InitializeAuraTimerButton(button, fontName, yOffset, showManagedI
 	cooldown:SetAllPoints(button)
 	cooldown:SetFrameLevel(button:GetFrameLevel() + 1)
 	cooldown:SetHideCountdownNumbers(false)
+	cooldown:SetReverse(true)
+	cooldown:SetSwipeTexture("Interface\\HUD\\UI-HUD-CoolDownManager-Icon-Swipe")
+	cooldown:SetSwipeColor(0, 0, 0, 0.7)
 
 	if cooldown.SetDrawSwipe then
 		cooldown:SetDrawSwipe(false)
@@ -1913,6 +1977,15 @@ local function InitializeAuraTimerButton(button, fontName, yOffset, showManagedI
 	end
 
 	PositionCountdownText(cooldown, yOffset)
+	if NS.CooldownIconStyle then
+		-- Unity must still cover the regular primary timer. Raising every lane
+		-- by the generic +40 puts that hidden timer above Unity's opaque icon.
+		NS.CooldownIconStyle:StyleCooldown(cooldown, icon, false, true, frameLevelOffset == 1 and 0 or 10)
+	end
+	-- Regular/Zenith are timer-only layers over the native buff. Only Unity's
+	-- opaque replacement icon needs its own swipe. The square helper normally
+	-- enables swipes for charge recharges; do not stack that darkness here.
+	if cooldown.SetDrawSwipe then cooldown:SetDrawSwipe(showManagedIcon == true) end
 	button:SetDurationCooldown(cooldown)
 end
 
@@ -2104,6 +2177,134 @@ local function AttachHotJSOverlay(item)
 	HideNativeHotJSTimer(item, state)
 end
 
+local function IsOpportunityItem(item)
+	if not item or (item.IsForbidden and item:IsForbidden()) then return false end
+	local id = item.GetCooldownID and item:GetCooldownID()
+	if IsSecret(id) then id = nil end
+	local spell = item.GetBaseSpellID and item:GetBaseSpellID()
+	local restricted = IsSecret(spell)
+	local matched = not restricted and OPPORTUNITY_AURAS[spell] == true
+	local info = item.GetCooldownInfo and item:GetCooldownInfo()
+	if IsSecret(info) then restricted = true
+	elseif type(info) == "table" then
+		for _, field in ipairs({ "spellID", "overrideSpellID", "overrideTooltipSpellID", "linkedSpellID" }) do
+			local value = info[field]
+			if IsSecret(value) then restricted = true
+			elseif OPPORTUNITY_AURAS[value] then matched = true end
+		end
+		local linked = info.linkedSpellIDs
+		if IsSecret(linked) then restricted = true
+		elseif type(linked) == "table" then
+			for _, value in ipairs(linked) do
+				if IsSecret(value) then restricted = true
+				elseif OPPORTUNITY_AURAS[value] then matched = true end
+			end
+		end
+	end
+	if matched then
+		if type(id) == "number" then opportunityCooldownIDs[id] = true end
+		return true
+	end
+	if restricted then return id ~= nil and opportunityCooldownIDs[id] == true end
+	if type(id) == "number" then opportunityCooldownIDs[id] = nil end
+	return false
+end
+
+local function DetachOpportunityGlow()
+	local state = opportunityOverlay
+	if not state then return end
+	state.host:SetAlpha(0)
+	if InCombatLockdown() then return end
+	state.container:SetEnabled(false); state.host:Hide()
+	state.enabled, state.item = false, nil
+end
+
+local function InitializeOpportunityGlow(button)
+	button:SetAllPoints(); button:EnableMouse(false)
+	local gate = CreateFrame("StatusBar", nil, button)
+	gate:SetAllPoints(button)
+	gate:SetStatusBarTexture("Interface\\Buttons\\WHITE8X8")
+	gate:GetStatusBarTexture():SetAlpha(0)
+	local glow = NS.CooldownIconStyle and NS.CooldownIconStyle:CreateGlow(gate, gate, opportunityOverlay.glowInset)
+	if not glow then
+		glow = gate:CreateTexture(nil, "OVERLAY")
+		glow:SetAtlas("UI-HUD-RotationHelper-ProcAltGlow")
+		glow:SetBlendMode("ADD"); glow:SetAllPoints(gate)
+	end
+	-- Native SetApplicationBar hides the whole gate below minApplications.
+	-- Opportunity's current stack cap is six. No addon stack queries, value
+	-- hooks, animation, or updates to exported regions are necessary.
+	button:SetApplicationBar(gate, { minApplications = 6, maxApplications = 7 })
+end
+
+local function AttachOpportunityGlow(item)
+	local state = opportunityOverlay
+	if InCombatLockdown() then
+		if state then state.host:SetAlpha(state.item == item and state.enabled and 1 or 0) end
+		return
+	end
+	if not state then
+		if not LoadAuraContainer() then return end
+		local host = CreateFrame("Frame", nil, item)
+		host:EnableMouse(false); host:Hide()
+		local container = CreateFrame("AuraContainer", nil, host, "CustomAuraContainerTemplate")
+		container:SetAllPoints(host)
+		state = { host = host, container = container, glowInset = item.Bar and 1.5 or 2 }
+		opportunityOverlay = state
+		for _, id in ipairs({ 195627, 473192 }) do
+			container:AddAuraSlot("betterui-opportunity-six-" .. id, "HELPFUL", {
+				candidateFilters = { includeSpellIDs = { [id] = true } }, initializeFrame = InitializeOpportunityGlow,
+			})
+		end
+		container:SetUnit("player"); container:SetEnabled(false)
+	end
+	-- One reusable host follows the pooled icon; it doesn't accumulate native
+	-- containers on every frame that happens to display Opportunity.
+	local anchor = item
+	-- Tracked bars expose a real Icon frame; icon-viewer items expose a
+	-- Texture here. Keep the glow square, around the buff art in either view.
+	if item.Bar and item.Icon and item.Icon.GetFrameLevel then anchor = item.Icon end
+	if state.item ~= item or state.anchor ~= anchor then
+		state.host:SetParent(anchor); state.host:ClearAllPoints()
+		if NS.CooldownIconStyle and NS.CooldownIconStyle:IsSelected() then
+			state.host:SetAllPoints(anchor)
+		else
+			state.host:SetPoint("TOPLEFT", anchor, "TOPLEFT", -2, 2)
+			state.host:SetPoint("BOTTOMRIGHT", anchor, "BOTTOMRIGHT", 2, -2)
+		end
+		state.host:SetFrameLevel(anchor:GetFrameLevel() + 10)
+		state.anchor = anchor
+		state.item = item
+	end
+	if not opportunityHookedItems[item] then
+		opportunityHookedItems[item] = true
+		local function Rebound(frame)
+			if Feature._enabled and opportunityOverlay and opportunityOverlay.item == frame and not IsOpportunityItem(frame) then
+				opportunityOverlay.host:SetAlpha(0)
+			end
+		end
+		if item.SetCooldownID then hooksecurefunc(item, "SetCooldownID", Rebound) end
+		if item.ClearCooldownID then
+			hooksecurefunc(item, "ClearCooldownID", function(frame)
+				if opportunityOverlay and opportunityOverlay.item == frame then opportunityOverlay.host:SetAlpha(0) end
+			end)
+		end
+	end
+	if not state.enabled then
+		state.container:SetEnabled(true); state.container:Show()
+		state.host:Show(); state.enabled = true
+	end
+	state.host:SetAlpha(1)
+end
+
+local function FindOpportunityBarItem()
+	local viewer = _G.BuffBarCooldownViewer
+	local pool = viewer and viewer.itemFramePool
+	if pool and pool.EnumerateActive then
+		for item in pool:EnumerateActive() do if IsOpportunityItem(item) then return item end end
+	end
+end
+
 local function ScanCooldownManager()
 	if not Feature._enabled then
 		return
@@ -2115,6 +2316,10 @@ local function ScanCooldownManager()
 	local windwalkerTweaksEnabled = WindwalkerTweaksEnabled()
 	local hitComboTrackerEnabled = HitComboTrackerEnabled()
 	local rollTheBonesTrackerEnabled = RollTheBonesTrackerEnabled()
+	local opportunityGlowEnabled = OpportunityGlowEnabled()
+	local opportunityBarItem = opportunityGlowEnabled and FindOpportunityBarItem()
+	if not opportunityGlowEnabled then DetachOpportunityGlow() end
+	if NS.RollTheBonesSound then NS.RollTheBonesSound:Refresh(rollTheBonesTrackerEnabled) end
 	local powerInfusionTrackerEnabled = PowerInfusionTrackerEnabled()
 
 	if not decimalTimersEnabled then
@@ -2163,6 +2368,7 @@ local function ScanCooldownManager()
 	local pool = viewer and viewer.itemFramePool
 
 	if not pool or not pool.EnumerateActive then
+		if opportunityBarItem then AttachOpportunityGlow(opportunityBarItem) else DetachOpportunityGlow() end
 		return
 	end
 
@@ -2172,9 +2378,11 @@ local function ScanCooldownManager()
 	end
 
 	local activeHotJSItem
+	local opportunityItem = opportunityBarItem
 	local hotJSIdentityRestricted = false
 
 	for item in pool:EnumerateActive() do
+		if opportunityGlowEnabled and IsOpportunityItem(item) then opportunityItem = item end
 		if item.Cooldown and decimalTimersEnabled then
 			ApplyCountdownThreshold(item.Cooldown)
 		end
@@ -2188,6 +2396,9 @@ local function ScanCooldownManager()
 				hotJSIdentityRestricted = true
 			end
 		end
+	end
+	if opportunityGlowEnabled then
+		if opportunityItem then AttachOpportunityGlow(opportunityItem) else DetachOpportunityGlow() end
 	end
 
 	if windwalkerTweaksEnabled then
@@ -2328,6 +2539,7 @@ editModeRefreshDriver:SetScript("OnUpdate", function(self, elapsed)
 		and not WindwalkerTweaksEnabled()
 		and not HitComboTrackerEnabled()
 		and not RollTheBonesTrackerEnabled()
+		and not OpportunityGlowEnabled()
 		and not PowerInfusionTrackerEnabled()
 	then
 		self:Hide()
@@ -2357,36 +2569,6 @@ editModeRefreshDriver:SetScript("OnUpdate", function(self, elapsed)
 	ScanCooldownManager()
 end)
 
-function Feature:PrintRollTheBonesDiagnostics()
-	local function Value(value)
-		if IsSecret(value) then return "restricted" end
-		if value == nil then return "nil" end
-		local kind = type(value)
-		if kind == "string" or kind == "boolean" or kind == "number" then return tostring(value) end
-		return "unavailable"
-	end
-	local index = GetSpecialization and GetSpecialization()
-	local spec
-	if not IsSecret(index) and index then spec = GetSpecializationInfo(index) end
-	local known = C_SpellBook and C_SpellBook.IsSpellKnown and C_SpellBook.IsSpellKnown(315508)
-	NS.Print("RTB direct-auras v2: master=" .. Value(GetDB().enableCooldownManager)
-		.. ", runtime=" .. Value(self._enabled) .. ", option=" .. Value(GetDB().cooldownManagerOutlawRollTheBones))
-	NS.Print("Class=" .. Value(UnitClassBase("player")) .. ", spec=" .. Value(spec)
-		.. ", knows315508=" .. Value(known) .. ", eligible=" .. Value(RollTheBonesTrackerEnabled()))
-	local function FrameInfo(label, frame)
-		if not frame then NS.Print(label .. ": absent"); return end
-		if frame.IsForbidden and frame:IsForbidden() then NS.Print(label .. ": forbidden"); return end
-		local width, height = frame:GetSize()
-		NS.Print(label .. ": shown=" .. Value(frame:IsShown()) .. ", visible=" .. Value(frame:IsVisible())
-			.. ", alpha=" .. Value(frame:GetAlpha()) .. ", effectiveAlpha=" .. Value(frame:GetEffectiveAlpha())
-			.. ", size=" .. Value(width) .. "x" .. Value(height))
-	end
-	FrameInfo("Buff CDM", _G.BuffIconCooldownViewer)
-	FrameInfo("RTB host", rollTheBonesTracker and rollTheBonesTracker.host)
-	NS.Print("RTB state: enabled=" .. Value(rollTheBonesTracker and rollTheBonesTracker.enabled)
-		.. ", stage=" .. Value(self.rollTheBonesStatus))
-end
-
 function Feature:Enable()
 	if ReducedGlowEnabled() then InstallProcGlowHook() end
 	if self._enabled then
@@ -2399,6 +2581,8 @@ function Feature:Enable()
 end
 
 function Feature:Disable()
+	DetachOpportunityGlow()
+	if NS.RollTheBonesSound then NS.RollTheBonesSound:Refresh(false); NS.RollTheBonesSound:StopPreview() end
 	if not self._enabled then
 		return
 	end

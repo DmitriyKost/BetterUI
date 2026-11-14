@@ -115,7 +115,7 @@ end
 local function CreateSegment(display, chargedColor)
 	local segment = CreateFrame("StatusBar", nil, display)
 	segment:SetMinMaxValues(0, 1)
-	segment:SetStatusBarTexture("Interface\\Buttons\\WHITE8X8")
+	segment:SetStatusBarTexture(NS.BarAppearance and NS.BarAppearance:Texture("Interface\\Buttons\\WHITE8X8") or "Interface\\Buttons\\WHITE8X8")
 	segment:GetStatusBarTexture():SetDrawLayer("ARTWORK", 0)
 	segment.Background = segment:CreateTexture(nil, "BACKGROUND")
 	segment.Background:SetAllPoints(segment)
@@ -169,6 +169,11 @@ local function EnsureDisplay(resource, nativeFrame)
 	if not personalResourceDisplay then return nil end
 	local state = resource.state
 	if not state.display then
+		if NS.BarAppearance then
+			local class = UnitClassBase("player")
+			resource.activeColor = NS.BarAppearance:Color(class .. "_" .. resource.powerToken, resource.activeColor)
+			if resource.chargedColor then resource.chargedColor = NS.BarAppearance:Color(class .. "_CHARGED_POINTS", resource.chargedColor) end
+		end
 		state.display = CreateFrame("Frame", nil, personalResourceDisplay)
 		state.segments = {}
 		state.fractions, state.colors = {}, {}
@@ -192,12 +197,20 @@ local function LayoutSegments(resource, maxPoints)
 	local display = state.display
 	if not display then return end
 	local width, height, spacing = GetAppearance()
+	local monkLayout = NS.GetMonkResourceLayout and NS.GetMonkResourceLayout()
+	local layoutAnchor = monkLayout and monkLayout.host or _G.PersonalResourceDisplayFrame
+	local aboveEnergy = false -- Energy is a sibling below this stable anchor.
 	if state.width == width and state.height == height and state.spacing == spacing
-		and state.maxPoints == maxPoints then return end
+		and state.maxPoints == maxPoints and state.aboveEnergy == aboveEnergy and state.layoutAnchor == layoutAnchor then return end
+	if InCombatLockdown() and display.IsProtected and display:IsProtected() then driver._pendingApply = true; return end
 	state.width, state.height, state.spacing, state.maxPoints = width, height, spacing, maxPoints
+	state.aboveEnergy = aboveEnergy
+	state.layoutAnchor = layoutAnchor
 	display:SetSize(width, height)
 	display:ClearAllPoints()
-	display:SetPoint("BOTTOM", _G.PersonalResourceDisplayFrame, "BOTTOM", 0, 0)
+	if monkLayout then display:SetPoint("TOP", layoutAnchor, "TOP", 0, 0)
+	else display:SetPoint("BOTTOM", _G.PersonalResourceDisplayFrame, aboveEnergy and "TOP" or "BOTTOM", 0, aboveEnergy and 4 or 0) end
+	if NS.QueuePRDEnergyLayout then NS.QueuePRDEnergyLayout() end
 	maxPoints = math.max(1, math.min(resource.maxSegments, maxPoints))
 	local visualWidth = width + 2
 	local visualHeight = height + 2
@@ -571,6 +584,20 @@ for _, resourceConfig in ipairs(resources) do
 		if not self._enabled then return end
 		self._enabled = false
 		ApplyAllDesiredStates()
+	end
+end
+
+function NS.GetSegmentedResourceDisplay()
+	for _, resource in ipairs(resources) do
+		if resource.feature and resource.feature._enabled and resource.isApplicable() and resource.state.styled then
+			return resource.state.display
+		end
+	end
+end
+function NS.RefreshSegmentedResourceLayout()
+	for _, resource in ipairs(resources) do
+		if resource.feature and resource.feature._enabled and resource.isApplicable()
+			and resource.state.styled and resource.state.maxPoints then LayoutSegments(resource, resource.state.maxPoints) end
 	end
 end
 

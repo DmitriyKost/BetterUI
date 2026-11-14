@@ -7,8 +7,6 @@ local auraStop = assert(source:find("\n}", auraStart, true)) + 2
 local stop = assert(source:find("local function AttachHitComboTracker(viewer)", start, true))
 local gateStart = assert(source:find("local function RollTheBonesTrackerEnabled()", 1, true))
 local gateStop = assert(source:find("\nend", gateStart, true)) + 4
-local debugStart = assert(source:find("function Feature:PrintRollTheBonesDiagnostics()", 1, true))
-local debugStop = assert(source:find("function Feature:Enable()", debugStart, true))
 local objects, combat, filterWrites = {}, false, 0
 local class, spec, known = "ROGUE", 260, true
 local active, secret = nil, {}
@@ -53,14 +51,51 @@ local function Object(parent)
 	end
 	function o:SetReverse(value) self.reverse = value end
 	function o:SetSwipeColor(...) self.swipeColor = { ... } end
+	function o:SetAlpha(value) assert(not self.forbidden); self.alpha = value end
+	function o:SetVertexColor(...) assert(not self.forbidden); self.vertexColor = { ... } end
+	function o:SetAtlas(atlas) assert(not self.forbidden); self.atlas = atlas end
+	function o:CreateAnimationGroup()
+		local group = Object(self); group.animations, group.plays, group.stops = {}, 0, 0
+		function group:SetLooping(value) self.looping = value end
+		function group:CreateAnimation(kind)
+			assert(kind == "Alpha"); local animation = Object(self)
+			self.animations[#self.animations + 1] = animation
+			for _, field in ipairs({ "FromAlpha", "ToAlpha", "Duration", "Order", "Smoothing" }) do
+				animation["Set" .. field] = function(target, value) assert(not target.forbidden); target[field] = value end
+			end
+			return animation
+		end
+		return group
+	end
+	function o:AddAuraAssignedAnimation(group)
+		assert(group.parent.parent == self and group.looping == "NONE", "Animation target must belong to its native aura button")
+		assert(not group.scripts, "Exported aura animation must not invoke addon callbacks")
+		self.pulse = group
+		group.forbidden, group.parent.forbidden = true, true
+		for _, animation in ipairs(group.animations) do animation.forbidden = true end
+	end
 	function o:ApplyNativeAura()
-		self.button.shown = self.enabled and active and self.ids[active] or false
-		if self.button.shown then self.button.icon.texture, self.button.cooldown.duration = active, secret end
+		for _, slot in pairs(self.slots or {}) do
+			local assigned = self.enabled and active and slot.ids[active] and active or nil
+			local button = slot.button
+			button.shown = assigned ~= nil
+			if button.shown and button.icon then button.icon.texture, button.cooldown.duration = active, secret end
+			-- Model Blizzard's ApplyAuraAssignmentAnimations: regular duration
+			-- updates do not replay; removal stops; a new assignment plays once.
+			if button.pulse and slot.assigned ~= assigned then
+				button.pulse.stops = button.pulse.stops + 1
+				if assigned then button.pulse.plays = button.pulse.plays + 1 end
+			end
+			slot.assigned = assigned
+		end
 	end
 	function o:AddAuraSlot(key, filter, options)
-		assert(key == "betterui-roll-the-bones" and filter == "HELPFUL")
-		self.ids, self.button = options.candidateFilters.includeSpellIDs, Object(self)
-		options.initializeFrame(self.button)
+		assert(filter == "HELPFUL")
+		self.slots = self.slots or {}; assert(not self.slots[key])
+		local slot = { ids = options.candidateFilters.includeSpellIDs, button = Object(self) }
+		self.slots[key] = slot
+		if key == "betterui-roll-the-bones" then self.ids, self.button = slot.ids, slot.button end
+		options.initializeFrame(slot.button)
 	end
 	function o:SetEnabled(value) self.enabled = value; self:ApplyNativeAura() end
 	function o:SetAuraSlotCandidateFilters(_, filters) assert(not combat); filterWrites = filterWrites + 1; self.ids = filters.includeSpellIDs; self:ApplyNativeAura() end
@@ -101,6 +136,8 @@ local env = setmetatable({
 		return { GetFont = function() return alphabet .. ".ttf", 14, "OUTLINE" end }
 	end },
 	CreateFontFamily = function() error("RTB must use the actual native font object instead of cloning it") end,
+	C_UnitAuras = { GetPlayerAuraBySpellID = function() error("Pulse must not inspect restricted aura state") end,
+		AddAuraSound = function() error("Sound registration needs a user sound choice first") end },
 	HIT_COMBO_DEFAULT_SIZE = 40, HIT_COMBO_GAP = 4,
 }, { __index = _G })
 env._G = env
@@ -128,10 +165,12 @@ end } }
 local selectedFile, selectedSize, _, selectedObject, selectedScale = fontLoader()(nativeViewer, true)
 assert(selectedFile == "visible.ttf" and math.abs(selectedSize - 21) < 0.00001 and selectedObject == sourceFont
 	and math.abs(selectedScale - 1.5) < 0.00001, "Font source selection used an inactive item or lost local scale")
+local detachStart = assert(source:find("local function DetachAuraTracker(state)", 1, true))
+local detachStop = assert(source:find("local function CreateHitComboTracker(viewer)", detachStart, true))
 local loader = assert(loadstring("local rollTheBonesTracker\n" .. source:sub(auraStart, auraStop) .. "\n"
+	.. source:sub(detachStart, detachStop - 1) .. "\n"
 	.. source:sub(gateStart, gateStop) .. "\n" .. source:sub(start, stop - 1)
-	.. source:sub(debugStart, debugStop - 1)
-	.. "\nreturn { attach=AttachRollTheBonesTracker, enabled=RollTheBonesTrackerEnabled, state=function() return rollTheBonesTracker end }"))
+	.. "\nreturn { pulse=InitializeRollTheBonesPulse, attach=AttachRollTheBonesTracker, enabled=RollTheBonesTrackerEnabled, detach=function() DetachAuraTracker(rollTheBonesTracker) end, state=function() return rollTheBonesTracker end }"))
 setfenv(loader, env); local tracker = loader()
 assert(tracker.enabled()); spec = 259; assert(not tracker.enabled()); spec = 261; assert(not tracker.enabled())
 spec = secret; assert(not tracker.enabled()); spec = 260
@@ -151,10 +190,31 @@ assert(text.fontObject == sourceFont and text.font[1] == "cdm-roman.ttf" and tex
 	"Tracker did not preserve the native FontObject and raw font metrics")
 assert(text.scale == 1.5, "Text scale was baked into font height, changing native glyph/outline rasterization")
 local count = #objects
+local triple = container.slots['betterui-roll-the-bones-pulse-1214935']
+local jackpot = container.slots['betterui-roll-the-bones-pulse-1214937']
+for _, slot in ipairs({ triple, jackpot }) do
+	local pulse = slot.button.pulse
+	assert(pulse.looping == 'NONE' and #pulse.animations == 4 and pulse.plays == 0)
+	assert(pulse.parent.alpha == 0 and pulse.parent.atlas == 'UI-HUD-RotationHelper-ProcAltGlow')
+	assert(pulse.parent.vertexColor[1] == 1 and pulse.parent.vertexColor[2] == 1 and pulse.parent.vertexColor[3] == 1,
+		'RTB adds an orange tint instead of sharing Custom Utility artwork')
+	local duration = 0
+	for index, animation in ipairs(pulse.animations) do
+		assert(animation.Order == index and animation.Duration == 0.8)
+		assert(animation.FromAlpha == (index % 2 == 1 and 0.45 or 1))
+		assert(animation.ToAlpha == (index == 4 and 0 or index % 2 == 1 and 1 or 0.45))
+		duration = duration + animation.Duration
+	end
+	assert(math.abs(duration - 3.2) < 0.00001, 'Pulse must end after two Custom Utility cycles, not loop while buff stays active')
+end
 for _, id in ipairs(outcomes) do
 	active = id; container:ApplyNativeAura()
 	assert(container.button.shown and container.button.icon.texture == id and container.button.cooldown.duration == secret)
+	if id == 1214933 or id == 1214934 then assert(triple.button.pulse.plays == 0 and jackpot.button.pulse.plays == 0) end
 end
+assert(triple.button.pulse.plays == 1 and jackpot.button.pulse.plays == 1)
+container:ApplyNativeAura()
+assert(jackpot.button.pulse.plays == 1, 'Duration update replayed the arrival pulse')
 tracker.attach(viewer); assert(#objects == count and filterWrites == 0)
 tracker.attach(viewer)
 assert(text.fontObject == sourceFont and text.scale == 1.5 and text.forbidden,
@@ -168,12 +228,22 @@ end
 combat = false
 tracker.attach(viewer); assert(state.host.shown and filterWrites == 0)
 active = nil; container:ApplyNativeAura(); assert(not container.button.shown and state.host.shown)
-env.BuffIconCooldownViewer = viewer
-state.host.effectiveAlpha = secret
-count = #objects
-env.Feature:PrintRollTheBonesDiagnostics()
-assert(#objects == count and #logs == 5 and logs[4]:find("effectiveAlpha=restricted", 1, true))
-assert(logs[5]:find("stage=Tracker attached", 1, true), "Diagnostic did not report the initialization stage")
 assert(source:find('DetachAuraTracker(rollTheBonesTracker)', 1, true))
+active = 1214937; container:ApplyNativeAura()
+local stopped = jackpot.button.pulse.stops
+tracker.detach()
+assert(not container.enabled and not state.host.shown and jackpot.button.pulse.stops == stopped + 1)
+tracker.attach(viewer)
+assert(#objects == count and state.host.shown and jackpot.button.pulse.plays > 1,
+	'Re-enable recreated exported glow regions or failed to restore native animation bindings')
 assert(Read("Settings.lua"):find('"cooldownManagerOutlawRollTheBones", trackerY', 1, true))
-print("PASS Roll the Bones: unlearned legacy cast ID does not block creation, four outcome auras, active/absent/combat rendering, Outlaw gates, forbidden ownership and multilingual fonts")
+env.NS.CooldownIconStyle = {
+	IsSelected = function() return true end,
+	CreateGlow = function(_, parent) return Object(parent) end,
+}
+local squareButton = Object(viewer)
+tracker.pulse(squareButton)
+assert(squareButton.pulse.animations[1].FromAlpha == .2 and squareButton.pulse.animations[1].ToAlpha == 1,
+	'Square glow does not have the stronger visible pulse contrast')
+assert(squareButton.pulse.animations[2].ToAlpha == .2 and squareButton.pulse.animations[4].ToAlpha == 0)
+print("PASS Roll the Bones: native rendering/fonts, rounded/square pulse contrast, finite arrival glow, no replay, ownership, combat and reuse")

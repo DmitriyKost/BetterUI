@@ -94,6 +94,7 @@ local suffixes = { "Background", "TopLeftTexture", "TopRightTexture", "BottomLef
 	"LeftTexture", "RightTexture", "TopTexture", "BottomTexture" }
 for index = 1, 3 do
 	local frame = Object()
+	frame.ScrollBar, frame.ScrollToBottomButton = Object(), Object()
 	frame.isDocked = true
 	frame.FontStringContainer = Object()
 	frame.FontStringContainer:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, 0)
@@ -435,7 +436,7 @@ local uiEnv = setmetatable({
 	LEGACY_SECTION_KEYS = {}, BetterUIDB = saved, ADDON_NAME = "BetterUI", NS = ns,
 	CreateCheckbox = function(_, _, _, key, _, _, changed)
 		assert(panel._buiSections and panel._buiRefreshSectionLayout, "Section was constructed before panel layout initialization")
-		return { key = key, changed = changed }
+		return { key = key, changed = changed, SetChecked = function(self, value) self.checked = value end }
 	end,
 	ResourceNote = function(_, _, y, height) return y - height end,
 	SetCheckboxEnabled = function(check, value) check.enabled = value end,
@@ -445,19 +446,27 @@ local prefix = settings:sub(sectionStart, buildStart - 1) .. settings:sub(buildS
 local construct = assert(loadstring(prefix)); setfenv(construct, uiEnv)
 construct()(panel)
 assert(#panel._buiSections == 1 and panel._buiSections[1].key == "chat")
-assert(#panel._buiChecks == 1 and panel._buiChecks[1].key == "enableChatStyle")
+assert(#panel._buiChecks == 2 and panel._buiChecks[1].key == "enableChatStyle"
+	and panel._buiChecks[2].key == 'chatHideScrollBar' and not panel._buiChecks[2].enabled)
 assert(panel._buiSections[1].collapsed and saved.settingsCollapsedSections == nil)
 assert(fontButton and not fontButton.enabled and ns.DB.chatFont == "invalid",
 	"Building font selector enabled a disabled control or changed saved preference")
 ns.DB.enableChatStyle = true
 panel._buiRefreshChatEnabledState()
 assert(fontButton.enabled and not feature._enabled, "Read-only font refresh restyled chat")
+assert(panel._buiChecks[2].enabled and not panel._buiChecks[2].checked)
 fontButton.scripts.OnClick(fontButton)
 assert(#menuChoices == 4 and menuChoices[1].selected() and menuChoices[2].name == "Arial Narrow")
 menuChoices[2].choose()
 callbacks[1](); callbacks = {}
 assert(ns.DB.chatFont == "arial" and fontButton.text == "Arial Narrow" and menuChoices[2].selected()
 	and label.file == "Number12Font-roman.ttf", "Font menu did not save/apply selected choice")
+local scrollbarFont = env.ChatFrame1.fontObject
+ns.DB.chatHideScrollBar = true; panel._buiChecks[2].changed()
+assert(env.ChatFrame1.ScrollBar.alpha == 0 and env.ChatFrame1.fontObject == scrollbarFont,
+	'Chat scrollbar checkbox refreshed/restored fonts instead of just scrollbar visuals')
+ns.DB.chatHideScrollBar = false; panel._buiChecks[2].changed()
+assert(env.ChatFrame1.ScrollBar.alpha == .4, 'Chat scrollbar checkbox did not restore native opacity live')
 ns.DB.enableChatStyle = false
 local beforeDisableFont = env.ChatFrame1.file
 panel._buiChecks[1].changed()
@@ -465,6 +474,7 @@ assert(reloads == 1 and feature._enabled and env.ChatFrame1.file == beforeDisabl
 	"Turning chat styling off restores native font objects live instead of requesting a UI reload")
 panel._buiRefreshChatEnabledState()
 assert(not fontButton.enabled and ns.DB.chatFont == "arial", "Disabling cleared font preference")
+assert(not panel._buiChecks[2].enabled, 'Chat scrollbar option remained enabled with parent styling off')
 feature:Disable()
 print("PASS chat settings: real panel/section construction order, visible registered section, read-only saved state")
 
@@ -475,6 +485,7 @@ local function Whisper(index, chatType)
 	local name = "ChatFrame" .. index
 	local frame = Object()
 	frame.isTemporary, frame.inUse, frame.chatType, frame.isDocked = true, true, chatType, true
+	frame.ScrollBar, frame.ScrollToBottomButton = Object(), Object()
 	frame.GetMessageInfo = function() error("Read private whisper history") end
 	frame.SetFont = function() error("Restored temporary message font live") end
 	frame.FontStringContainer = Object()
@@ -522,6 +533,23 @@ assert(whisperLabel and whisperLabel.text == "Whisper 11" and not whisperTab.Tex
 assert(whisperTab.glow.alpha == 0.4 and whisperTab.conversationIcon.alpha == 0.4,
 	"Whisper skin altered native conversation/unread artwork")
 local allocated = #objects
+local fontBeforeScrollbar = whisper.fontObject
+ns.DB.chatHideScrollBar = true; feature:RefreshScrollbarSettings()
+for _, frame in ipairs({ env.ChatFrame1, whisper, battleNet }) do
+	assert(frame.ScrollBar.alpha == 0 and frame.ScrollBar.shown and frame.ScrollToBottomButton.alpha == .4
+		and frame.ScrollToBottomButton.shown, 'Hiding slider changed native visibility/jump-to-bottom behavior')
+end
+assert(whisper.fontObject == fontBeforeScrollbar and #objects == allocated, 'Scrollbar toggle rebuilt typography/regions')
+combat = true
+whisper.ScrollBar:SetAlpha(.6); battleNet.ScrollBar:SetAlpha(.8)
+assert(whisper.ScrollBar.alpha == 0 and battleNet.ScrollBar.alpha == 0, 'Native combat fades exposed hidden scrollbars')
+whisper.ScrollBar:SetAlpha({ secret = true })
+assert(whisper.ScrollBar.alpha == 0, 'Restricted fade bypassed cosmetic masking')
+combat = false
+ns.DB.chatHideScrollBar = false; feature:RefreshScrollbarSettings()
+assert(whisper.ScrollBar.alpha == .6 and battleNet.ScrollBar.alpha == .8, 'Unchecking did not restore latest public native alpha')
+whisper.ScrollBar:SetAlpha(.3); assert(whisper.ScrollBar.alpha == .3)
+ns.DB.chatHideScrollBar = true; feature:RefreshScrollbarSettings()
 whisper.chatType = "BN_WHISPER"; whisperTab:SetText("Reused conversation")
 hooks.FCF_OpenTemporaryWindow(); DrainChat()
 assert(#objects == allocated and whisperLabel.text == "Reused conversation", "Reused pop-out leaked regions or retained its old label")
@@ -546,8 +574,11 @@ assert(whisperLabel.shown and not whisperTab.Text.shown)
 whisper.inUse = false; hooks.FCF_Close(); DrainChat()
 assert(env.ChatFrame11Background.alpha == 0.4 and not whisperLabel.parent.shown and whisperTab.Text.shown,
 	"Released temporary frame retained its artwork/tab replacement")
+assert(whisper.ScrollBar.alpha == .3, 'Released whisper retained its hidden scrollbar state')
 whisper.inUse = true; hooks.FCF_OpenTemporaryWindow(); DrainChat()
 assert(env.ChatFrame11Background.alpha == 0 and #objects == allocated)
+assert(whisper.ScrollBar.alpha == 0, 'Reused whisper did not restore selected scrollbar suppression')
+ns.DB.chatHideScrollBar = false; feature:RefreshScrollbarSettings()
 whisper.chatType = "PET_BATTLE_COMBAT_LOG"; hooks.FCF_OpenTemporaryWindow(); DrainChat()
 assert(env.ChatFrame11Background.alpha == 0.4 and whisper.file == "QuestFont_Large-roman.ttf")
 whisper.chatType = "WHISPER"; hooks.FCF_OpenTemporaryWindow(); DrainChat()

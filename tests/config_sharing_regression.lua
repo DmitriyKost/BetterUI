@@ -24,11 +24,16 @@ Load("ConfigSharing.lua"); local sharing, driver, db = ns.ConfigSharing, objects
 db.generalUtilityIconSize, db.generalUtilityPosition = 48, { x = 350, y = 0 }
 db.customUtilityLeftSize, db.customUtilityLeftColumns = 52, 1
 db.customUtilityGroups = { left = { position = { x = -300, y = -20 }, entries = { { kind = "spell", id = 1966, glow = "brief" } } }, right = { entries = {} } }
-db.enableCustomUtility, db.enableUnitFrames, db.staggerBarWidth, db.manaTeaBarWidth = true, true, 280, 260
+db.enableCustomUtility, db.enableUnitFrames, db.staggerBarWidth, db.staggerBarHeight = true, true, 280, 26
 db.dungeonPrepSlots = { food = { itemID = 12345, buffSpellID = 456 } }
 db.enableTalentReminders, db.talentReminderRules = true, { { expectedName = "Private Build", instanceID = 123 } }
 db.talentReminderWidth, db.talentReminderPosition, db.talentReminderLocked = 420, { x = 120, y = 30 }, false
+db.personalResourceEnergyBelowSegments = true
+db.personalResourceHealthFontSize, db.personalResourcePowerFontSize = 14, 10
+db.personalResourceHealthTextAlignment, db.personalResourcePowerTextAlignment = 'LEFT', 'CENTER'
 local source = assert(sharing:Capture())
+assert(source.values.personalResourceEnergyBelowSegments == true and source.values.personalResourcePowerFontSize == 10
+	and source.values.personalResourceHealthTextAlignment == 'LEFT', 'Shared primary layout/text appearance is missing from profile snapshots')
 assert(source.values.enableTalentReminders == nil and source.values.talentReminderRules == nil,
 	"Personal talent reminder rules or enable state leaked into a snapshot")
 assert(source.values.talentReminderWidth == 420 and source.values.talentReminderPosition.x == 120,
@@ -36,27 +41,31 @@ assert(source.values.talentReminderWidth == 420 and source.values.talentReminder
 assert(source.groups[1].size == 52 and source.groups[1].columns == 1 and source.groups[1].position.x == -300)
 assert(source.groups[1].entries == nil and source.values.customUtilityGroups == nil and source.values.dungeonPrepSlots == nil
 	and source.values.enableCustomUtility == nil and source.values.enableUnitFrames == nil
-	and source.values.staggerBarWidth == nil and source.values.manaTeaBarWidth == nil,
+	and source.values.staggerBarWidth == nil and source.values.staggerBarHeight == nil,
 	"Snapshot contains tracked data, account-wide settings or class-specific visuals")
 source.class, source.spec, source.specName = "MONK", 269, "Windwalker"
 -- Even a previously saved full snapshot must not copy tracking/content.
 source.values.enableCustomUtility, source.values.enableUnitFrames, source.values.enableChiBar = true, false, true
-source.values.dungeonPrepSlots, source.values.staggerBarWidth, source.values.manaTeaBarWidth = {}, 360, 350
+source.values.dungeonPrepSlots, source.values.staggerBarWidth, source.values.staggerBarHeight = {}, 360, 30
 db.customUtilityGroups = { left = { enabled = false, entries = { { kind = "spell", id = 5277, glow = "off" } } },
 	right = { entries = { { kind = "slot", id = 13, glow = "ready" } } },
 	group3 = { entries = { { kind = "item", id = 123, glow = "always" } } } }
 db.customUtilityGroupOrder = { "left", "right", "group3" }
 db.enableCustomUtility, db.generalUtilityIconSize = false, 24
+db.personalResourceEnergyBelowSegments = false
 local seed = env.BetterUIDB.characterDefaults
 assert(sharing:Apply(source))
 assert(db.generalUtilityIconSize == 48 and db.generalUtilityPosition.x == 350)
+assert(db.personalResourceEnergyBelowSegments == true and db.personalResourceHealthFontSize == 14
+	and db.personalResourcePowerTextAlignment == 'CENTER' and db.enablePersonalResourceBars == false,
+	'Appearance copy lost common power layout/text or changed its independent feature-enable state')
 assert(db.customUtilityGroups.left.size == 52 and db.customUtilityGroups.left.columns == 1
 	and db.customUtilityGroups.left.position.x == -300 and db.customUtilityGroups.left.entries[1].id == 5277
 	and db.customUtilityGroups.left.enabled == false)
 assert(db.customUtilityGroups.right.entries[1].id == 13 and db.customUtilityGroups.group3.entries[1].id == 123
 	and #db.customUtilityGroupOrder == 3, "Profile copy discards destination entries/groups")
 assert(not db.enableCustomUtility and not db.enableChiBar and db.enableUnitFrames and db.staggerBarWidth == 280
-	and db.manaTeaBarWidth == 260 and db.dungeonPrepSlots.food.itemID == 12345 and env.BetterUIDB.characterDefaults == seed)
+	and db.staggerBarHeight == 26 and db.dungeonPrepSlots.food.itemID == 12345 and env.BetterUIDB.characterDefaults == seed)
 assert(rawget(env.BetterUIDB, "generalUtilityIconSize") == nil, "Character appearance bypasses active facade")
 -- Source groups beyond the destination create empty groups, never spell copies.
 db.customUtilityGroupOrder = { "left", "right" }; db.customUtilityGroups.group3 = nil
@@ -105,13 +114,13 @@ assert(imported.groups[1].size == 52 and not imported.values.enableCustomUtility
 packets["Zbad="] = { format = "BetterUIAppearance", version = 1, profile = sharing:Capture() }
 packets["Zbad="].profile.values.enableCustomUtility = true
 packets["Zbad="].profile.values.dungeonPrepSlots = { food = { itemID = 999 } }
-packets["Zbad="].profile.values.manaTeaBarWidth = 399
+packets["Zbad="].profile.values.staggerBarHeight = 29
 packets["Zbad="].profile.values.talentReminderRules = { { expectedName = "Foreign Build", instanceID = 999 } }
 packets["Zbad="].profile.values.enableTalentReminders = false
 local filtered = assert(sharing:Decode("BUIA1:Zbad="))
 assert(filtered.values.talentReminderRules == nil and filtered.values.enableTalentReminders == nil,
 	"Import decoder retained private talent reminder choices")
-assert(filtered.values.enableCustomUtility == nil and filtered.values.dungeonPrepSlots == nil and filtered.values.manaTeaBarWidth == nil)
+assert(filtered.values.enableCustomUtility == nil and filtered.values.dungeonPrepSlots == nil and filtered.values.staggerBarHeight == nil)
 assert(sharing:Apply(filtered) and not db.enableCustomUtility and db.customUtilityGroups.left.entries[1].id == 5277)
 assert(db.enableTalentReminders and db.talentReminderRules[1].expectedName == "Private Build",
 	"Appearance import replaced destination reminder rules or enable state")

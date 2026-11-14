@@ -185,31 +185,59 @@ local function SetHiddenAlpha(region, state)
 	state.setting = false
 end
 
-local function MaskArt(region, replacement)
+local function MaskArt(region, replacement, cosmeticDuringCombat)
 	if not region or (region.IsForbidden and region:IsForbidden()) then return end
 	local state = art[region]
 	if not state then
 		local alpha = region:GetAlpha()
-		if not PublicNumber(alpha) then return end
+		if not PublicNumber(alpha) then
+			if not cosmeticDuringCombat then return end
+			alpha = 0 -- Native chat scrollbars initialize at zero alpha.
+		end
 		state = { alpha = alpha }
 		art[region] = state
 		hooksecurefunc(region, "SetAlpha", function(_, value)
-			if state.setting or not state.active or not PublicNumber(value) then return end
-			state.alpha = value
+			if state.setting or not state.active then return end
+			if PublicNumber(value) then state.alpha = value
+			elseif not state.cosmeticDuringCombat then return end
 			if not Feature._enabled then return end
 			if state.replacement then state.replacement:SetAlpha(value) end
-			if InCombatLockdown() then Feature._pending = true; return end
+			if InCombatLockdown() and not state.cosmeticDuringCombat then Feature._pending = true; return end
 			SetHiddenAlpha(region, state)
 		end)
 	elseif not state.active then
 		local alpha = region:GetAlpha()
-		if not PublicNumber(alpha) then return end
+		if not PublicNumber(alpha) then
+			if not cosmeticDuringCombat then return end
+			alpha = 0
+		end
 		state.alpha = alpha
 	end
 	state.active, state.replacement = true, replacement
+	state.cosmeticDuringCombat = cosmeticDuringCombat == true
 	if replacement then replacement:SetAlpha(state.alpha) end
 	SetHiddenAlpha(region, state)
 	return region
+end
+
+local function StyleScrollBar(frame, state)
+	local bar = frame.ScrollBar
+	if Secret(bar) or not bar or (bar.IsForbidden and bar:IsForbidden()) then return end
+	if (NS.DB or _G.BetterUIDB or {}).chatHideScrollBar then
+		-- Keep IsShown/native scroll logic intact: it also gates the sibling
+		-- jump-to-bottom button. Hide visuals only, with no geometry/font work.
+		local masked = MaskArt(bar, nil, true)
+		if masked then
+			for _, region in ipairs(state.regions) do if region == masked then return end end
+			state.regions[#state.regions + 1] = masked
+		end
+	else
+		local saved = art[bar]
+		if saved and saved.active then
+			saved.active, saved.replacement = false, nil
+			bar:SetAlpha(saved.alpha)
+		end
+	end
 end
 
 local function Restore(state)
@@ -472,6 +500,7 @@ local function Style(frame, name)
 		if masked then state.regions[#state.regions + 1] = masked end
 	end
 	Add(background, state.body)
+	StyleScrollBar(frame, state)
 	for _, suffix in ipairs(borderSuffixes) do Add(_G[name .. suffix]) end
 	local tab = _G[name .. "Tab"]
 	if tab then
@@ -537,6 +566,13 @@ end
 function Feature:RefreshSettings()
 	local db = NS.DB or _G.BetterUIDB or {}
 	if db.enableChatStyle then self:Enable() else self:Disable() end
+end
+function Feature:RefreshScrollbarSettings()
+	if not self._enabled then return end
+	if InCombatLockdown() then self._pending = true; return end
+	EachChatFrame(function(frame)
+		if frames[frame] and CanStyle(frame) then StyleScrollBar(frame, frames[frame]) end
+	end)
 end
 
 -- Explicit, temporary visual comparison; never runs during normal styling.
@@ -663,7 +699,7 @@ function Feature:Enable()
 	self._enabled = true
 	if not self._hooks then
 		self._hooks = true
-		-- Native lifecycle observations only: no message/input script or fade hooks.
+		-- Native lifecycle observations only: no message/input scripts or global fade-function hooks.
 		for _, name in ipairs({ "FCF_OpenNewWindow", "FCF_OpenTemporaryWindow", "FCF_SetTemporaryWindowType", "FCF_Close", "FCF_DockUpdate", "FCFDock_SelectWindow" }) do
 			if type(_G[name]) == "function" then hooksecurefunc(name, Queue) end
 		end

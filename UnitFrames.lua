@@ -40,6 +40,7 @@ local castBarStates = setmetatable({}, { __mode = "k" })
 local nativeTextStates = setmetatable({}, { __mode = "k" })
 local powerMirrors = setmetatable({}, { __mode = "k" })
 local selectedPowerSources = setmetatable({}, { __mode = "k" })
+local hiddenPowerTargets = setmetatable({}, { __mode = "k" })
 local UpdateElementalPlayerPower
 local QueueElementalPlayerPower
 local pendingCompactFrames = setmetatable({}, { __mode = "k" })
@@ -382,6 +383,7 @@ local function ApplyTextVisibility(mirror)
 	end
 	if mirror.powerSource and selectedPowerSources[mirror.powerTarget]
 		and selectedPowerSources[mirror.powerTarget] ~= mirror.powerSource then hide = true end
+	if mirror.powerTarget and hiddenPowerTargets[mirror.powerTarget] then hide = true end
 	mirror.target:SetShown(not hide)
 end
 
@@ -586,7 +588,7 @@ local function LayoutPlayerHealthText(state)
 	local level = Scrub(UnitLevel("player"))
 	local hideLevel = db.unitFramesHidePlayerLevel
 		or (db.unitFramesHideHighLevels and type(level) == "number" and level >= 90)
-	local centerHealthRow = db.unitFramesHidePlayerName and hideLevel
+	local centerHealthRow = state.energyRowHidden or (db.unitFramesHidePlayerName and hideLevel)
 	for _, mirror in ipairs(state.mirrors) do
 		if mirror.role == "healthLeft" or mirror.role == "healthRight" or mirror.role == "healthCenter" then
 			AnchorMirror(mirror.target, mirror.role, state.healthBar, state.powerBar, state.holder)
@@ -630,7 +632,7 @@ local function SyncStatusBar(source, target)
 	target:SetMinMaxValues(source:GetMinMaxValues())
 	target:SetValue(source:GetValue())
 	target:SetStatusBarColor(source:GetStatusBarColor())
-	target:SetAlphaFromBoolean(source:IsShown())
+	target:SetAlphaFromBoolean(source:IsShown(), hiddenPowerTargets[target] and 0 or 1, 0)
 end
 
 local function ApplyPowerColor(source, target)
@@ -679,7 +681,7 @@ local function InstallStatusBarHooks(source, target, barType, unitOverride, name
 	if nameOnly then return end
 	hooksecurefunc(source, "Show", function()
 		if Feature._enabled and (not isPowerBar or IsSelected()) then
-			target:SetAlpha(1)
+			target:SetAlpha(hiddenPowerTargets[target] and 0 or 1)
 		end
 	end)
 	hooksecurefunc(source, "Hide", function()
@@ -689,10 +691,10 @@ local function InstallStatusBarHooks(source, target, barType, unitOverride, name
 	end)
 	hooksecurefunc(source, "SetShown", function(_, shown)
 		if Feature._enabled and (not isPowerBar or IsSelected()) then
-			target:SetAlphaFromBoolean(shown)
+			target:SetAlphaFromBoolean(shown, hiddenPowerTargets[target] and 0 or 1, 0)
 		end
 	end)
-	if IsSelected() then target:SetAlphaFromBoolean(source:IsShown()) end
+	if IsSelected() then target:SetAlphaFromBoolean(source:IsShown(), hiddenPowerTargets[target] and 0 or 1, 0) end
 	if isPowerBar then
 		ApplyPowerColor(source, target)
 	end
@@ -727,7 +729,7 @@ local function CreateOverflowAbsorb(parent, healthBar, level)
 	if type(UnitGetTotalAbsorbs) ~= "function" or type(UnitHealthMax) ~= "function" then return nil end
 	local bar = CreateFrame("StatusBar", nil, parent)
 	bar:EnableMouse(false); bar:SetAllPoints(healthBar); bar:SetFrameLevel(level)
-	bar:SetReverseFill(true); bar:SetStatusBarTexture(CAST_FILL_TEXTURE)
+	bar:SetReverseFill(true); bar:SetStatusBarTexture(NS.BarAppearance and NS.BarAppearance:Texture(CAST_FILL_TEXTURE) or CAST_FILL_TEXTURE)
 	bar:GetStatusBarTexture():SetDrawLayer("BORDER", 5)
 	bar:SetStatusBarColor(unpack(ABSORB_COLOR)); bar:SetAlpha(0)
 	return bar
@@ -777,7 +779,7 @@ local function CreateAbsorbMirror(state, spec)
 	bar:SetPoint("TOPLEFT", healthFill, "TOPRIGHT")
 	bar:SetPoint("BOTTOMLEFT", healthFill, "BOTTOMRIGHT")
 	bar:SetWidth(spec.width)
-	bar:SetStatusBarTexture(CAST_FILL_TEXTURE)
+	bar:SetStatusBarTexture(NS.BarAppearance and NS.BarAppearance:Texture(CAST_FILL_TEXTURE) or CAST_FILL_TEXTURE)
 	bar:SetStatusBarColor(unpack(ABSORB_COLOR))
 	local mirror = { source = source, mask = source.FillMask, bar = bar, normalGate = normalGate }
 	state.absorbMirror = mirror
@@ -812,7 +814,7 @@ local function CreateHealAbsorbMirror(state, spec)
 	bar:SetPoint("BOTTOMRIGHT", healthFill, "BOTTOMRIGHT")
 	bar:SetWidth(spec.width)
 	bar:SetReverseFill(true)
-	bar:SetStatusBarTexture(CAST_FILL_TEXTURE)
+	bar:SetStatusBarTexture(NS.BarAppearance and NS.BarAppearance:Texture(CAST_FILL_TEXTURE) or CAST_FILL_TEXTURE)
 	bar:SetStatusBarColor(unpack(HEAL_ABSORB_COLOR))
 	local mirror = { source = source, mask = source.FillMask, bar = bar }
 	state.healAbsorbMirror = mirror
@@ -923,13 +925,13 @@ local function CreateLegacyState(root, spec)
 	powerBar:SetPoint("BOTTOMLEFT", holder, "BOTTOMLEFT")
 	powerBar:SetPoint("BOTTOMRIGHT", holder, "BOTTOMRIGHT")
 	powerBar:SetHeight(spec.powerHeight or 8)
-	powerBar:SetStatusBarTexture(BAR_TEXTURE)
+	powerBar:SetStatusBarTexture(NS.BarAppearance and NS.BarAppearance:Texture(BAR_TEXTURE) or BAR_TEXTURE)
 	AddFlatBackground(powerBar)
 
 	local healthBar = CreateFrame("StatusBar", nil, holder)
 	healthBar:SetPoint("TOPLEFT", holder, "TOPLEFT")
 	healthBar:SetPoint("BOTTOMRIGHT", powerBar, "TOPRIGHT", 0, 0)
-	healthBar:SetStatusBarTexture(BAR_TEXTURE)
+	healthBar:SetStatusBarTexture(NS.BarAppearance and NS.BarAppearance:Texture(BAR_TEXTURE) or BAR_TEXTURE)
 	healthBar:SetClipsChildren(true)
 	AddFlatBackground(healthBar)
 
@@ -996,6 +998,11 @@ local function CreateLegacyState(root, spec)
 
 	LayoutLegacyBorder(state)
 	return state
+end
+
+function NS.GetStyledUnitAuraAnchor(root)
+	local state = Feature._enabled and legacyStates[root]
+	return state and state.holder
 end
 
 local function LayoutSecondaryNameFrame(root, state, spec)
@@ -1129,6 +1136,13 @@ local function LayoutPlayerReadyCheck(state, frame)
 	StylePlayerReadyCheckIcon(frame)
 end
 
+local function HideRaidMarker(region)
+	if not region or (issecretvalue and issecretvalue(region)) then return end
+	if region.IsForbidden and region:IsForbidden() then return end
+	if InCombatLockdown() then Feature._pendingApply = true; return end
+	ReparentNativeRegion(region)
+end
+
 local function StyleLegacyFrame(root, spec)
 	if not root or not spec or not spec.healthBar or not spec.powerBar then
 		return
@@ -1144,24 +1158,9 @@ local function StyleLegacyFrame(root, spec)
 	state.unit = spec.unit
 	if spec.nameOnly then LayoutSecondaryNameFrame(root, state, spec) end
 	if spec.raidMarker then
-		if not state.raidMarkerPoint then
-			local point = { spec.raidMarker:GetPoint(1) }
-			local safe = true
-			for index = 1, 5 do
-				if issecretvalue and issecretvalue(point[index]) then
-					safe = false
-				end
-			end
-			if safe and point[1] and type(point[4]) == "number" and type(point[5]) == "number" then
-				state.raidMarker = spec.raidMarker
-				state.raidMarkerPoint = point
-			end
-		end
-		if state.raidMarkerPoint then
-			local point = state.raidMarkerPoint
-			state.raidMarker:ClearAllPoints()
-			state.raidMarker:SetPoint(point[1], point[2], point[3], point[4], point[5] + 8 * GetPixelSize(root))
-		end
+		-- Keep native marker state/updates intact, but do not render the icon
+		-- on our Target/Focus/Boss skins. Shared cleanup restores its parent.
+		HideRaidMarker(spec.raidMarker)
 	end
 	LayoutLegacyHolder(state.holder, spec)
 	if spec.readyCheck then LayoutPlayerReadyCheck(state, spec.readyCheck) end
@@ -1440,6 +1439,36 @@ end
 
 UpdateElementalPlayerPower = function(state)
 	if not Feature._enabled or not state or state.root ~= _G.PlayerFrame then return end
+	local hideEnergy = NS.IsPRDPrimaryVisible and NS.IsPRDPrimaryVisible()
+		or (NS.IsPRDEnergyVisible and NS.IsPRDEnergyVisible()) or false
+	-- Keep a genuinely different secondary Mana source in this row. Only
+	-- duplicate primary power is suppressed, including Mana on other specs.
+	local prd = _G.PersonalResourceDisplayFrame
+	local alternate = _G.PlayerFrame.activeAlternatePowerBar
+	local routedType = IsElementalPlayer() and Enum.PowerType.Maelstrom or IsBalancePlayer() and Enum.PowerType.LunarPower
+	if alternate and not (alternate.IsForbidden and alternate:IsForbidden())
+		and Scrub(alternate.powerName) == "MANA" and prd and Scrub(prd.powerType) == routedType then hideEnergy = false end
+	if hideEnergy or state.energyRowHidden or state.healthFullHeight then
+		state.energyRowHidden = hideEnergy
+		hiddenPowerTargets[state.powerBar] = hideEnergy or nil
+		state.powerBar:SetAlphaFromBoolean(state.sourcePowerBar:IsShown(), hideEnergy and 0 or 1, 0)
+		state.edges[5]:SetAlpha(hideEnergy and 0 or 1)
+		for _, mirror in ipairs(state.mirrors) do if mirror.powerTarget then ApplyTextVisibility(mirror) end end
+		if state.healthFullHeight ~= hideEnergy then
+			if InCombatLockdown() and state.healthBar.IsProtected and state.healthBar:IsProtected() then
+				Feature._pendingApply = true
+			else
+				-- Expand only our health fill; never collapse/reparent the power
+				-- bar or mutate native PlayerFrame health/power geometry.
+				state.healthBar:ClearAllPoints()
+				state.healthBar:SetPoint("TOPLEFT", state.holder, "TOPLEFT", 0, 0)
+				if hideEnergy then state.healthBar:SetPoint("BOTTOMRIGHT", state.holder, "BOTTOMRIGHT", 0, 0)
+				else state.healthBar:SetPoint("BOTTOMRIGHT", state.powerBar, "TOPRIGHT", 0, 0) end
+				state.healthFullHeight = hideEnergy
+			end
+		end
+		LayoutPlayerHealthText(state)
+	end
 	local primary = state.sourcePowerBar
 	local elemental = IsElementalPlayer()
 	local balance = IsBalancePlayer()
@@ -1495,6 +1524,10 @@ UpdateElementalPlayerPower = function(state)
 	for _, mirror in ipairs(state.mirrors) do
 		if mirror.powerSource then SyncText(mirror) end
 	end
+end
+
+function NS.RefreshPlayerEnergyLayout()
+	if Feature._enabled then UpdateElementalPlayerPower(legacyStates[_G.PlayerFrame]) end
 end
 
 QueueElementalPlayerPower = function()
@@ -1639,7 +1672,7 @@ local function ApplyCastBarFill(bar, state)
 		return
 	end
 	local color = CAST_COLORS[colorKey] or CAST_COLORS.cast
-	bar:SetStatusBarTexture(CAST_FILL_TEXTURE)
+	bar:SetStatusBarTexture(NS.BarAppearance and NS.BarAppearance:Texture(CAST_FILL_TEXTURE) or CAST_FILL_TEXTURE)
 	bar:SetStatusBarColor(unpack(color))
 	local texture = bar:GetStatusBarTexture()
 	if texture and texture.SetVertexColorFromBoolean then
@@ -1997,7 +2030,7 @@ local function StyleCompactAbsorbTexture(texture, color, state, nativeAtlas)
 		}
 		state.absorbTextures[texture] = saved
 	end
-	texture:SetTexture(CAST_FILL_TEXTURE)
+	texture:SetTexture(NS.BarAppearance and NS.BarAppearance:Texture(CAST_FILL_TEXTURE) or CAST_FILL_TEXTURE)
 	texture:SetVertexColor(unpack(color))
 end
 
@@ -2285,9 +2318,9 @@ local function StyleCompactFrame(frame)
 	end
 	UpdatePartyPlayerFrameVisibility(frame)
 
-	healthTexture:SetTexture(BAR_TEXTURE)
+	healthTexture:SetTexture(NS.BarAppearance and NS.BarAppearance:Texture(BAR_TEXTURE) or BAR_TEXTURE)
 	healthTexture:SetTexCoord(0, 1, 0, 1)
-	powerTexture:SetTexture(BAR_TEXTURE)
+	powerTexture:SetTexture(NS.BarAppearance and NS.BarAppearance:Texture(BAR_TEXTURE) or BAR_TEXTURE)
 	powerTexture:SetTexCoord(0, 1, 0, 1)
 	HideNativeRegion(frame.background, true)
 	HideNativeRegion(frame.powerBar.background, true)
@@ -2666,10 +2699,6 @@ function Feature:Disable()
 			state.root:ClearAllPoints()
 			for _, point in ipairs(saved.points) do state.root:SetPoint(unpack(point)) end
 			state.nativeSmallGeometry = nil
-		end
-		if state.raidMarker and state.raidMarkerPoint then
-			state.raidMarker:ClearAllPoints()
-			state.raidMarker:SetPoint(unpack(state.raidMarkerPoint))
 		end
 	end
 	RestoreNativeRegions()

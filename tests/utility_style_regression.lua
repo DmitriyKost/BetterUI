@@ -37,6 +37,7 @@ local countdownFont, chargeFont = { GetFont = function() return 'font', 12, 'OUT
 local now, auras, visible, active = 1000, {}, false, false
 local scheduled, charges, tickerStarts = {}, nil, 0
 local env = setmetatable({
+	NS = {},
 	GeneralUtility = { _enabled = true },
 	BloodlustTrackerEnabled = function() return true end,
 	BattleResTrackerEnabled = function() return true end,

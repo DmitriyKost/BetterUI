@@ -62,6 +62,8 @@ local function Object(parent)
 	function obj:SetReverse(reverse) self.reverse = reverse end
 	function obj:SetSwipeTexture(texture) self.swipeTexture = texture end
 	function obj:SetSwipeColor(...) self.swipeColor = { ... } end
+	function obj:SetDrawSwipe(value) self.drawSwipe = value end
+	function obj:SetIcon(icon) self.icon = icon end
 	function obj:SetDurationText(text, options) self.durationText, self.durationOptions = text, options; text.forbidden = true end
 	return obj
 end
@@ -71,12 +73,16 @@ for _, class in ipairs({ 'ROGUE', 'MONK', 'PRIEST', 'SHAMAN' }) do
 		cooldownManagerTrackedBarFontSize = 13, cooldownManagerPowerInfusion = true,
 		cooldownManagerWindwalkerHitCombo = false, cooldownManagerWindwalkerHotJS = true }
 	local changes, scans = 0, 0
+	local previews, previewStops, soundRefreshes = 0, 0, 0
+	local reloads = 0
 	local reads, listChanged, combat, panelShown, registered = 0, nil, false, true, false
 	local ns = { DB = db, Features = { CooldownManager = {
 		GetTrackedBarBuffs = function() reads = reads + 1; return { { spellID = 123, name = 'Test Buff', icon = 456 } } end,
 		GetTrackedBarColor = function() return 0.32, 0.32, 0.32, 'default' end,
 	} }, ApplySettings = function() scans = scans + 1 end,
 		FireSettingChanged = function() changes = changes + 1 end }
+	ns.RollTheBonesSound = { Preview = function() previews = previews + 1 end,
+		StopPreview = function() previewStops = previewStops + 1 end }
 	local section
 	local env = setmetatable({ BetterUIDB = db,
 		CreateFrame = function(kind, _, parent)
@@ -91,6 +97,7 @@ for _, class in ipairs({ 'ROGUE', 'MONK', 'PRIEST', 'SHAMAN' }) do
 			UnregisterCallback = function() registered = false end,
 		},
 		InCombatLockdown = function() return combat end,
+		ReloadUI = function() reloads = reloads + 1 end,
 		C_Spell = { GetSpellTexture = function(id) return id end },
 		CreateCollapsibleSection = function()
 			section = Object(); section.Content = Object(section)
@@ -110,6 +117,8 @@ for _, class in ipairs({ 'ROGUE', 'MONK', 'PRIEST', 'SHAMAN' }) do
 	assert((panel._buiCooldownManagerWindwalker ~= nil) == (class == 'MONK'))
 	assert((panel._buiCooldownManagerHitCombo ~= nil) == (class == 'MONK'))
 	assert((panel._buiCooldownManagerRollTheBones ~= nil) == (class == 'ROGUE'))
+	assert((panel._buiOpportunityGlow ~= nil) == (class == 'ROGUE'))
+	assert(#panel._buiCenteredCooldownRows == 3, 'Missing per-viewer centering controls')
 	local height = section.height
 	panel._buiRefreshCooldownManagerEnabledState()
 	assert(section.height == height and changes == 0 and scans == 0, 'CDM control refresh has side effects')
@@ -123,7 +132,25 @@ for _, class in ipairs({ 'ROGUE', 'MONK', 'PRIEST', 'SHAMAN' }) do
 	db.enableCooldownManager = false
 	panel._buiRefreshCooldownManagerEnabledState()
 	assert(not panel._buiCooldownManagerTenths.enabled and not panel._buiCooldownManagerPowerInfusion.enabled)
-	if class == 'ROGUE' then assert(not panel._buiCooldownManagerRollTheBones.enabled) end
+	for _, check in ipairs(panel._buiCenteredCooldownRows) do assert(not check.enabled) end
+	assert(panel._buiSquareCooldownIcons, 'Missing shared square-style control')
+	-- Appearance is shared with Custom Utility even when CDM enhancements are
+	-- disabled. The callback saves before reloading and performs no live apply.
+	local oldScans, oldChanges = scans, changes
+	panel._buiSquareCooldownIcons:SetChecked(true)
+	panel._buiSquareCooldownIcons.scripts.OnClick(panel._buiSquareCooldownIcons)
+	assert(db.squareCooldownIcons and reloads == 1 and scans == oldScans and changes == oldChanges)
+	panel._buiRefreshCooldownManagerEnabledState()
+	assert(panel._buiSquareCooldownIconBorders.enabled)
+	panel._buiSquareCooldownIconBorders:SetChecked(true)
+	panel._buiSquareCooldownIconBorders.scripts.OnClick(panel._buiSquareCooldownIconBorders)
+	assert(db.squareCooldownIconBorders == true and reloads == 2)
+	panel._buiSquareCooldownIcons:SetChecked(false)
+	panel._buiSquareCooldownIcons.scripts.OnClick(panel._buiSquareCooldownIcons)
+	assert(db.squareCooldownIcons == false and reloads == 3)
+	panel._buiRefreshCooldownManagerEnabledState()
+	assert(not panel._buiSquareCooldownIconBorders.enabled and db.squareCooldownIconBorders == true)
+	if class == 'ROGUE' then assert(not panel._buiCooldownManagerRollTheBones.enabled and not panel._buiOpportunityGlow.enabled) end
 	local before = reads
 	panelShown = false
 	section.Content.scripts.OnHide(section.Content)
@@ -139,6 +166,20 @@ for _, class in ipairs({ 'ROGUE', 'MONK', 'PRIEST', 'SHAMAN' }) do
 	assert(reads == before, 'Collapsed CDM section rebuilt hidden colors')
 	section.Content:Show(); section.Content.scripts.OnShow(section.Content)
 	assert(reads == before + 1 and registered, 'Revealing CDM section failed to refresh/register')
+	if class == 'ROGUE' then
+		assert(not panel._buiRTBVolume.enabled and #panel._buiRTBSoundChecks == 2)
+		db.enableCooldownManager, db.cooldownManagerOutlawRollTheBones = true, true
+		panel._buiRefreshCooldownManagerEnabledState()
+		assert(panel._buiRTBVolume.enabled and panel._buiRTBSoundChecks[1].enabled and panel._buiRTBSoundChecks[2].enabled)
+		ns.Features.CooldownManager._enabled = true
+		ns.Features.CooldownManager.Enable = function() soundRefreshes = soundRefreshes + 1 end
+		panel._buiRTBVolume:SetValue(40)
+		assert(db.cooldownManagerRTBSoundVolume == 40 and soundRefreshes == 1 and scans == 0)
+		panel._buiRTBPreview.scripts.OnClick()
+		assert(previews == 1)
+		panel._buiRTBPreview.parent.scripts.OnHide(panel._buiRTBPreview.parent)
+		assert(previewStops == 1)
+	else assert(not panel._buiRTBVolume and not panel._buiRTBPreview) end
 	print('PASS ' .. class .. ' CDM controls: relevant groups, guarded slider, independent dependencies, stable color-list layout')
 end
 
@@ -154,6 +195,7 @@ viewer.itemFramePool = { EnumerateActive = function()
 end }
 local containers, trackerCombat = {}, false
 local env = setmetatable({
+	NS = {},
 	CreateFrame = function(kind, _, parent)
 		local obj = Object(parent)
 		if kind == 'Cooldown' then obj.textRegion = Object(obj) end
@@ -217,3 +259,44 @@ assert(#containers == count, 'Reattach allocated duplicate aura containers')
 detach(pi); detach(hit)
 assert(not pi.host.shown and not hit.host.shown and not pi.enabled and not hit.enabled)
 print('PASS CDM optional trackers: native-scaled gaps, PI countdown metrics at initialization, whitelist filters, reattach reuse, detach')
+
+-- Exercise real managed-icon constructors with the square helper's recharge
+-- behavior. Timer-only HotJS layers MUST undo its generic swipe enablement.
+env.NS.CooldownIconStyle = {
+	StyleOwned = function(_, parent, icon, mask, trim, inset)
+		icon.squareInset = inset; icon.squareParent = parent
+		if trim then trim:Hide() end
+	end,
+	StyleCooldown = function(_, cooldown, anchor, native, initializing, textOffset)
+		cooldown.squareAnchor = anchor
+		cooldown.textLayerOffset = textOffset
+		cooldown:SetDrawSwipe(true)
+	end,
+}
+local art = assert(loadstring(Section(cdm, 'local function AddCooldownManagerIconArt(', 'local function ConfigureTrackerFont(')
+	.. '\nreturn AddCooldownManagerIconArt'))
+setfenv(art, env); env.AddCooldownManagerIconArt = art()
+local hitButton = Object(Object())
+-- Use the actual Hit Combo initializer with the actual shared art helper.
+local hitInit = assert(loadstring(Section(cdm, 'local function InitializeHitComboButton(', 'local function InitializePowerInfusionButton(')
+	.. '\nreturn InitializeHitComboButton'))
+env.GetHitComboApplicationFormatter = function() return nil end
+setfenv(hitInit, env); hitInit()(hitButton)
+assert(hitButton.icon.squareInset == 2, 'Hit Combo has a wider/taller art footprint than native Buff CDM')
+assert(hitButton.applicationText.parent.level > hitButton.level + 4, 'Hit Combo counts are below square borders')
+env.PositionCountdownText = function(cooldown, offset) cooldown.textOffset = offset end
+env.DECIMAL_THRESHOLD = 10
+local hotInit = assert(loadstring(Section(cdm, 'local function InitializeAuraTimerButton(', 'local function AddAuraSlot(')
+	.. '\nreturn InitializeAuraTimerButton'))
+setfenv(hotInit, env); local InitializeHotJS = hotInit()
+for _, managed in ipairs({ false, true }) do
+	local button = Object(Object())
+	InitializeHotJS(button, 'native-countdown', 0, managed, managed and 3 or 1)
+	local cooldown = button.durationCooldown
+	assert(cooldown.drawSwipe == managed, 'Timer-only HotJS layers stacked extra dark swipes')
+	assert(cooldown.squareAnchor == button.icon, 'HotJS swipe extends over its square icon/border')
+	assert(cooldown.reverse and cooldown.swipeColor[4] == .7, 'HotJS swipe differs from native buff swipe')
+	assert(cooldown.textLayerOffset == (managed and 10 or 0), 'Regular countdown was raised above the opaque Unity layer')
+	if managed then assert(button.icon.squareInset == 2, 'Unity artwork differs from the native buff inset') end
+end
+print('PASS HotJS/Hit Combo: native-size square footprint, foreground count, single managed swipe, text-only layers never shade, and icon-bounded cooldown geometry')

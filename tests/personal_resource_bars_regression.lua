@@ -38,6 +38,11 @@ local function Texture(atlas)
 end
 local function Text()
 	local text = Object()
+	text.points = { { 'CENTER', 'native', 'CENTER', 0, 0 } }
+	function text:GetNumPoints() return #self.points end
+	function text:GetPoint(index) return unpack(self.points[index], 1, 5) end
+	function text:ClearAllPoints() self.points = {} end
+	function text:SetPoint(...) self.points[#self.points + 1] = { ... } end
 	function text:GetFont() return 'font', 10, '' end
 	function text:GetFontObject() return nil end
 	function text:GetTextColor() return 1, 1, 1, 1 end
@@ -46,11 +51,19 @@ local function Text()
 	function text:GetJustifyV() return 'MIDDLE' end
 	function text:SetFont() end
 	function text:SetFontObject() end
-	function text:SetTextHeight() end
-	function text:SetJustifyH() end
+	function text:SetAlphaFromBoolean(shown, yes, no) self:SetAlpha(shown and (yes or 1) or (no or 0)) end
+	function text:SetTextHeight(value) self.size = value end
+	function text:SetJustifyH(value) self.alignment = value end
 	function text:SetJustifyV() end
 	function text:SetShadowOffset() end
-	function text:SetTextColor() end
+	function text:SetTextColor()
+		self.alpha = 1
+		if hooks[self] and hooks[self].SetTextColor then hooks[self].SetTextColor(self) end
+	end
+	function text:SetVertexColor()
+		self.alpha = 1
+		if hooks[self] and hooks[self].SetVertexColor then hooks[self].SetVertexColor(self) end
+	end
 	return text
 end
 local function Bar()
@@ -58,6 +71,7 @@ local function Bar()
 	bar.fill = Texture('UI-HUD-CoolDownManager-Bar')
 	bar.background = Texture('UI-HUD-CoolDownManager-Bar-BG')
 	bar.TextString, bar.LeftText, bar.RightText = Text(), Text(), Text()
+	bar.FullPowerFrame = Object()
 	function bar:GetStatusBarTexture() return self.fill end
 	function bar:GetRegions() return self.fill, self.background end
 	function bar:SetValue() error('Skin attempted to drive native values') end
@@ -124,10 +138,32 @@ assert(requirements == nil, 'Reload-style activation forced health/power visibil
 assert(not health.shown and not power.shown, 'Skin showed native bars hidden in Edit Mode')
 assert(health.fill.vertex[1] == 1 and health.fill.vertex[2] == 0.9, 'Health fill is not class-colored')
 assert(power.fill.vertex[1] == 0.1 and power.fill.vertex[2] == 0.7, 'Power fill inherited health class color')
-assert(health.TextString.alpha == 1 and health.RightText.alpha == 1 and health.LeftText.alpha == 0,
+assert(health.TextString.alpha == 0 and health.RightText.alpha == 1 and health.LeftText.alpha == 0,
 	'Health value-only text mode was not applied')
-assert(power.TextString.alpha == 1 and power.RightText.alpha == 1 and power.LeftText.alpha == 0,
+assert(power.TextString.alpha == 0 and power.RightText.alpha == 1 and power.LeftText.alpha == 0,
 	'Resource value-only text mode was not applied')
+power.TextString:SetAlpha(1); power.LeftText:SetAlpha(1)
+assert(power.TextString.alpha == 0 and power.LeftText.alpha == 0, 'Native party refresh exposed hidden PRD text')
+hooks[power.TextString].Show(); hooks[power.LeftText].SetAlphaFromBoolean()
+assert(power.TextString.alpha == 0 and power.LeftText.alpha == 0, 'Alternate visibility path bypassed PRD policy')
+power.TextString:SetTextColor(1, 1, 1, 1); power.LeftText:SetVertexColor(1, 1, 1, 1)
+assert(power.TextString.alpha == 0 and power.LeftText.alpha == 0, 'Font/color refresh exposed fallback/disabled percentage')
+combat = true; power.FullPowerFrame:SetAlpha(1)
+assert(power.FullPowerFrame.alpha == 0, 'Native full-resource animation reappeared in combat')
+combat = false
+db.personalResourceHealthFontSize, db.personalResourcePowerFontSize = 9, 18
+for _, alignment in ipairs({ 'LEFT', 'CENTER', 'RIGHT' }) do
+	db.personalResourceHealthTextAlignment, db.personalResourcePowerTextAlignment = alignment, alignment
+	events.settings(); Drain()
+	assert(health.RightText.size == 9 and power.RightText.size == 18 and alt.RightText.size == 18,
+		'Health and power font sizes are not independent or alternate power was omitted')
+	assert(health.RightText.alignment == alignment and power.RightText.alignment == alignment)
+	assert(power.RightText.points[1][4] == 4 and power.RightText.points[2][4] == -4)
+end
+db.personalResourcePowerShowPercent = true
+events.settings(); Drain()
+assert(power.LeftText.points[2][3] == 'BOTTOM' and power.RightText.points[1][3] == 'TOP',
+	'Simultaneous percentage and value share the same text region')
 db.personalResourcePowerShowValue, db.personalResourcePowerShowPercent = false, true
 events.settings(); Drain()
 assert(power.TextString.alpha == 0 and power.RightText.alpha == 0 and power.LeftText.alpha == 1,
@@ -146,6 +182,9 @@ end
 db.personalResourcePower = false
 events.settings(); Drain()
 assert(power.fill.atlas == 'UI-HUD-CoolDownManager-Bar' and power.background.alpha == 1)
+assert(#power.RightText.points == 1 and power.RightText.points[1][2] == 'native'
+	and power.RightText.alignment == 'CENTER' and power.RightText.size == 10,
+	'Disabling power styling did not restore native text position/size/alignment')
 assert(health.background.alpha == 0)
 -- Stagger owns the Monk alternate bar when enabled.
 stagger = true
@@ -199,8 +238,8 @@ events.callback(events, 'PLAYER_REGEN_ENABLED')
 assert(requirements == nil, 'Stale pending request revealed a deselected component')
 feature:Disable()
 
--- Balance PRD is reserved for Astral Power. Form-specific continuous resources
--- stay on the player frame while the independent Combo Point display is untouched.
+-- Druid PRD now follows all current primary resources instead of suppressing
+-- Cat/Bear/restoration. Balance's separate Mana source remains suppressed here.
 activeClass, activeSpec, stagger = 'DRUID', 102, false
 prd.powerType, power.alpha, alt.alpha = 8, 1, 1
 db.personalResourcePower, db.personalResourceAltPower = true, true
@@ -208,16 +247,16 @@ feature:Enable()
 assert(power.alpha == 1 and alt.alpha == 0, 'Balance PRD did not isolate Astral Power from alternate Mana')
 prd.powerType = 3
 events.callback(events, 'UNIT_DISPLAYPOWER', 'player'); Drain()
-assert(power.alpha == 0 and alt.alpha == 0, 'Cat Form left PRD Energy or Mana visible')
+assert(power.alpha == 1 and alt.alpha == 0, 'Cat Energy is still suppressed by the former Balance-only rule')
 prd.powerType = 1
 events.callback(events, 'UNIT_DISPLAYPOWER', 'player'); Drain()
-assert(power.alpha == 0 and alt.alpha == 0, 'Bear Form left PRD Rage or Mana visible')
+assert(power.alpha == 1 and alt.alpha == 0, 'Bear Rage remains suppressed')
 prd.powerType = 0
 events.callback(events, 'UNIT_DISPLAYPOWER', 'player'); Drain()
-assert(power.alpha == 0 and alt.alpha == 0, 'Travel Form left PRD Mana visible')
+assert(power.alpha == 1 and alt.alpha == 0, 'Current Druid primary resource remains suppressed')
 power:SetAlpha(1)
 alt:SetAlpha(1)
-assert(power.alpha == 0 and alt.alpha == 0, 'Native alpha update revived Balance form bars')
+assert(power.alpha == 1 and alt.alpha == 0, 'Native alpha update changed primary/secondary routing')
 prd.powerType = 8
 events.callback(events, 'UPDATE_SHAPESHIFT_FORM'); Drain()
 assert(power.alpha == 1 and alt.alpha == 0, 'Returning to Balance form did not restore Astral-only PRD')
@@ -228,7 +267,7 @@ for _, nonBalance in ipairs({
 }) do
 	activeSpec, prd.powerType = nonBalance[1], nonBalance[2]
 	events.callback(events, 'PLAYER_SPECIALIZATION_CHANGED'); Drain()
-	assert(power.alpha == 0 and alt.alpha == 0, nonBalance[3] .. ' appeared in PRD')
+	assert(power.alpha == 1 and alt.alpha == 0, nonBalance[3] .. ' was suppressed in PRD')
 end
 activeSpec, prd.powerType = 102, 8
 events.callback(events, 'PLAYER_SPECIALIZATION_CHANGED'); Drain()
@@ -236,7 +275,7 @@ assert(power.alpha == 1 and alt.alpha == 0, 'Returning to Balance did not restor
 combat = true
 prd.powerType = 3
 events.callback(events, 'UNIT_DISPLAYPOWER', 'player'); Drain()
-assert(power.alpha == 0 and alt.alpha == 0, 'Combat Cat Form left PRD continuous bars visible')
+assert(power.alpha == 1 and alt.alpha == 0, 'Combat Cat Form did not retain the current primary resource')
 prd.powerType = 8
 events.callback(events, 'UPDATE_SHAPESHIFT_FORM'); Drain()
 assert(power.alpha == 1 and alt.alpha == 0, 'Combat return to Balance form did not restore Astral-only PRD')
@@ -269,6 +308,9 @@ for _, spec in ipairs({
 		'Continuous styling replaced Blizzard resource frames')
 	assert(power.powerName == spec[2] and alt.powerName == spec[3], 'Native resource metadata was changed')
 	assert(power.fill.asset == 'Interface\\AddOns\\BetterUI\\Smooth.tga', 'Primary resource was not styled: ' .. spec[2])
+	combat = true; power.FullPowerFrame:SetAlpha(1)
+	assert(power.FullPowerFrame.alpha == 0, 'Full-resource alert survived styling for ' .. spec[2])
+	combat = false
 	assert(alt.shown == (spec[3] ~= nil), 'Styling changed native secondary visibility')
 	if not stagger then
 		assert(alt.fill.asset == 'Interface\\Buttons\\WHITE8X8', 'Secondary resource was not styled')
@@ -281,6 +323,7 @@ for _, spec in ipairs({
 	assert(#pending == 1, 'Spec-change styling was not coalesced')
 	Drain()
 	feature:Disable()
+	assert(power.FullPowerFrame.alpha == 1, 'Native full-resource presentation did not restore after disable')
 	assert(power.fill.atlas == 'UI-HUD-CoolDownManager-Bar')
 	assert(alt.shown == (spec[3] ~= nil), 'Disable changed native secondary visibility')
 end

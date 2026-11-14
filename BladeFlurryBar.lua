@@ -3,7 +3,8 @@ local Feature = {}
 NS.Features.BladeFlurryBar = Feature
 local AURA_ID = 13877
 local host, container, pending, refreshing, queued
-local countdownFont
+local countdownFont, fontMembers, fontSize, fontAlignment, durationFormatter
+local preview, editing
 local driver = CreateFrame("Frame")
 local function Secret(value) return issecretvalue and issecretvalue(value) end
 local function DB() return NS.DB or BetterUIDB or {} end
@@ -23,7 +24,10 @@ local function RendererLoaded()
 	local _, loaded = C_AddOns.IsAddOnLoaded("Blizzard_AuraContainer")
 	return not Secret(loaded) and loaded == true
 end
-local function Initialize(button)
+local function RefreshFont()
+	local size = Clamp("bladeFlurryBarFontSize", 8, 24, 12)
+	local alignment = DB().bladeFlurryBarTextAlignment
+	if alignment ~= "LEFT" and alignment ~= "CENTER" then alignment = "RIGHT" end
 	if not countdownFont then
 		local base = SystemFont_NamePlateCastBar or GameFontHighlight
 		local definitions = {}
@@ -31,20 +35,37 @@ local function Initialize(button)
 			local member = base:GetFontObjectForAlphabet(alphabet)
 			if member then
 				local file = member:GetFont()
-				definitions[#definitions + 1] = { alphabet = alphabet, file = file, height = 12, flags = "OUTLINE" }
+				definitions[#definitions + 1] = { alphabet = alphabet, file = file, height = size, flags = "OUTLINE" }
 			end
 		end
 		countdownFont = CreateFontFamily("BetterUIBladeFlurryCountdownFont", definitions)
+		fontMembers = {}
+		for _, definition in ipairs(definitions) do
+			fontMembers[#fontMembers + 1] = {
+				font = countdownFont:GetFontObjectForAlphabet(definition.alphabet), file = definition.file,
+			}
+		end
+		fontSize = size
+	elseif fontSize ~= size then
+		-- Only our font-family members remain accessible after native aura
+		-- ownership transfer. Never revisit the exported countdown FontString.
+		for _, member in ipairs(fontMembers) do member.font:SetFont(member.file, size, "OUTLINE") end
+		fontSize = size
 	end
+	if fontAlignment ~= alignment then
+		for _, member in ipairs(fontMembers) do member.font:SetJustifyH(alignment) end
+		fontAlignment = alignment
+	end
+end
+local function CreateVisuals(button)
 	button:SetAllPoints(); button:EnableMouse(false)
 	local bar = CreateFrame("StatusBar", nil, button)
-	bar:SetAllPoints(button); bar:SetStatusBarTexture("Interface\\Buttons\\WHITE8X8")
-	bar:SetStatusBarColor(0.90, 0.38, 0.08)
+	bar:SetAllPoints(button)
+	bar:SetStatusBarTexture(NS.BarAppearance and NS.BarAppearance:Texture("Interface\\Buttons\\WHITE8X8") or "Interface\\Buttons\\WHITE8X8")
+	local color = NS.BarAppearance and NS.BarAppearance:Color("ROGUE_BLADE_FLURRY")
+	if color then bar:SetStatusBarColor(unpack(color)) else bar:SetStatusBarColor(0.90, 0.38, 0.08) end
 	local background = bar:CreateTexture(nil, "BACKGROUND")
 	background:SetAllPoints(bar); background:SetColorTexture(0.12, 0.12, 0.12, 0.9)
-	local text = bar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-	text:SetFontObject(countdownFont); text:SetShadowOffset(0, 0)
-	text:SetPoint("RIGHT", bar, "RIGHT", -4, 0); text:SetJustifyH("RIGHT"); text:SetTextColor(1, 1, 1)
 	local border = CreateFrame("Frame", nil, button)
 	border:SetAllPoints(button); border:SetFrameLevel(bar:GetFrameLevel() + 2)
 	for _, edge in ipairs({ "TOP", "BOTTOM", "LEFT", "RIGHT" }) do
@@ -59,11 +80,27 @@ local function Initialize(button)
 			line:SetPoint("BOTTOM" .. edge, button, "BOTTOM" .. edge, edge == "LEFT" and -1 or 1, -1)
 		end
 	end
+	local textLayer = CreateFrame("Frame", nil, button)
+	textLayer:SetAllPoints(button); textLayer:EnableMouse(false)
+	textLayer:SetFrameLevel(border:GetFrameLevel() + 1)
+	local text = textLayer:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+	text:SetFontObject(countdownFont); text:SetShadowOffset(0, 0)
+	text:SetPoint("LEFT", textLayer, "LEFT", 4, 0)
+	text:SetPoint("RIGHT", textLayer, "RIGHT", -4, 0); text:SetTextColor(1, 1, 1)
+	return bar, text
+end
+local function Initialize(button)
+	local bar, text = CreateVisuals(button)
 	-- The native aura button owns presence, fill and countdown. All art is
 	-- beneath it, so absence also hides the background/border. Never touch
 	-- renderer-owned bars or text after exporting them, even out of combat.
 	button:SetDurationBar(bar, { direction = Enum.StatusBarTimerDirection.RemainingTime })
-	button:SetDurationText(text, {})
+	if not durationFormatter then
+		durationFormatter = C_StringUtil.CreateNumericRuleFormatter()
+		durationFormatter:AddBreakpoint({ threshold = 0, step = 1,
+			rounding = Enum.NumericRuleFormatRounding.Up, format = "%d" })
+	end
+	button:SetDurationText(text, { textFormatter = durationFormatter })
 end
 function Feature:Refresh()
 	if refreshing then return end
@@ -74,7 +111,9 @@ function Feature:Refresh()
 	end
 	refreshing, pending = true, nil
 	if not self._enabled or not Outlaw() then
-		if container then container:SetEnabled(false); container:SetUnit(nil) end
+		-- SetUnit requires a string even while disabled. SetEnabled(false)
+		-- unregisters native aura updates; retain the valid player binding.
+		if container then container:SetEnabled(false) end
 		if host then host:Hide() end
 		refreshing = nil; return
 	end
@@ -86,6 +125,7 @@ function Feature:Refresh()
 		if not RendererLoaded() then C_AddOns.LoadAddOn("Blizzard_AuraContainer") end
 	end
 	if not PersonalResourceDisplayFrame or not RendererLoaded() then pending = true; refreshing = nil; return end
+	RefreshFont()
 	if not host then
 		host = CreateFrame("Frame", nil, PersonalResourceDisplayFrame)
 		host:EnableMouse(false)
@@ -96,11 +136,25 @@ function Feature:Refresh()
 		})
 		self.host, self.container = host, container
 	end
-	-- Segmented combo points end one unit below the PRD bottom. Matching
-	-- their configured width plus identical outward borders preserves bounds.
+	-- Same four-unit anchor gap as the old below-combo placement, now above.
 	host:SetSize(Clamp("segmentedResourceBarWidth", 100, 400, 200), Clamp("bladeFlurryBarHeight", 6, 30, 10))
-	host:ClearAllPoints(); host:SetPoint("TOP", PersonalResourceDisplayFrame, "BOTTOM", 0, -4)
-	container:SetUnit("player"); container:SetEnabled(true); container:Show()
+	local points = NS.GetSegmentedResourceDisplay and NS.GetSegmentedResourceDisplay()
+	host:ClearAllPoints()
+	if points then host:SetPoint("BOTTOM", points, "TOP", 0, 4)
+	else
+		host:SetPoint("BOTTOM", PersonalResourceDisplayFrame, "BOTTOM", 0,
+			Clamp("segmentedResourceBarHeight", 6, 30, 14) + 4)
+	end
+	container:SetUnit("player"); container:SetEnabled(not editing); container:Show()
+	if editing then
+		if not preview then
+			preview = CreateFrame("Frame", nil, host)
+			local bar, text = CreateVisuals(preview)
+			bar:SetMinMaxValues(0, 12); bar:SetValue(8); text:SetText("8")
+			self.preview = preview
+		end
+		preview:SetAlpha(1); preview:Show()
+	elseif preview then preview:Hide() end
 	host:SetAlpha(1); host:Show()
 	refreshing = nil
 end
@@ -117,12 +171,27 @@ function Feature:RequestPrerequisites() self._requestPRD = true end
 function Feature:Enable()
 	if UnitClassBase("player") ~= "ROGUE" then return end
 	self._enabled = true
+	if EventRegistry and not self._editCallbacks then
+		self._editCallbacks = true
+		EventRegistry:RegisterCallback("EditMode.Enter", function() editing = true; QueueRefresh() end, self)
+		EventRegistry:RegisterCallback("EditMode.Exit", function()
+			editing = false
+			if preview then preview:SetAlpha(0) end
+			QueueRefresh()
+		end, self)
+	end
+	editing = EditModeManagerFrame and EditModeManagerFrame:IsShown() or false
 	for _, event in ipairs({ "PLAYER_ENTERING_WORLD", "PLAYER_SPECIALIZATION_CHANGED", "ACTIVE_PLAYER_SPECIALIZATION_CHANGED", "PLAYER_REGEN_ENABLED", "ADDON_LOADED" }) do driver:RegisterEvent(event) end
 	self:Refresh()
 end
 function Feature:Disable()
 	if not self._enabled then return end
 	self._enabled, self._requestPRD = false, nil
+	if self._editCallbacks then
+		EventRegistry:UnregisterCallback("EditMode.Enter", self)
+		EventRegistry:UnregisterCallback("EditMode.Exit", self)
+		self._editCallbacks = nil
+	end
 	self:Refresh()
 	if not pending then driver:UnregisterAllEvents() end
 end

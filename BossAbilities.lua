@@ -192,7 +192,7 @@ local function StyleEventFrame(eventFrame)
 	local state = CaptureState(eventFrame, bar, fill)
 	local regions = EnsureCustomRegions(eventFrame)
 
-	fill:SetTexture(FLAT_FILL_TEXTURE)
+	fill:SetTexture(NS.BarAppearance and NS.BarAppearance:Texture(FLAT_FILL_TEXTURE) or FLAT_FILL_TEXTURE)
 	fill:SetTexCoord(0, 1, 0, 1)
 	if fill.SetSnapToPixelGrid then
 		fill:SetSnapToPixelGrid(false)

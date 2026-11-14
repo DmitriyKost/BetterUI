@@ -1,6 +1,7 @@
 -- Execute the complete shared engine against class/spec and lifecycle changes.
 -- lua tests/class_resources_regression.lua
 local root = (arg[1] or '.') .. '/'
+local customAppearance = arg[2] == 'appearance'
 local function Case(class, spec, powerType, current, maximum, expected, runeAlpha)
 	local objects, hooks = {}, {}
 	local pending = {}
@@ -31,7 +32,7 @@ local function Case(class, spec, powerType, current, maximum, expected, runeAlph
 		function object:SetSnapToPixelGrid(value) self.snap = value end
 		function object:SetTexelSnappingBias(value) self.snapBias = value end
 		function object:CreateTexture() return NewObject('Texture') end
-		function object:SetStatusBarTexture() self.texture = NewObject('Texture') end
+		function object:SetStatusBarTexture(asset) self.texture = NewObject('Texture'); self.asset = asset end
 		function object:GetStatusBarTexture() return self.texture end
 		function object:SetScript(script, callback) self.scripts[script] = callback end
 		function object:HookScript(script, callback) self.scripts[script] = callback end
@@ -86,12 +87,16 @@ local function Case(class, spec, powerType, current, maximum, expected, runeAlph
 		EnsurePersonalResourceDisplay = function() attachCalls = attachCalls + 1; return true end,
 		OnSettingChanged = function(callback) settingsChanged = callback end,
 	}
+	local appearanceLoader = assert(loadfile(root .. 'BarAppearance.lua'))
+	setfenv(appearanceLoader, env); appearanceLoader('BetterUI', ns)
 	local loader = assert(loadfile(root .. 'ClassResourceBars.lua'))
 	setfenv(loader, env); loader('BetterUI', ns)
 	local feature = ns.Features[powerType == enum.Chi and 'ChiBar'
 		or powerType == enum.ComboPoints and 'ComboPointBar' or 'ClassResourceBar']
 	env.BetterUIDB = {
 		enableChiBar = powerType == enum.Chi,
+		barTextureStyle = customAppearance and 'dim' or 'default',
+		barResourceColors = {},
 		enableComboPointBar = powerType == enum.ComboPoints,
 		enableClassResourceBar = powerType ~= enum.Chi and powerType ~= enum.ComboPoints,
 		segmentedResourceBarWidth = 280,
@@ -99,6 +104,10 @@ local function Case(class, spec, powerType, current, maximum, expected, runeAlph
 		segmentedResourceBarSpacing = 3,
 		chiBarWidth = 110, comboPointBarWidth = 120, classResourceBarWidth = 130,
 	}
+	if customAppearance then
+		for _, definition in ipairs(ns.BarAppearance.Colors) do env.BetterUIDB.barResourceColors[definition.key] = { .3, .4, .5 } end
+		env.BetterUIDB.barResourceColors.ROGUE_CHARGED_POINTS = { .6, .7, .8 }
+	end
 	feature:Enable()
 	local segments, driver = {}, nil
 	for _, object in ipairs(objects) do
@@ -116,6 +125,11 @@ local function Case(class, spec, powerType, current, maximum, expected, runeAlph
 		return
 	end
 	assert(native.alpha == 0 and container.alpha == 0, class .. ': native surface not suppressed')
+	for _, segment in ipairs(segments) do
+		assert(segment.asset == (customAppearance and 'Interface\\AddOns\\BetterUI\\Dim.tga' or 'Interface\\Buttons\\WHITE8X8'),
+			class .. ': fill choice did not reach segmented resources')
+	end
+	if customAppearance then assert(segments[1].color[1] == .3, class .. ': custom resource color was ignored') end
 	assert(playerRunes.alpha == (class == 'DEATHKNIGHT' and 0 or 1),
 		class .. ': incorrect standalone player Rune visibility')
 	if class == 'DEATHKNIGHT' then
@@ -132,16 +146,16 @@ local function Case(class, spec, powerType, current, maximum, expected, runeAlph
 		assert(segments[i] and segments[i].value == fraction, class .. ': incorrect segment ' .. i)
 	end
 	if class == 'ROGUE' then
-		assert(segments[2].color[1] == 0.08 and not segments[2].ChargedHighlight.shown,
+		assert(segments[2].color[1] == (customAppearance and .6 or .08) and not segments[2].ChargedHighlight.shown,
 			'Occupied supercharged point was not filled blue')
 		current = 0
 		driver.scripts.OnEvent(driver, 'UNIT_POWER_UPDATE', 'player', 'COMBO_POINTS')
-		assert(segments[2].value == 0 and segments[2].color[1] == 0.82
+		assert(segments[2].value == 0 and segments[2].color[1] == (customAppearance and .3 or .82)
 			and segments[2].ChargedHighlight.shown,
 			'Empty supercharged point was filled instead of outlined')
 		current = 3
 		driver.scripts.OnEvent(driver, 'UNIT_POWER_UPDATE', 'player', 'COMBO_POINTS')
-		assert(segments[2].value == 1 and segments[2].color[1] == 0.08
+		assert(segments[2].value == 1 and segments[2].color[1] == (customAppearance and .6 or .08)
 			and not segments[2].ChargedHighlight.shown,
 			'Supercharged point did not switch from outline to blue fill')
 		chargedPoints = secret
@@ -154,7 +168,7 @@ local function Case(class, spec, powerType, current, maximum, expected, runeAlph
 			'Public charged-point data did not restore the replacement')
 		chargedPoints = nil
 		hooks[native].UpdateChargedPowerPoints()
-		assert(native.alpha == 0 and container.alpha == 0 and segments[2].color[1] == 0.82
+		assert(native.alpha == 0 and container.alpha == 0 and segments[2].color[1] == (customAppearance and .3 or .82)
 			and not segments[2].ChargedHighlight.shown,
 			'Public nil charged-point state disabled ordinary Rogue styling')
 		chargedPoints = { 2 }

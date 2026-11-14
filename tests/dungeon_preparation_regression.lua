@@ -145,11 +145,13 @@ env.C_Item.GetItemInfoInstant = function() return nil end
 assert(#feature:GetBagItems(false, 'food') == 5, 'Missing item metadata made selections inaccessible')
 env.C_Item.GetItemInfoInstant = previousMetadata
 feature:Enable(); Drain()
-local buttons = Buttons(); assert(#buttons == 4)
-for i, button in ipairs(buttons) do
+local buttons = Buttons(); assert(#buttons == 5)
+for i = 1, 4 do
+	local button = buttons[i]
 	assert(button.shown and button.clicks[1] == 'AnyUp' and button.clicks[2] == 'AnyDown')
 	assert(button.attributes.type1 == 'item' and button.attributes.item1 == 'item:' .. (99 + i))
 end
+assert(not buttons[5].shown and buttons[5].attributes.type1 == nil, 'Unconfigured off-hand generated a reminder')
 assert(buttons[4].attributes['target-slot1'] == 16, 'Coating is not targeted to the chosen hand')
 local hud = buttons[1].parent
 assert(drivers[hud] == '[combat] hide; show', 'Combat visibility is not secured')
@@ -302,7 +304,7 @@ assert(not hud.shown and not next(eventFrame.events), 'Disabled pending setup re
 restricted, itemCount = false, 2
 feature:Enable(); Drain()
 assert(drivers[hud] and buttons[1].attributes.item1 == 'item:999', 'Reenable failed to restore secure driver/config')
-assert(#Buttons() == 4, 'Reenable allocated duplicate secure buttons')
+assert(#Buttons() == 5, 'Reenable allocated duplicate secure buttons')
 dungeon = false; Event('PLAYER_ENTERING_WORLD')
 assert(not buttons[1].shown, 'Leaving dungeon did not clear reminders')
 Event('READY_CHECK'); assert(buttons[1].shown, 'Ready check outside dungeon did not activate configured reminders')
@@ -378,5 +380,66 @@ assert(buttons[1].attributes.item1 == 'item:777' and hud.point[4] == 66 and hud.
 db.enableDungeonPreparation = false
 feature:RefreshSpecialization(); Drain()
 assert(not hud.shown and not next(eventFrame.events), 'Disabled specialization kept the previous spec reminders running')
+-- Independent weapon checks: a satisfied hand must never mask the other.
+local equipped = { [16] = 5001, [17] = 5002 }
+local mainEnchant, offEnchant, mainMS, offMS = 55, 66, 3600000, 3600000
+env.GetInventoryItemID = function(unit, hand) assert(unit == 'player'); return equipped[hand] end
+env.C_Item.GetItemInfoInstant = function(id)
+	if id == 5001 or id == 5002 then return id, '', '', '', id, 2, 1 end
+	if id == 5003 then return id, '', '', '', id, 4, 6 end -- Shield.
+	return previousMetadata(id)
+end
+env.GetWeaponEnchantInfo = function()
+	return mainEnchant ~= nil, mainMS, 0, mainEnchant, offEnchant ~= nil, offMS, 0, offEnchant
+end
+db.enableDungeonPreparation, db.dungeonPrepLocked = true, true
+db.dungeonPrepSlots = { weapon = { itemID = 103, enchantID = 55 }, weaponOffHand = { itemID = 104, enchantID = 66 } }
+keyRunning, dungeon, instanceType = false, true, 'party'
+feature:Enable(); Drain(); feature:CheckNow()
+assert(not buttons[4].shown and not buttons[5].shown)
+assert(buttons[4].attributes['target-slot1'] == 16 and buttons[5].attributes['target-slot1'] == 17)
+assert(buttons[4].attributes.item1 == 'item:103' and buttons[5].attributes.item1 == 'item:104')
+assert(buttons[4].HandLabel.text == 'MH' and buttons[5].HandLabel.text == 'OH')
+for _, index in ipairs({ 4, 5 }) do
+	local point = buttons[index].HandLabel.point
+	assert(point[1] == 'TOP' and point[2] == buttons[index] and point[3] == 'BOTTOM' and point[5] == -2,
+		'Hand label shares the warning marker area inside the coating icon')
+end
+offEnchant = nil; Event('WEAPON_ENCHANT_CHANGED')
+assert(not buttons[4].shown and buttons[5].shown, 'Ready MH masked missing OH')
+offEnchant, mainEnchant = 66, nil; Event('WEAPON_ENCHANT_CHANGED')
+assert(buttons[4].shown and not buttons[5].shown, 'Ready OH masked missing MH')
+mainEnchant, mainMS, offMS = 55, 2040000, 2039000; Event('WEAPON_ENCHANT_CHANGED')
+assert(not buttons[4].shown and buttons[5].shown and buttons[5].DurationCooldown.duration == 2039,
+	'Independent exact duration boundaries failed')
+mainMS, offMS = 2050000, 2060000; Event('WEAPON_ENCHANT_CHANGED')
+assert(math.abs(feature._durationTimer.delay - 10.05) < 0.001, 'Two hands did not share the earliest one-shot threshold timer')
+offEnchant = 99; Event('WEAPON_ENCHANT_CHANGED')
+assert(buttons[5].shown and buttons[5].Marker.text == '!', 'Wrong OH coating was accepted')
+equipped[17] = nil; Event('PLAYER_EQUIPMENT_CHANGED'); assert(not buttons[5].shown, 'Empty OH produced a coating warning')
+equipped[17] = 5003; Event('PLAYER_EQUIPMENT_CHANGED'); assert(not buttons[5].shown, 'Shield produced a coating warning')
+equipped[17], offEnchant = 5002, secret; Event('WEAPON_ENCHANT_CHANGED')
+assert(buttons[5].Marker.text == '?' and not buttons[4].shown, 'Restricted OH state contaminated the MH check')
+offEnchant = 66
+assert(#feature:GetBagItems(false, 'weaponOffHand') == 2, 'OH picker lost coating/enhancement filtering')
+-- Old single-hand configurations are interpreted without writes, and survive
+-- the first MH edit even when their old selector was set to off hand.
+local legacy = { itemID = 104, enchantID = 66, targetSlot = 17 }
+db.dungeonPrepSlots = { weapon = legacy }
+assert(feature:GetConfiguration('weapon').itemID == nil and feature:GetConfiguration('weaponOffHand').itemID == 104)
+assert(db.dungeonPrepSlots.weapon == legacy and db.dungeonPrepSlots.weaponOffHand == nil, 'Read-only configuration access migrated saved settings')
+assert(not feature:SetConfiguration('weapon', { targetSlot = 17 }), 'MH slot can be redirected to OH')
+assert(db.dungeonPrepSlots.weapon == legacy and db.dungeonPrepSlots.weaponOffHand == nil, 'Rejected edit mutated the legacy setup')
+assert(feature:SetConfiguration('weapon', { itemID = 103, enchantID = 55 })); Drain()
+assert(db.dungeonPrepSlots.weaponOffHand.itemID == 104 and db.dungeonPrepSlots.weaponOffHand.enchantID == 66)
+assert(db.dungeonPrepSlots.weapon.targetSlot == 16 and db.dungeonPrepSlots.weaponOffHand.targetSlot == 17)
+assert(db.dungeonPrepSlots.weaponOffHand ~= legacy and legacy.itemID == 104 and legacy.targetSlot == 17)
+combat = true; Event('PLAYER_REGEN_DISABLED')
+assert(feature:SetConfiguration('weaponOffHand', { itemID = 888 })); Drain()
+assert(buttons[5].attributes.item1 == 'item:104', 'OH edit rewrote a protected action during combat')
+combat = false; Event('PLAYER_REGEN_ENABLED')
+assert(buttons[5].attributes.item1 == 'item:888' and buttons[5].attributes['target-slot1'] == 17)
+assert(buttons[4].attributes.item1 == 'item:103' and buttons[4].attributes['target-slot1'] == 16)
+assert(#Buttons() == 5, 'Hand migration allocated new secure buttons')
 assert(not source:find('NewTicker', 1, true) and not source:find('"OnUpdate"', 1, true), 'Preparation introduced polling')
-print('PASS dungeon preparation: entry/ready/key lifecycle, exact buff/coating duration thresholds, alternatives, one-shot cancellation/recovery, secure use, Eating, restrictions and no polling')
+print('PASS dungeon preparation: independent MH/OH items/matches/durations, legacy hand preservation, empty/shield/restricted hands, secure targets/combat deferral, one-shot timing and preparation lifecycle')

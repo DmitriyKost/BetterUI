@@ -20,6 +20,7 @@ local headerSeparators = setmetatable({}, { __mode = "k" })
 local hookedEntries = setmetatable({}, { __mode = "k" })
 local hookedWindows = setmetatable({}, { __mode = "k" })
 local hookedScrollBoxes = setmetatable({}, { __mode = "k" })
+local scrollBarStates = setmetatable({}, { __mode = "k" })
 local entryNameOwners = setmetatable({}, { __mode = "k" })
 local entryNameStates = setmetatable({}, { __mode = "k" })
 local ownerNameMaps = setmetatable({}, { __mode = "k" })
@@ -199,7 +200,7 @@ local function SetSmoothAsset(texture)
 	if not texture then
 		return
 	end
-	texture:SetTexture(SMOOTH_TEXTURE)
+	texture:SetTexture(NS.BarAppearance and NS.BarAppearance:Texture(SMOOTH_TEXTURE) or SMOOTH_TEXTURE)
 	texture:SetTexCoord(0, 1, 0, 1)
 end
 
@@ -762,6 +763,81 @@ local function GetSessionFonts(window)
 	}
 end
 
+local function SetScrollBarMargin(state, restore)
+	local box = state.box
+	if not box or state.setting or (box.IsForbidden and box:IsForbidden()) then return end
+	if InCombatLockdown() and box.IsProtected and box:IsProtected() then return end
+	local count = box:GetNumPoints()
+	if (issecretvalue and issecretvalue(count)) or type(count) ~= "number" or count > 16 then return end
+	local margin = state.margin
+	if restore then
+		local shown = state.shown
+		if box.HasScrollableExtent then
+			local scrollable = box:HasScrollableExtent()
+			if not (issecretvalue and issecretvalue(scrollable)) and type(scrollable) == "boolean" then shown = scrollable end
+		end
+		state.shown = shown
+		if shown then margin = margin - state.gutter end
+	end
+	for index = 1, count do
+		local point = { box:GetPoint(index) }
+		local public = true
+		for field = 1, 5 do if issecretvalue and issecretvalue(point[field]) then public = false end end
+		if public and point[1] == "BOTTOMRIGHT" and type(point[4]) == "number" and point[4] ~= margin then
+			point[4] = margin
+			state.setting = true; box:SetPoint(unpack(point)); state.setting = nil
+			return
+		end
+	end
+end
+local function HideWindowScrollBar(window)
+	if not Feature._enabled then return end
+	local bar
+	if window.GetScrollBar then bar = window:GetScrollBar() else bar = window.ScrollBar end
+	if (issecretvalue and issecretvalue(bar)) or not bar or (bar.IsForbidden and bar:IsForbidden()) then return end
+	local state = scrollBarStates[bar]
+	if state and state.setting then return end
+	if not state then
+		state = {}; scrollBarStates[bar] = state
+		local function Changed(shown)
+			if state.setting or not state.active then return end
+			if not (issecretvalue and issecretvalue(shown)) and type(shown) == "boolean" then state.shown = shown end
+			state.setting = true; bar:Hide(); state.setting = nil
+		end
+		hooksecurefunc(bar, "Show", function() Changed(true) end)
+		hooksecurefunc(bar, "Hide", function() Changed(false) end)
+		hooksecurefunc(bar, "SetShown", function(_, shown) Changed(shown) end)
+	end
+	if not state.active then
+		local shown = bar:IsShown()
+		if (issecretvalue and issecretvalue(shown)) or type(shown) ~= "boolean" then return end
+		state.shown = shown
+	end
+	local box
+	if window.GetScrollBox then box = window:GetScrollBox() else box = window.ScrollBox end
+	if not (issecretvalue and issecretvalue(box)) and box and not (box.IsForbidden and box:IsForbidden()) then
+		if not state.box then
+			state.box = box
+			-- Matching native no-scrollbar anchors: session windows reserve 15
+			-- units; spell-detail windows reserve 20. Keep all other anchors.
+			state.margin, state.gutter = window.MinimizeContainer and -1 or -22, window.MinimizeContainer and 15 or 20
+			hooksecurefunc(box, "SetPoint", function() if state.active then SetScrollBarMargin(state) end end)
+		end
+	end
+	state.active, state.setting = true, true
+	bar:Hide(); state.setting = nil
+	SetScrollBarMargin(state)
+end
+local function RestoreScrollBars()
+	for bar, state in pairs(scrollBarStates) do
+		if state.active then
+			state.active = nil
+			SetScrollBarMargin(state, true)
+			bar:SetShown(state.shown)
+		end
+	end
+end
+
 local function StyleSourceWindow(sourceWindow)
 	if not Feature._enabled or not sourceWindow then
 		return
@@ -770,6 +846,7 @@ local function StyleSourceWindow(sourceWindow)
 	CaptureWindow(sourceWindow, nil, background, {})
 	SetFlatTexture(background, WINDOW_BACKGROUND)
 	background:SetAlpha(sourceWindow.GetBackgroundAlpha and sourceWindow:GetBackgroundAlpha() or 1)
+	HideWindowScrollBar(sourceWindow)
 	HookScrollBox(sourceWindow.ScrollBox)
 end
 
@@ -781,6 +858,7 @@ local function StyleSessionWindow(window)
 	local background = container and container.Background
 	local fonts = GetSessionFonts(window)
 	local state = CaptureWindow(window, window.Header, background, fonts)
+	HideWindowScrollBar(window)
 	if state.background and background then
 		state.background.regionAlpha = window.GetBackgroundAlpha and window:GetBackgroundAlpha() or background:GetAlpha()
 	end
@@ -1039,6 +1117,7 @@ function Feature:Disable()
 		return
 	end
 	self._enabled = false
+	RestoreScrollBars()
 	for entry, state in pairs(entryStates) do
 		RestoreEntry(entry, state)
 	end

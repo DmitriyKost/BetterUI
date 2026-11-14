@@ -104,6 +104,8 @@ end
 
 local function GetDesiredSize()
 	local db = _G.BetterUIDB or NS.DB or {}
+	local resource = NS.GetMonkResourceCastBarLayout and NS.GetMonkResourceCastBarLayout()
+	if resource then return resource.width, resource.height end
 
 	local width = Clamp(db.playerCastBarWidth, MIN_WIDTH, MAX_WIDTH, DEFAULT_WIDTH)
 
@@ -473,7 +475,7 @@ local function FitNativeFill(frame, height)
 		}
 	end
 
-	frame:SetStatusBarTexture(FLAT_FILL_TEXTURE)
+	frame:SetStatusBarTexture(NS.BarAppearance and NS.BarAppearance:Texture(FLAT_FILL_TEXTURE) or FLAT_FILL_TEXTURE)
 	local texture = frame:GetStatusBarTexture()
 
 	if texture then
@@ -514,14 +516,43 @@ local function RestoreVertexColor(region, color)
 	end
 end
 
+local castFontFamilies = {}
+local castFontFamilyCount = 0
 local function SetOutlinedFontObject(region, fontObject)
 	if not region or not fontObject then
 		return
 	end
 
-	-- Apply the FontObject first so we retain its locale-specific font,
-	-- size, color/shadow defaults and any font replacement made by another
-	-- addon. Then enforce only the outline flag locally on this FontString.
+	local db = _G.BetterUIDB or NS.DB or {}
+	local resource = NS.IsMonkResourceCastBarEnabled and NS.IsMonkResourceCastBarEnabled()
+	local size = Clamp(db[resource and "monkResourceCastBarFontSize" or "playerCastBarFontSize"], 8, 24, 12)
+	if CreateFontFamily and fontObject.GetFontObjectForAlphabet then
+		local bySize = castFontFamilies[fontObject]
+		if not bySize then bySize = {}; castFontFamilies[fontObject] = bySize end
+		local family = bySize[size]
+		if not family then
+			local members = {}
+			for _, alphabet in ipairs({ "roman", "russian", "korean", "simplifiedchinese", "traditionalchinese" }) do
+				local member = fontObject:GetFontObjectForAlphabet(alphabet)
+				if member then
+					local file, _, flags = member:GetFont()
+					if (not issecretvalue or (not issecretvalue(file) and not issecretvalue(flags))) and type(file) == "string" then
+						flags = flags or ""
+						if not flags:find("OUTLINE", 1, true) then flags = flags ~= "" and flags .. ",OUTLINE" or "OUTLINE" end
+						members[#members + 1] = { alphabet = alphabet, file = file, height = size, flags = flags }
+					end
+				end
+			end
+			if #members > 0 then
+				castFontFamilyCount = castFontFamilyCount + 1
+				family = CreateFontFamily("BetterUIPlayerCastFont" .. castFontFamilyCount, members)
+				bySize[size] = family
+			end
+		end
+		if family then region:SetFontObject(family); return end
+	end
+	-- Fallback for clients without font-family support; never resize a shared
+	-- Blizzard FontObject or use SetTextHeight (which misses other alphabets).
 	region:SetFontObject(fontObject)
 
 	local fontFile, fontHeight, flags = region:GetFont()
@@ -531,16 +562,14 @@ local function SetOutlinedFontObject(region, fontObject)
 	end
 
 	if flags and flags:find("OUTLINE", 1, true) then
-		return
-	end
-
-	if flags and flags ~= "" then
+		-- Already outlined; the requested size still needs to be applied.
+	elseif flags and flags ~= "" then
 		flags = flags .. ",OUTLINE"
 	else
 		flags = "OUTLINE"
 	end
 
-	region:SetFont(fontFile, fontHeight, flags)
+	region:SetFont(fontFile, size, flags)
 end
 
 local function ApplyTextLayout(frame, width)
@@ -551,9 +580,8 @@ local function ApplyTextLayout(frame, width)
 
 		frame.CastTimeText:SetPoint("BOTTOMLEFT", frame, "BOTTOMRIGHT", -math.max(42, math.min(72, width * 0.25)), 0)
 
-		frame.CastTimeText:SetJustifyH("RIGHT")
-
 		SetOutlinedFontObject(frame.CastTimeText, _G.SystemFont_NamePlateCastBar or GameFontHighlightSmall)
+		frame.CastTimeText:SetJustifyH("RIGHT")
 	end
 
 	if frame.Text then
@@ -567,9 +595,8 @@ local function ApplyTextLayout(frame, width)
 			frame.Text:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -5, 0)
 		end
 
-		frame.Text:SetJustifyH("CENTER")
-
 		SetOutlinedFontObject(frame.Text, _G.SystemFont_NamePlateCastBar or GameFontHighlightSmall)
+		frame.Text:SetJustifyH("CENTER")
 	end
 end
 
@@ -687,6 +714,10 @@ function Feature:ApplyStyle()
 		self._pendingApply = true
 		return
 	end
+	if NS.PrepareMonkResourceCastBar and not NS.PrepareMonkResourceCastBar() then
+		self._pendingApply = true
+		return
+	end
 
 	-- Capture only a stable Blizzard state. If the feature is enabled while
 	-- combat/Edit Mode owns the frame, defer the snapshot together with apply.
@@ -702,6 +733,7 @@ function Feature:ApplyStyle()
 	-- Do not call PlayerCastingBarFrame mixin methods that mutate
 	-- Blizzard Lua state, and do not invoke managed-layout code.
 	frame:SetSize(width, height)
+	if NS.ApplyMonkResourceCastBarPosition then NS.ApplyMonkResourceCastBarPosition(frame) end
 	SetFadeAnimationDurations(self._savedState.fadeAnimations, 0.001)
 
 	ApplyStructuralLayout(frame, width, height)
@@ -715,6 +747,7 @@ function Feature:RestoreStyle(preserveSavedState)
 	if not frame or not saved then
 		return
 	end
+	if NS.RestoreMonkResourceCastBarPosition then NS.RestoreMonkResourceCastBarPosition(frame) end
 
 	SetCustomRegionsShown(false)
 	SetFadeAnimationDurations(saved.fadeAnimations)
@@ -1102,7 +1135,7 @@ end
 
 function Feature:RefreshSettings()
 	local db = _G.BetterUIDB or NS.DB or {}
-	if not db.enablePlayerCastBar then
+	if not db.enablePlayerCastBar and not (NS.IsMonkResourceCastBarEnabled and NS.IsMonkResourceCastBarEnabled()) then
 		self:Disable()
 	elseif not self._enabled or self._pendingDisable then
 		self:Enable()
@@ -1209,6 +1242,8 @@ eventFrame:RegisterEvent("PLAYER_ENTERING_WORLD")
 eventFrame:RegisterEvent("PLAYER_REGEN_ENABLED")
 eventFrame:RegisterEvent("UI_SCALE_CHANGED")
 eventFrame:RegisterEvent("PLAYER_LEVEL_UP")
+eventFrame:RegisterEvent("PLAYER_SPECIALIZATION_CHANGED")
+eventFrame:RegisterEvent("ACTIVE_PLAYER_SPECIALIZATION_CHANGED")
 
 eventFrame:RegisterUnitEvent("UNIT_SPELLCAST_START", "player")
 eventFrame:RegisterUnitEvent("UNIT_SPELLCAST_STOP", "player")
@@ -1228,7 +1263,7 @@ eventFrame:RegisterUnitEvent("UNIT_SPELLCAST_EMPOWER_STOP", "player")
 
 eventFrame:SetScript("OnEvent", function(_, event, arg1)
 	if event == "ADDON_LOADED" then
-		if arg1 ~= ADDON_NAME and arg1 ~= "Blizzard_UIPanels_Game" then
+		if arg1 ~= ADDON_NAME and arg1 ~= "Blizzard_UIPanels_Game" and arg1 ~= "Blizzard_PersonalResourceDisplay" then
 			return
 		end
 
@@ -1236,6 +1271,10 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1)
 			Feature:TryAttach()
 		end
 
+		return
+	end
+	if event == "PLAYER_SPECIALIZATION_CHANGED" or event == "ACTIVE_PLAYER_SPECIALIZATION_CHANGED" then
+		if Feature._enabled and NS.IsMonkResourceCastBarEnabled and NS.IsMonkResourceCastBarEnabled() then QueueApply() end
 		return
 	end
 

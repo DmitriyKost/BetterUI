@@ -19,6 +19,60 @@ local function Public(value)
 	return value
 end
 
+local labelFonts = {}
+local effectHooks = setmetatable({}, { __mode = "k" })
+local textVisibility = setmetatable({}, { __mode = "k" })
+function NS.StylePersonalResourceLabels(bar, kind)
+	local db = _G.BetterUIDB or NS.DB or {}
+	local health = kind == "health"
+	local prefix = health and "personalResourceHealth" or "personalResourcePower"
+	local size = math.max(8, math.min(24, tonumber(db[prefix .. "FontSize"]) or 12))
+	local alignment = db[prefix .. "TextAlignment"]
+	if alignment ~= "LEFT" and alignment ~= "CENTER" then alignment = "RIGHT" end
+	local value, percent = db[prefix .. "ShowValue"] ~= false, db[prefix .. "ShowPercent"] == true
+	local base = _G.SystemFont_NamePlateCastBar or _G.GameFontHighlightSmall
+	local font = labelFonts[size]
+	if not font and base and base.GetFontObjectForAlphabet and CreateFontFamily then
+		local definitions = {}
+		for _, alphabet in ipairs({ "roman", "russian", "korean", "simplifiedchinese", "traditionalchinese" }) do
+			local member = base:GetFontObjectForAlphabet(alphabet)
+			if member then
+				local file = member:GetFont()
+				definitions[#definitions + 1] = { alphabet = alphabet, file = file, height = size, flags = "OUTLINE" }
+			end
+		end
+		font = CreateFontFamily("BetterUIResourceText" .. size, definitions)
+		labelFonts[size] = font
+	end
+	for _, key in ipairs({ "TextString", "LeftText", "RightText" }) do
+		local text = bar[key]
+		if text and not (text.IsForbidden and text:IsForbidden()) then
+			if font then text:SetFontObject(font) else
+				if base then text:SetFontObject(base) end
+				text:SetTextHeight(size)
+			end
+			text:SetShadowOffset(0, 0); text:SetTextColor(1, 1, 1, 1)
+			text:SetJustifyH(alignment); text:SetJustifyV("MIDDLE")
+			text:ClearAllPoints()
+			-- Native left/right labels carry percent/value respectively. Reserve
+			-- separate half-width cells when both are selected; never measure or
+			-- concatenate their potentially restricted rendered text in Lua.
+			if value and percent and key ~= "TextString" then
+				if key == "LeftText" then
+					text:SetPoint("TOPLEFT", bar, "TOPLEFT", 4, 0)
+					text:SetPoint("BOTTOMRIGHT", bar, "BOTTOM", -2, 0)
+				else
+					text:SetPoint("TOPLEFT", bar, "TOP", 2, 0)
+					text:SetPoint("BOTTOMRIGHT", bar, "BOTTOMRIGHT", -4, 0)
+				end
+			else
+				text:SetPoint("TOPLEFT", bar, "TOPLEFT", 4, 0)
+				text:SetPoint("BOTTOMRIGHT", bar, "BOTTOMRIGHT", -4, 0)
+			end
+		end
+	end
+end
+
 local function SnapshotTexture(texture)
 	local atlas, asset = Public(texture:GetAtlas()), Public(texture:GetTexture())
 	if not atlas and not asset then return nil end
@@ -51,10 +105,49 @@ local function StyleFont(text, state, visible)
 		state.fonts[text] = {
 			object = object, path = Public(path), size = Public(size), flags = Public(flags),
 			color = color, shadowX = shadowX, shadowY = shadowY,
-			justifyH = text:GetJustifyH(), justifyV = text:GetJustifyV(), alpha = text:GetAlpha(),
+			justifyH = text:GetJustifyH(), justifyV = text:GetJustifyV(), alpha = Public(text:GetAlpha()) or 1,
 		}
+		local points
+		if text.GetNumPoints then
+			local count = Public(text:GetNumPoints())
+			if type(count) == "number" and count <= 8 then
+				points = {}
+				for index = 1, count do
+					local point = { text:GetPoint(index) }
+					for field = 1, 5 do if issecretvalue and issecretvalue(point[field]) then points = nil; break end end
+					if not points then break end
+					points[#points + 1] = point
+				end
+			end
+		end
+		state.fonts[text].points = points
+		local saved = state.fonts[text]
+		local wasHooked = textVisibility[text] ~= nil
+		textVisibility[text] = { state = state, saved = saved }
+		if not wasHooked then
+			local function EnforceVisibility()
+				local binding = textVisibility[text]
+				local current = binding.saved
+				if not binding.state.active or current.settingAlpha then return end
+				current.settingAlpha = true
+				text:SetAlpha(current.visible and current.alpha or 0)
+				current.settingAlpha = nil
+			end
+			for _, method in ipairs({ "Show", "SetShown", "SetAlphaFromBoolean", "SetFontObject", "SetTextColor", "SetVertexColor" }) do
+				if text[method] then hooksecurefunc(text, method, EnforceVisibility) end
+			end
+			hooksecurefunc(text, "SetAlpha", function(_, alpha)
+				local binding = textVisibility[text]
+				local current = binding.saved
+				if not binding.state.active or current.settingAlpha then return end
+				local readable = Public(alpha)
+				if type(readable) == "number" then current.alpha = readable end
+				EnforceVisibility()
+			end)
+		end
 	end
 	local saved = state.fonts[text]
+	saved.visible = visible
 	local object = _G.SystemFont_NamePlateCastBar or _G.GameFontHighlightSmall
 	if object then text:SetFontObject(object) end
 	text:SetTextHeight(saved.size or 10)
@@ -62,7 +155,9 @@ local function StyleFont(text, state, visible)
 	text:SetJustifyV(saved.justifyV)
 	text:SetShadowOffset(0, 0)
 	text:SetTextColor(1, 1, 1, 1)
+	saved.settingAlpha = true
 	text:SetAlpha(visible and saved.alpha or 0)
+	saved.settingAlpha = nil
 end
 
 local function TintHealth(bar, state)
@@ -106,7 +201,8 @@ local function Flatten(bar, state)
 	end
 	-- Do not replace an asset we cannot safely restore.
 	if state.asset then
-		texture:SetTexture(state.smoothFill and SMOOTH_TEXTURE or "Interface\\Buttons\\WHITE8X8")
+		local asset = state.smoothFill and SMOOTH_TEXTURE or "Interface\\Buttons\\WHITE8X8"
+		texture:SetTexture(NS.BarAppearance and NS.BarAppearance:Texture(asset) or asset)
 		texture:SetTexCoord(0, 1, 0, 1)
 	end
 	TintHealth(bar, state)
@@ -119,6 +215,7 @@ local function RestoreBar(bar, state)
 	if state.texture then RestoreTexture(state.texture, state.asset) end
 	if state.texture and state.nativeColor then state.texture:SetVertexColor(unpack(state.nativeColor)) end
 	for region, alpha in pairs(state.backgrounds) do region:SetAlpha(alpha) end
+	for region, alpha in pairs(state.effects or {}) do region:SetAlpha(alpha) end
 	for text, saved in pairs(state.fonts) do
 		if saved.object then text:SetFontObject(saved.object)
 		elseif saved.path and saved.size then text:SetFont(saved.path, saved.size, saved.flags) end
@@ -128,10 +225,15 @@ local function RestoreBar(bar, state)
 		text:SetShadowOffset(saved.shadowX, saved.shadowY)
 		text:SetTextColor(unpack(saved.color))
 		text:SetAlpha(saved.alpha)
+		if saved.points then
+			text:ClearAllPoints()
+			for _, point in ipairs(saved.points) do text:SetPoint(unpack(point, 1, 5)) end
+		end
 	end
 	state.texture, state.asset = nil, nil
 	state.nativeColor, state.classColored = nil, false
 	state.backgrounds, state.fonts = {}, {}
+	state.effects = {}
 end
 
 local function StyleBar(bar, kind, suppressed)
@@ -177,6 +279,21 @@ local function StyleBar(bar, kind, suppressed)
 		end)
 	end
 	state.active = true
+	state.effects = state.effects or {}
+	local effect = bar.FullPowerFrame
+	if effect and not (effect.IsForbidden and effect:IsForbidden()) then
+		if state.effects[effect] == nil then state.effects[effect] = Public(effect:GetAlpha()) or 1 end
+		if not effectHooks[effect] then
+			effectHooks[effect] = true
+			hooksecurefunc(effect, "SetAlpha", function(_, alpha)
+				if not state.active or state.settingEffect then return end
+				local readable = Public(alpha)
+				if type(readable) == "number" then state.effects[effect] = readable end
+				state.settingEffect = true; effect:SetAlpha(0); state.settingEffect = nil
+			end)
+		end
+		state.settingEffect = true; effect:SetAlpha(0); state.settingEffect = nil
+	end
 	state.classColored = kind == "health"
 	state.smoothFill = kind == "health" or kind == "power"
 	SetBarSuppressed(bar, state, suppressed == true)
@@ -212,9 +329,13 @@ local function StyleBar(bar, kind, suppressed)
 		valueVisible = db.personalResourcePowerShowValue ~= false
 		percentVisible = db.personalResourcePowerShowPercent == true
 	end
-	StyleFont(bar.TextString, state, valueVisible)
+	-- PRD requests native numeric+percentage output into RightText/LeftText.
+	-- TextString is the alternate single-label path and can retain an initial
+	-- percentage (notably at full power on login). Never render both paths.
+	StyleFont(bar.TextString, state, false)
 	StyleFont(bar.RightText, state, valueVisible)
 	StyleFont(bar.LeftText, state, percentVisible)
+	NS.StylePersonalResourceLabels(bar, kind)
 	state.background:Show()
 	state.chrome:Show()
 end
@@ -230,8 +351,9 @@ local function GetDruidResourceState(prd)
 end
 
 local function ShouldSuppressDruidPower(prd)
-	local isDruid, specID, lunarPower, primaryPower = GetDruidResourceState(prd)
-	return isDruid and (specID ~= 102 or lunarPower == nil or primaryPower ~= lunarPower)
+	-- Native UnitPowerType/PowerBar follows Cat Energy, Bear Rage and Balance
+	-- Astral Power. Do not suppress the current primary resource by spec/form.
+	return false
 end
 
 local function ShouldSuppressDruidAlternate(prd)

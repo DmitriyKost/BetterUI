@@ -10,6 +10,7 @@ local chunk = source:sub(first, last - 1)
 
 local secret = {}
 local env = setmetatable({
+	NS = {},
 	CAST_FILL_TEXTURE = "flat",
 	Scrub = function(value)
 		if value == secret then return nil end

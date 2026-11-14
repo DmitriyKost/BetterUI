@@ -242,6 +242,7 @@ local function CreateDebuffDisplay(frame, options)
 			button.Duration:SetPoint(options.durationPoint, button.Icon, options.durationRelativePoint)
 			button.TempEnchantBorder:Hide()
 			button.Symbol:Hide()
+			if NS.AuraIconStyle then NS.AuraIconStyle:Style(button, button.Icon, true) end
 			button:SetIcon(button.Icon)
 			button:SetApplicationCount(button.Count)
 			if options.duration then

@@ -143,12 +143,20 @@ local function ApplyGeometry(target)
 	end
 
 	local width, height = GetDesiredAppearance()
+	local monkLayout = target == state.display and NS.GetMonkResourceLayout and NS.GetMonkResourceLayout()
+	if monkLayout then width, height = monkLayout.width, monkLayout.resourceHeight end
 
 	if target:GetWidth() ~= width or target:GetHeight() ~= height then
 		target:SetSize(width, height)
 	end
 
 	local point, relativeTo, relativePoint, x, y = target:GetPoint(1)
+	if monkLayout then
+		if point ~= "TOP" or relativeTo ~= monkLayout.host or relativePoint ~= "TOP" or x ~= 0 or y ~= 0 then
+			target:ClearAllPoints(); target:SetPoint("TOP", monkLayout.host, "TOP", 0, 0)
+		end
+		return
+	end
 
 	if point == "BOTTOM" and relativeTo == parent and relativePoint == "BOTTOM" and x == 0 and y == 0 then
 		return
@@ -232,7 +240,7 @@ local function EnsureDisplay(target)
 		state.display = CreateFrame("StatusBar", nil, target:GetParent())
 	end
 
-	state.display:SetStatusBarTexture("Interface\\Buttons\\WHITE8X8")
+	state.display:SetStatusBarTexture(NS.BarAppearance and NS.BarAppearance:Texture("Interface\\Buttons\\WHITE8X8") or "Interface\\Buttons\\WHITE8X8")
 
 	if state.fillShade then
 		state.fillShade:Hide()
@@ -317,7 +325,10 @@ local function ApplyStaggerColor(display, ratio)
 	end
 
 	if color then
-		display:SetStatusBarColor(color.r, color.g, color.b, 1)
+		local key = color == STAGGER_COLORS.red and "MONK_STAGGER_RED"
+			or color == STAGGER_COLORS.yellow and "MONK_STAGGER_YELLOW" or "MONK_STAGGER_GREEN"
+		local custom = NS.BarAppearance and NS.BarAppearance:Color(key)
+		if custom then display:SetStatusBarColor(unpack(custom)) else display:SetStatusBarColor(color.r, color.g, color.b, 1) end
 	end
 end
 

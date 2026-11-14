@@ -41,14 +41,19 @@ local defaults = {
 	partyOffensiveOffsetX = 0,
 	partyOffensiveOffsetY = 0,
 	enableStaggerBar = false,
-	enableManaTeaBar = false,
 	enableBladeFlurryBar = false,
+	monkResourceCastBar = false,
+	monkResourceCastBarHeight = 10,
+	monkResourceCastBarFontSize = 12,
 	bladeFlurryBarHeight = 10,
+	bladeFlurryBarFontSize = 12,
+	bladeFlurryBarTextAlignment = "RIGHT",
+	personalResourceEnergyBelowSegments = false,
+	personalResourceHealthFontSize = 12,
+	personalResourcePowerFontSize = 12,
+	personalResourceHealthTextAlignment = "RIGHT",
+	personalResourcePowerTextAlignment = "RIGHT",
 	enableMaelstromWeaponBar = false,
-	manaTeaBarWidth = 200,
-	manaTeaBarHeight = 14,
-	manaTeaBarFontSize = 12,
-	manaTeaBarOffsetY = 0,
 	staggerBarWidth = 200,
 	staggerBarHeight = 14,
 	staggerBarFontSize = 12,
@@ -68,10 +73,14 @@ local defaults = {
 	personalResourcePowerShowPercent = false,
 	enableHealthBar = false,
 	enableUnitFrames = false,
+	barTextureStyle = "default",
+	barResourceColors = {},
+	hideStanceBar = false,
 	unitFramesPartyTextMode = "name",
 	enablePlayerAuraBlacklist = false,
 	enableChatStyle = false,
 	chatFont = "default",
+	chatHideScrollBar = false,
 	enablePlayerAuraTooltip = false,
 	enableSocialFriendClassColors = false,
 	socialFriendClassIcons = false,
@@ -111,8 +120,10 @@ local defaults = {
 
 	enablePerformanceMonitor = false,
 	enablePlayerCastBar = false,
+	editModeHighlightOpacity = 100,
 	playerCastBarWidth = 240,
 	playerCastBarHeight = 18,
+	playerCastBarFontSize = 12,
 	enableBossAbilities = false,
 	bossAbilitiesBarColor = { r = 0.70, g = 0.18, b = 0.16 },
 	enableDamageMeter = false,
@@ -129,6 +140,16 @@ local defaults = {
 	cooldownManagerWindwalkerHotJS = true,
 	cooldownManagerWindwalkerHitCombo = true,
 	cooldownManagerOutlawRollTheBones = false,
+	squareCooldownIcons = false,
+	squareCooldownIconBorders = false,
+	squareAuraIcons = false,
+	cooldownManagerCenterEssentialRows = false,
+	cooldownManagerCenterUtilityRows = false,
+	cooldownManagerCenterBuffRows = false,
+	cooldownManagerOpportunityGlow = false,
+	cooldownManagerRTBTripleSound = false,
+	cooldownManagerRTBJackpotSound = false,
+	cooldownManagerRTBSoundVolume = 100,
 	cooldownManagerPowerInfusion = true,
 	cooldownManagerBloodlustLockout = true,
 	cooldownManagerBattleRes = true,
@@ -215,8 +236,8 @@ end
 
 local CHARACTER_ENABLE_KEYS = {
 	enableStaggerBar = true, enableChiBar = true, enableComboPointBar = true,
-	enableManaTeaBar = true,
 	enableBladeFlurryBar = true,
+	monkResourceCastBar = true,
 	enableMaelstromWeaponBar = true,
 	enableClassResourceBar = true, enablePersonalResourceBars = true,
 	enableCooldownManager = true, enableGeneralUtility = true, enableSpellHistory = true,
@@ -230,8 +251,8 @@ local CHARACTER_PREFIXES = {
 	"staggerBar", "chiBar", "comboPointBar", "classResourceBar", "segmentedResourceBar",
 	"personalResource", "cooldownManager", "generalUtility", "spellHistory", "roguePoison", "totemFrame",
 	"dungeonPrep",
-	"manaTeaBar",
 	"bladeFlurryBar",
+	"monkResourceCastBar",
 	"customUtility",
 	"talentReminder",
 }
@@ -403,6 +424,17 @@ f:SetScript("OnEvent", function(_, event, addon)
 	end
 
 	_G.BetterUIDB = _G.BetterUIDB or {}
+	-- Removed Mana Tea presentation: clear legacy account, character and
+	-- migration seeds before routing/default initialization can revive it.
+	local function RemoveRetiredTea(settings)
+		if type(settings) ~= "table" then return end
+		for _, key in ipairs({ "enableManaTeaBar", "manaTeaBarWidth", "manaTeaBarHeight", "manaTeaBarFontSize", "manaTeaBarOffsetY" }) do
+			rawset(settings, key, nil)
+		end
+	end
+	RemoveRetiredTea(_G.BetterUIDB)
+	RemoveRetiredTea(_G.BetterUIDB.characterDefaults)
+	RemoveRetiredTea(_G.BetterUICharDB)
 	InitializeCharacterSettings(_G.BetterUIDB)
 	_G.BetterUIDB.playerCastBarDisableGlowAnimations = nil
 	-- Retired standalone CDM tracker; leave native aura tracking untouched.
@@ -459,13 +491,14 @@ function NS.ApplySettings()
 	end
 
 	ApplyFeature("StaggerBar", db.enableStaggerBar)
-	ApplyFeature("ManaTeaBar", db.enableManaTeaBar)
 	ApplyFeature("BladeFlurryBar", db.enableBladeFlurryBar)
 	ApplyFeature("MaelstromWeaponBar", db.enableMaelstromWeaponBar)
 	ApplyFeature("ChiBar", db.enableChiBar)
 	ApplyFeature("ComboPointBar", db.enableComboPointBar)
 	ApplyFeature("ClassResourceBar", db.enableClassResourceBar)
 	ApplyFeature("PersonalResourceBars", db.enablePersonalResourceBars)
+	ApplyFeature("EnergyResourceLayout", db.enablePersonalResourceBars and db.personalResourceEnergyBelowSegments)
+	ApplyFeature("StanceBarHider", db.hideStanceBar)
 	ApplyFeature("HealthBar", db.enableHealthBar)
 	ApplyFeature("UnitFrames", db.enableUnitFrames)
 	ApplyFeature("PartyDefensives", db.enablePartyDefensives)
@@ -480,10 +513,14 @@ function NS.ApplySettings()
 	ApplyFeature("RoguePoisonReminder", db.enableRoguePoisonReminder)
 	ApplyFeature("Performance", db.enablePerformanceMonitor)
 	ApplyFeature("SpellHistory", db.enableSpellHistory)
-	ApplyFeature("PlayerCastBar", db.enablePlayerCastBar)
+	ApplyFeature("PlayerCastBar", db.enablePlayerCastBar or (NS.IsMonkResourceCastBarEnabled and NS.IsMonkResourceCastBarEnabled()))
 	ApplyFeature("BossAbilities", db.enableBossAbilities)
 	ApplyFeature("DamageMeter", db.enableDamageMeter)
 	ApplyFeature("TotemFrame", db.enableTotemFrame)
+	ApplyFeature("SquareCooldownIcons", db.squareCooldownIcons)
+	ApplyFeature("SquareAuraIcons", db.squareAuraIcons)
+	ApplyFeature("CooldownRowAlignment", db.enableCooldownManager and
+		(db.cooldownManagerCenterEssentialRows or db.cooldownManagerCenterUtilityRows or db.cooldownManagerCenterBuffRows))
 	ApplyFeature("CooldownManager", db.enableCooldownManager)
 	ApplyFeature("GeneralUtility", db.enableGeneralUtility)
 	ApplyFeature("CustomUtility", db.enableCustomUtility)

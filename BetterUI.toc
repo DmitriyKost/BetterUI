@@ -9,20 +9,27 @@
 ## X-BetterUI-Character-Settings: 1
 
 Core.lua
+BarAppearance.lua
+EditModeStyle.lua
+SquareCooldownIcons.lua
+CooldownRowAlignment.lua
 ConfigSharing.lua
 ConfigSharingUI.lua
 Settings.lua
 TalkingHead.lua
 Cinematics.lua
 PersonalResourceDisplay.lua
+SquareAuraIcons.lua
+TargetAuraStyle.lua
 PersonalResourceBars.lua
 StaggerBar.lua
-ManaTeaBar.lua
 MaelstromWeaponBar.lua
 ClassResourceBars.lua
+EnergyResourceLayout.lua
 BladeFlurryBar.lua
 BlackOxStatueRemoval.lua
 ReminderStyle.lua
+BarAppearanceSettings.lua
 RoguePoisonReminder.lua
 DungeonPreparation.lua
 TalentReminders.lua
@@ -37,6 +44,7 @@ SocialFriends.lua
 ChatStyle.lua
 Performance.lua
 SpellHistory.lua
+MonkResourceCastBar.lua
 PlayerCastBar.lua
 BossAbilities.lua
 DamageMeter.lua
@@ -46,9 +54,11 @@ ActionBarMacroTextHider.lua
 CharSecondaryStatRatings.lua
 CharacterEquipmentAudit.lua
 ActionBarClickThrough.lua
+StanceBarHider.lua
 MerchantAssistant.lua
 MythicPlusTweaks.lua
 ObjectiveTracker.lua
+RollTheBonesSound.lua
 CooldownManager.lua
 CustomUtility.lua
 BetterBlizzPlatesCompat.lua

@@ -108,13 +108,13 @@ assert(feature.entries[1].spellID == 441776 and feature.icons[1].comboText.nativ
 charged = { 1 }; Sent("utility", 408); Done("utility", 408)
 assert(feature.icons[1].comboText.nativeNumber == 7, "Non-damaging finisher consumed a supercharge")
 charged = nil; points = secret; Sent("private", 2098); Done("private", 2098)
-assert(feature.entries[1].comboPointsUnknown and feature.icons[1].comboText.text == "?")
+assert(feature.entries[1].comboPointsUnknown and feature.icons[1].comboText.text == "" and not feature.icons[1].comboText.shown)
 points, auraRestricted = 5, true; Sent("privateAura", 2098); Done("privateAura", 2098)
-assert(feature.icons[1].comboText.text == "?", "Restricted tier state was guessed or queried")
+assert(feature.icons[1].comboText.text == "" and not feature.icons[1].comboText.shown, "Restricted tier state was guessed or displayed")
 points = 7; Sent("irrelevantTier", 2098); Done("irrelevantTier", 2098)
 assert(feature.icons[1].comboText.nativeNumber == 7, "A tier query blocked an already-maximum baseline")
 auraRestricted, points = false, 7; charged = secret; Sent("privateCharges", 2098); Done("privateCharges", 2098)
-assert(feature.icons[1].comboText.text == "?"); charged = nil
+assert(feature.icons[1].comboText.text == "" and not feature.icons[1].comboText.shown); charged = nil
 local count = #feature.entries
 Sent("failed", 1005); Done("failed", 1005, "UNIT_SPELLCAST_FAILED")
 assert(#feature.entries == count and feature.pendingCasts.failed == nil)

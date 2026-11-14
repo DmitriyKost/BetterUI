@@ -385,7 +385,7 @@ function Feature:Refresh()
 				slot.timeText:Hide()
 			end
 			if entry.comboPointsUnknown then
-				slot.comboText:SetText("?"); slot.comboText:Show()
+				slot.comboText:SetText(""); slot.comboText:Hide()
 			elseif entry.hasComboPointCost == true then
 				-- Native formatting accepts secret numeric inputs. Do not read
 				-- back, stringify, compare or calculate with the rendered count.

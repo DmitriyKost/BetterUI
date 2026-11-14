@@ -22,7 +22,7 @@ local function Object(parent)
 	function o:Show() self.shown = true end
 	function o:Hide() self.shown = false end
 	function o:SetShown(v) self.shown = v end
-	function o:SetUnit(unit) self.unit = unit end
+	function o:SetUnit(unit) assert(type(unit) == 'string', 'Native AuraContainer requires a string unit'); self.unit = unit end
 	function o:SetMinMaxValues(low, high)
 		self.low, self.high = low, high; self.rangeWrites = (self.rangeWrites or 0) + 1
 	end
@@ -122,7 +122,7 @@ driver.event(driver, "PLAYER_SPECIALIZATION_CHANGED", "player")
 driver.event(driver, "ACTIVE_PLAYER_SPECIALIZATION_CHANGED")
 assert(host.alpha == 0 and #callbacks == 1)
 spec = 264; Drain()
-assert(not host.shown and not container.enabled and container.unit == nil, "Enhancement display remained active in Restoration")
+assert(not host.shown and not container.enabled and container.unit == 'player', "Enhancement display remained active in Restoration")
 driver.event(driver, "ACTIVE_PLAYER_SPECIALIZATION_CHANGED"); spec = 263; Drain()
 assert(host.shown and host.alpha == 1 and container.enabled)
 driver.event(driver, "PLAYER_SPECIALIZATION_CHANGED", secret); spec = 264; Drain()

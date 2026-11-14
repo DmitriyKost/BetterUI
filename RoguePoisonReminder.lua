@@ -9,6 +9,17 @@ local Style = NS.ReminderStyle
 local WARNING_THRESHOLD = 5 * 60
 
 local function WarningThreshold()
+	-- The long duration is a preparation requirement, not an in-run warning.
+	-- Latch the start event because the active-key getter may update later.
+	if Feature.challengeModeStarted then return WARNING_THRESHOLD end
+	if C_ChallengeMode and C_ChallengeMode.IsChallengeModeActive then
+		local active = C_ChallengeMode.IsChallengeModeActive()
+		if (issecretvalue and issecretvalue(active)) or active == true then return WARNING_THRESHOLD end
+	end
+	if IsEncounterInProgress then
+		local active = IsEncounterInProgress()
+		if (issecretvalue and issecretvalue(active)) or active == true then return WARNING_THRESHOLD end
+	end
 	if IsInInstance then
 		local inside, kind = IsInInstance()
 		if not (issecretvalue and (issecretvalue(inside) or issecretvalue(kind))) and inside == true and kind == "party" then
@@ -555,6 +566,10 @@ end
 local EventFrame = CreateFrame("Frame")
 EventFrame:RegisterEvent("PLAYER_LOGIN")
 EventFrame:RegisterEvent("PLAYER_ENTERING_WORLD")
+EventFrame:RegisterEvent("CHALLENGE_MODE_START")
+EventFrame:RegisterEvent("CHALLENGE_MODE_RESET")
+EventFrame:RegisterEvent("ENCOUNTER_START")
+EventFrame:RegisterEvent("ENCOUNTER_END")
 EventFrame:RegisterEvent("PLAYER_REGEN_ENABLED")
 EventFrame:RegisterEvent("PLAYER_SPECIALIZATION_CHANGED")
 EventFrame:RegisterEvent("SPELLS_CHANGED")
@@ -565,6 +580,8 @@ EventFrame:SetScript("OnEvent", function(_, event, unit)
 	if not IsRogue() then
 		return
 	end
+	if event == "CHALLENGE_MODE_START" then Feature.challengeModeStarted = true end
+	if event == "CHALLENGE_MODE_RESET" or event == "PLAYER_ENTERING_WORLD" then Feature.challengeModeStarted = nil end
 	if event == "AURA_DATA_PROVIDER_SWITCH" then
 		Feature.auraDataRestricted = not unit
 	end

@@ -51,6 +51,7 @@ local function Object(parent)
 end
 local feature = { _enabled = true }
 local env = setmetatable({
+	NS = {},
 	Feature = feature, BORDER_PIXELS = 4, CAST_FILL_TEXTURE = "flat", ABSORB_COLOR = { 0.65, 0.85, 1, 0.65 }, HEAL_ABSORB_COLOR = { 0.7, 0.18, 0.16, 0.65 },
 	Scrub = function(value) if value ~= secretNumber and value ~= secretBool then return value end end,
 	UnitHealthMax = function(unit) assert(unit == "player" or unit == "party1"); return hp end,

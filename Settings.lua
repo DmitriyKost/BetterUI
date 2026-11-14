@@ -330,7 +330,7 @@ local SETTINGS_GROUPS = {
 	},
 	{
 		title = "Frames & Visuals",
-		sections = { "unitFrames", "partyDefensives", "partyOffensives", "playerCastBar", "bossAbilities", "damageMeter", "objectiveTracker", "totemFrame", "chat", "actionBars", "social" },
+		sections = { "unitFrames", "barAppearance", "editMode", "partyDefensives", "partyOffensives", "playerCastBar", "bossAbilities", "damageMeter", "objectiveTracker", "totemFrame", "chat", "actionBars", "social" },
 	},
 	{
 		title = "Combat & Tracking",
@@ -338,7 +338,7 @@ local SETTINGS_GROUPS = {
 	},
 	{
 		title = "Personal Resources & Class Tools",
-		sections = { "continuousResources", "segmentedResources", "brewmaster", "manaTea", "bladeFlurry", "rogue" },
+		sections = { "continuousResources", "segmentedResources", "monkCastBar", "brewmaster", "bladeFlurry", "rogue" },
 	},
 	{
 		title = "Character & Utility",
@@ -523,7 +523,7 @@ local function BuildPanelUI(panel)
 	do
 		local section = CreateCollapsibleSection(panel, root, "chat", "Chat")
 		local content, y = section.Content, -4
-		local RefreshFont
+		local RefreshFont, hideScrollBar
 		panel._buiChecks[#panel._buiChecks + 1] = CreateCheckbox(content, "Style chat windows",
 			"Styles normal chat and character/Battle.net pop-out whispers with charcoal panels, flat tabs and BetterUI fonts. Preserves message colors, text size, routing, docking and input behavior. Turning this off reloads the UI to restore Blizzard's fonts safely.",
 			"enableChatStyle", y, 16, function()
@@ -548,10 +548,15 @@ local function BuildPanelUI(panel)
 		RefreshFont = function()
 			button:SetText(NS.Features.ChatStyle:GetFontLabel())
 			button:SetEnabled((NS.DB or BetterUIDB or {}).enableChatStyle == true)
+			if hideScrollBar then
+				SetCheckboxEnabled(hideScrollBar, (NS.DB or BetterUIDB or {}).enableChatStyle == true)
+				hideScrollBar:SetChecked((NS.DB or BetterUIDB or {}).chatHideScrollBar == true)
+			end
 		end
 		button:SetScript("OnClick", function(self)
 			MenuUtil.CreateContextMenu(self, function(_, menu)
 				menu:CreateTitle("Blizzard fonts")
+				if menu.SetTag then menu:SetTag("MENU_BETTERUI_CHAT_FONT") end
 				for _, choice in ipairs(NS.Features.ChatStyle:GetFontChoices()) do
 					local key = choice.key
 					menu:CreateRadio(choice.name, function() return NS.Features.ChatStyle:GetFontKey() == key end, function()
@@ -565,6 +570,12 @@ local function BuildPanelUI(panel)
 		panel._buiRefreshChatEnabledState = RefreshFont
 		RefreshFont()
 		y = ResourceNote(content, "Uses bundled fonts with native language fallbacks. Size is unchanged; font changes wait until combat ends. Decorative fonts may be harder to read at small sizes.", y - 52, 44)
+		hideScrollBar = CreateCheckbox(content, "Hide chat scrollbar",
+			"Hides scrollbar visuals in styled chat and pop-out whispers. Mouse-wheel scrolling and the jump-to-bottom button remain native. Uncheck to restore the slider for long conversations; no reload needed.",
+			"chatHideScrollBar", y, 16, function() NS.Features.ChatStyle:RefreshScrollbarSettings() end)
+		panel._buiChecks[#panel._buiChecks + 1] = hideScrollBar
+		RefreshFont()
+		y = y - 32
 		section:SetContentHeight(-y + 4)
 	end
 
@@ -577,8 +588,8 @@ local function BuildPanelUI(panel)
 		local definitions = {
 			{ "enablePersonalResourceBars", "Enable personal bar styling", "Styles Blizzard's Personal Resource Display (PRD) below your character. Enabling this shows the selected bars once; later visibility choices in Edit Mode are respected." },
 			{ "personalResourceHealth", "Style health bar", "Class-colored health with native heal/absorb predictions. Unchecking restores Blizzard's appearance; use Edit Mode to hide the bar." },
-			{ "personalResourcePower", class == "DRUID" and "Style Astral Power (Balance only)" or "Style primary power bar", class == "DRUID"
-				and "While selected, PRD shows Astral Power in Balance only; other spec/form resources stay on the player frame. Unchecking restores Blizzard's native power bar, including its form visibility."
+			{ "personalResourcePower", "Style primary power bar", class == "DRUID"
+				and "Styles the current primary resource, including Cat Energy, Bear Rage and Balance Astral Power. Unchecking restores Blizzard's native power bar."
 				or "Styles native continuous power such as Maelstrom, Insanity, Mana or Energy. Unchecking restores native styling. Use Edit Mode to hide the bar." },
 		}
 		if class == "MONK" or class == "PRIEST" or class == "EVOKER" or class == "DEMONHUNTER" then
@@ -599,6 +610,14 @@ local function BuildPanelUI(panel)
 			end)
 			y = y - 32
 		end
+		local energyCheck
+		do
+			energyCheck = CreateCheckbox(content, "Bottom-aligned primary resource; hide duplicate player power",
+				"Uses the same lower row for Energy, Fury, Rage, Focus, Mana, Astral Power and other primary resources. Follows form/spec changes and hides duplicate power on the styled Player frame. Secondary Mana remains when it is a different resource. Enable segmented resources separately; hidden PRD bars are not forced visible.",
+				"personalResourceEnergyBelowSegments", y, 32)
+			panel._buiChecks[#panel._buiChecks + 1] = energyCheck
+			y = y - 32
+		end
 		local editModeButton = CreateFrame("Button", nil, content, "UIPanelButtonTemplate")
 		editModeButton:SetPoint("TOPLEFT", 345, -4)
 		editModeButton:SetSize(150, 22)
@@ -609,7 +628,7 @@ local function BuildPanelUI(panel)
 		end)
 		y = ResourceNote(content, ResourceScopeNote() .. " Show/hide, combat visibility, position and scale are controlled in Blizzard Edit Mode.", y)
 		if class == "DRUID" then
-			y = ResourceNote(content, "With Astral Power styling enabled: Mana stays on the player frame; Cat, Bear, Travel and other specs hide continuous PRD bars. Combo Points are configured below.", y, 44)
+			y = ResourceNote(content, "PRD follows your current resource: Cat Energy, Bear Rage or Balance Astral Power. Balance can retain secondary Mana on the player frame. The bottom-aligned layout uses the same position across forms.", y, 44)
 		end
 		y = ResourceHeading(content, "Text", y - 4)
 		for index, spec in ipairs({
@@ -625,6 +644,40 @@ local function BuildPanelUI(panel)
 			if column == 1 then y = y - 32 end
 		end
 		y = ResourceNote(content, "Requires Blizzard's Show Bar Text option. Turn off both choices to hide a bar's text.", y)
+		local textOptions = {}
+		local function ApplyTextOptions()
+			local feature = NS.Features.PersonalResourceBars
+			if feature and NS.DB.enablePersonalResourceBars then feature:Enable() end
+			local energy = NS.Features.EnergyResourceLayout
+			if energy and energy.RefreshText then energy:RefreshText() end
+			if NS.QueuePRDEnergyLayout then NS.QueuePRDEnergyLayout() end
+		end
+		for _, definition in ipairs({ { "Health", "personalResourceHealth" }, { "Power", "personalResourcePower" } }) do
+			local label, prefix = definition[1], definition[2]
+			local slider = CreateResourceSlider(content, prefix .. "FontSize", label .. " text size", 8, 24, 12,
+				y - 14, ApplyTextOptions, { targeted = true })
+			y = y - 62
+			local button = CreateFrame("Button", nil, content, "UIPanelButtonTemplate")
+			button:SetSize(220, 24); button:SetPoint("TOPLEFT", 16, y)
+			button:SetScript("OnClick", function(self)
+				if InCombatLockdown() then return end
+				MenuUtil.CreateContextMenu(self, function(_, menu)
+					if menu.SetTag then menu:SetTag("MENU_BETTERUI_PRD_TEXT_ALIGNMENT") end
+					for _, option in ipairs({ { "LEFT", "Left" }, { "CENTER", "Center" }, { "RIGHT", "Right" } }) do
+						local value = option[1]
+						menu:CreateRadio(option[2], function() return (NS.DB[prefix .. "TextAlignment"] or "RIGHT") == value end,
+							function()
+								if InCombatLockdown() or not content:IsVisible() then return end
+								NS.DB[prefix .. "TextAlignment"] = value
+								ApplyTextOptions(); panel._buiRefreshPRDSizes()
+							end)
+					end
+				end)
+			end)
+			textOptions[#textOptions + 1] = { slider = slider, button = button, prefix = prefix, label = label }
+			y = y - 34
+		end
+		y = ResourceNote(content, "Text stays inside each bar with a 4-unit inset. With value and percentage both enabled, each gets its own half of the bar; alignment applies within each half. Power also controls the shared bottom resource bar.", y, 44)
 		y = ResourceHeading(content, "Size", y - 4)
 		local sizeNote
 		y, sizeNote = ResourceNote(content, "", y, 40)
@@ -648,6 +701,17 @@ local function BuildPanelUI(panel)
 			local db = _G.BetterUIDB or NS.DB or {}
 			local enabled = db.enablePersonalResourceBars == true
 			local enhancedStagger = class == "MONK" and db.enableStaggerBar == true
+			SetCheckboxEnabled(energyCheck, enabled and db.personalResourcePower ~= false)
+			for _, entry in ipairs(textOptions) do
+				local active = enabled and db[entry.prefix] ~= false
+				if entry.prefix == "personalResourcePower" then
+					active = enabled and (db.personalResourcePower ~= false or (components.personalResourceAltPower ~= nil
+						and db.personalResourceAltPower ~= false and not enhancedStagger))
+				end
+				entry.slider:RefreshResourceValue(active)
+				entry.button:SetEnabled(active)
+				entry.button:SetText(entry.label .. " text alignment: " .. (db[entry.prefix .. "TextAlignment"] or "RIGHT"):lower())
+			end
 			for key, check in pairs(components) do
 				if key ~= "enablePersonalResourceBars" then
 					SetCheckboxEnabled(check, enabled and not (key == "personalResourceAltPower" and enhancedStagger))
@@ -674,6 +738,41 @@ local function BuildPanelUI(panel)
 		section:SetContentHeight(-y + 4)
 	end
 
+	if UnitClassBase("player") == "MONK" then
+		local section = CreateCollapsibleSection(panel, root, "monkCastBar", "Monk: Resource Cast Bar")
+		local content, y = section.Content, -4
+		local function Apply()
+			local feature = NS.Features.PlayerCastBar
+			if feature and feature.RefreshSettings then feature:RefreshSettings() end
+			if NS.RefreshMonkResourceLayout then NS.RefreshMonkResourceLayout() end
+			if panel._buiRefreshPlayerCastBarEnabledState then panel._buiRefreshPlayerCastBarEnabledState() end
+			if panel._buiRefreshStaggerEnabledState then panel._buiRefreshStaggerEnabledState() end
+		end
+		local check = CreateCheckbox(content, "Cast bar above personal resources (all Monk specs)",
+			"Moves the native player cast bar into the Blade Flurry-style resource slot, replacing its normal location. Preserves native cast/channel timing and restores its original position when disabled. Width follows Segmented Resources; changes defer in combat and Edit Mode.",
+			"monkResourceCastBar", y, nil, function()
+				if NS.DB.monkResourceCastBar and NS.EnsurePersonalResourceDisplay then NS.EnsurePersonalResourceDisplay({}) end
+				Apply(); panel._buiRefreshMonkCastBar()
+			end)
+		panel._buiChecks[#panel._buiChecks + 1] = check
+		y = ResourceNote(content, "Saved for this character. Works in Brewmaster, Mistweaver and Windwalker. Uses a shared resource layout with a consistent cast-bar slot across specs. The same native bar is moved, so there is no duplicate. Width follows Segmented Resources; spell name and time keep the player cast-bar font. Edit Mode temporarily restores the normal position.", y - 36, 64)
+		local width = CreateResourceSlider(content, "segmentedResourceBarWidth", "Width (shared with segmented resources)", 100, 400, 200, y - 14)
+		y = y - 62
+		local resourceHeight = CreateResourceSlider(content, "segmentedResourceBarHeight", "Chi / Stagger row height", 6, 30, 14, y - 14)
+		y = y - 62
+		local height = CreateResourceSlider(content, "monkResourceCastBarHeight", "Bar height", 6, 30, 10, y - 14, Apply, { targeted = true })
+		y = y - 62
+		local font = CreateResourceSlider(content, "monkResourceCastBarFontSize", "Cast text size", 8, 24, 12, y - 14, Apply, { targeted = true })
+		panel._buiRefreshMonkCastBar = function()
+			local shared = NS.IsMonkResourceLayoutSelected and NS.IsMonkResourceLayoutSelected() or NS.DB.monkResourceCastBar == true
+			width:RefreshResourceValue(shared)
+			resourceHeight:RefreshResourceValue(shared)
+			height:RefreshResourceValue(NS.DB.monkResourceCastBar == true)
+			font:RefreshResourceValue(NS.DB.monkResourceCastBar == true)
+		end
+		panel._buiRefreshMonkCastBar(); section:SetContentHeight(-y + 62)
+	end
+
 	if UnitClassBase("player") == "ROGUE" then
 		local section = CreateCollapsibleSection(panel, root, "bladeFlurry", "Outlaw: Blade Flurry")
 		local content, y = section.Content, -4
@@ -681,7 +780,7 @@ local function BuildPanelUI(panel)
 			local feature = NS.Features.BladeFlurryBar
 			if feature then if NS.DB.enableBladeFlurryBar then feature:Enable() else feature:Disable() end end
 		end
-		local check = CreateCheckbox(content, "Show Blade Flurry duration bar", "Outlaw only. Orange remaining-duration bar directly below segmented combo points. Blizzard renders the active buff and remaining time; hidden when inactive.", "enableBladeFlurryBar", y, nil, function()
+		local check = CreateCheckbox(content, "Show Blade Flurry duration bar", "Outlaw only. Orange remaining-duration bar directly above segmented combo points. Blizzard renders the active buff and remaining time; hidden when inactive.", "enableBladeFlurryBar", y, nil, function()
 			local feature = NS.Features.BladeFlurryBar
 			if NS.DB.enableBladeFlurryBar and feature then feature:RequestPrerequisites() end
 			Apply(); panel._buiRefreshBladeFlurry()
@@ -689,47 +788,43 @@ local function BuildPanelUI(panel)
 		panel._buiChecks[#panel._buiChecks + 1] = check
 		y = ResourceNote(content, "Saved for this character; Outlaw only. Width follows Segmented Resources. Follows PRD visibility and hides without Blade Flurry. Enabling requests the PRD master switch without revealing health or power bars.", y - 36, 48)
 		local height = CreateResourceSlider(content, "bladeFlurryBarHeight", "Bar height", 6, 30, 10, y - 14, Apply, { targeted = true })
-		panel._buiRefreshBladeFlurry = function() height:RefreshResourceValue(NS.DB.enableBladeFlurryBar == true) end
-		panel._buiRefreshBladeFlurry(); section:SetContentHeight(-y + 62)
-	end
-
-	if UnitClassBase("player") == "MONK" then
-		local section = CreateCollapsibleSection(panel, root, "manaTea", "Mistweaver: Mana Tea")
-		local content, y, sliders = section.Content, -4, {}
-		local function Apply()
-			local feature = NS.Features.ManaTeaBar
-			if feature then if NS.DB.enableManaTeaBar then feature:Enable() else feature:Disable() end end
-		end
-		local check = CreateCheckbox(content, "Show Mana Tea stacks as a bar", "Mistweaver only. Blizzard renders the actual buff stacks and count. Bottom-aligned inside the Personal Resource Display; no cooldown or cast-charge tracking.", "enableManaTeaBar", y, nil, function()
-			local feature = NS.Features.ManaTeaBar
-			if NS.DB.enableManaTeaBar and feature then feature:RequestPrerequisites() end
-			Apply(); panel._buiRefreshManaTea()
+		y = y - 62
+		local font = CreateResourceSlider(content, "bladeFlurryBarFontSize", "Countdown font size", 8, 24, 12, y - 14, Apply, { targeted = true })
+		y = y - 62
+		local alignment = CreateFrame("Button", nil, content, "UIPanelButtonTemplate")
+		alignment:SetSize(220, 24); alignment:SetPoint("TOPLEFT", 16, y)
+		alignment:SetScript("OnClick", function(self)
+			if InCombatLockdown() then return end
+			MenuUtil.CreateContextMenu(self, function(_, menu)
+				if menu.SetTag then menu:SetTag("MENU_BETTERUI_BLADE_FLURRY_ALIGNMENT") end
+				for _, option in ipairs({ { "LEFT", "Left" }, { "CENTER", "Center" }, { "RIGHT", "Right" } }) do
+					local value = option[1]
+					menu:CreateRadio(option[2], function() return (NS.DB.bladeFlurryBarTextAlignment or "RIGHT") == value end,
+						function()
+							if InCombatLockdown() or not content:IsVisible() then return end
+							NS.DB.bladeFlurryBarTextAlignment = value
+							Apply(); panel._buiRefreshBladeFlurry()
+						end)
+				end
+			end)
 		end)
-		panel._buiChecks[#panel._buiChecks + 1] = check
-		y = ResourceNote(content, "Saved for this character. Active in Mistweaver only; follows PRD visibility/position. Empty when no Mana Tea is active. Enabling requests the PRD master switch without forcing health or power bars on.", y - 36, 48)
-		local status = content:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
-		status:SetPoint("TOPLEFT", 16, y); status:SetPoint("RIGHT", -16, 0); status:SetHeight(34); status:SetJustifyH("LEFT")
-		y = y - 44
-		for _, item in ipairs({ { "manaTeaBarWidth", "Width", 100, 400, 200 }, { "manaTeaBarHeight", "Height", 6, 30, 14 },
-			{ "manaTeaBarFontSize", "Stack text size", 8, 24, 12 }, { "manaTeaBarOffsetY", "Bottom inset (upwards)", 0, 100, 0 } }) do
-			sliders[#sliders + 1] = CreateResourceSlider(content, item[1], item[2], item[3], item[4], item[5], y - 14, Apply, { targeted = true })
-			y = y - 56
+		panel._buiRefreshBladeFlurry = function()
+			height:RefreshResourceValue(NS.DB.enableBladeFlurryBar == true)
+			font:RefreshResourceValue(NS.DB.enableBladeFlurryBar == true)
+			alignment:SetEnabled(NS.DB.enableBladeFlurryBar == true)
+			alignment:SetText("Text alignment: " .. (NS.DB.bladeFlurryBarTextAlignment or "RIGHT"):lower())
 		end
-		panel._buiRefreshManaTea = function()
-			local feature = NS.Features.ManaTeaBar
-			status:SetText(feature and (feature.status or "Enable the bar to initialize it.") or "Restart WoW to load the new Mana Tea module.")
-			for _, slider in ipairs(sliders) do slider:RefreshResourceValue(NS.DB.enableManaTeaBar == true) end
-		end
-		panel._buiRefreshManaTea(); section:SetContentHeight(-y + 4)
+		panel._buiRefreshBladeFlurry(); section:SetContentHeight(-y + 62)
 	end
 
 	if UnitClassBase("player") == "MONK" then
 		local section = CreateCollapsibleSection(panel, root, "brewmaster", "Brewmaster: Stagger & Statue")
 		local content, y = section.Content, -4
 		y = ResourceNote(content, ResourceScopeNote() .. " Stagger activates in Brewmaster only and works independently of personal bar styling.", y)
-		panel._buiStaggerEnable = CreateCheckbox(content, "Replace Stagger bar (Brewmaster)", "Adds uncapped Stagger percentage / pool text and severity colors, then hides the duplicate player-frame Stagger bar. Uses its own dimensions below, not the native PRD size controls.", "enableStaggerBar", y)
+		panel._buiStaggerEnable = CreateCheckbox(content, "Replace Stagger bar (Brewmaster)", "Adds uncapped Stagger percentage / pool text and severity colors, then hides the duplicate player-frame Stagger bar. The shared Monk resource layout uses Segmented Resources width/height; otherwise uses the dimensions below.", "enableStaggerBar", y)
 		panel._buiChecks[#panel._buiChecks + 1] = panel._buiStaggerEnable
 		y = y - 50
+		y = ResourceNote(content, "With the shared Monk resource layout enabled, Stagger uses Segmented Resources width/height to match Chi. Its independent dimensions below are preserved for the standalone layout.", y, 40)
 
 		local function CreateStaggerSlider(key, label, minimum, maximum, defaultValue)
 			local slider = CreateResourceSlider(content, key, label, minimum, maximum, defaultValue, y)
@@ -743,8 +838,9 @@ local function BuildPanelUI(panel)
 
 		panel._buiRefreshStaggerEnabledState = function()
 			local enabled = (_G.BetterUIDB or {}).enableStaggerBar and true or false
-			panel._buiStaggerWidth:RefreshResourceValue(enabled)
-			panel._buiStaggerHeight:RefreshResourceValue(enabled)
+			local shared = NS.IsMonkResourceLayoutSelected and NS.IsMonkResourceLayoutSelected()
+			panel._buiStaggerWidth:RefreshResourceValue(enabled and not shared)
+			panel._buiStaggerHeight:RefreshResourceValue(enabled and not shared)
 			panel._buiStaggerFontSize:RefreshResourceValue(enabled)
 			if panel._buiRefreshPRDSizes then panel._buiRefreshPRDSizes() end
 		end
@@ -805,7 +901,7 @@ local function BuildPanelUI(panel)
 		panel._buiRoguePoisonEnable = CreateCheckbox(
 			content,
 			"Enable poison reminder",
-			"Shows clickable poison icons below the Dungeon Preparation minimum duration in dungeons (34 minutes by default), or below five minutes elsewhere. Guides a complete spec-appropriate setup when starting without poisons.",
+			"Before a dungeon run, warns below the Dungeon Preparation minimum duration (34 minutes by default). During active Mythic+ runs or encounters, and outside dungeons, warns below five minutes. Guides a complete spec-appropriate setup when starting without poisons.",
 			"enableRoguePoisonReminder",
 			y
 		)
@@ -949,6 +1045,7 @@ local function BuildPanelUI(panel)
 		partyMode:SetScript("OnClick", function(self)
 			if InCombatLockdown() or not content:IsVisible() or not (_G.BetterUIDB or NS.DB or {}).enableUnitFrames then return end
 			MenuUtil.CreateContextMenu(self, function(_, menu)
+				if menu.SetTag then menu:SetTag("MENU_BETTERUI_PARTY_HEALTH_TEXT") end
 				for _, option in ipairs(partyModes) do
 					local key = option[1]
 					menu:CreateRadio(option[2], function() return (_G.BetterUIDB or NS.DB or {}).unitFramesPartyTextMode == key end, function()
@@ -960,6 +1057,12 @@ local function BuildPanelUI(panel)
 			end)
 		end)
 		y = ResourceNote(content, "Replaces nicknames on compact party frames only. Health values are abbreviated; raid, arena, and regular party frames retain their names. Blizzard's separate status text setting is unchanged.", y - 34, 40)
+		y = ResourceHeading(content, "Aura icon styling", y - 8)
+		local squareAuras = CreateCheckbox(content, "Square buff/debuff icons with black borders (reload)",
+			"Account-wide, independent of unit-frame styling. Squares accessible aura artwork and uses native-rendered replacement containers for Target/Focus. Black borders, white outlined text, native debuff-type colors and stealable/enrage highlights. Target/Focus show stacks and cooldown swipes without numeric duration labels. Includes player auras and BetterUI party aura groups. Other private/forbidden native aura frames retain Blizzard's appearance. Reloads on change for safe restoration.",
+			"squareAuraIcons", y, 16, function() if not InCombatLockdown() then ReloadUI() end end)
+		panel._buiChecks[#panel._buiChecks + 1] = squareAuras
+		y = y - 34
 		panel._buiRefreshUnitFramesEnabledState = function()
 			local enabled = (_G.BetterUIDB or NS.DB or {}).enableUnitFrames == true
 			for _, check in ipairs(dependentChecks) do SetCheckboxEnabled(check, enabled) end
@@ -1262,6 +1365,21 @@ local function BuildPanelUI(panel)
 		section:SetContentHeight(-y + note:GetStringHeight() + 12)
 	end
 
+	if NS.BarAppearance and NS.BarAppearance.BuildSettings then
+		local section = CreateCollapsibleSection(panel, root, "barAppearance", "Bar Textures & Resource Colors")
+		section:SetContentHeight(NS.BarAppearance:BuildSettings(section.Content))
+	end
+
+	do
+		local section = CreateCollapsibleSection(panel, root, "editMode", "Edit Mode")
+		local content, y = section.Content, -4
+		y = ResourceNote(content, "Account-wide opacity of Edit Mode selection borders, fill and hover glow. Labels and dragging remain unchanged. 100% restores Blizzard's appearance; 0% hides only the selection artwork.", y, 48)
+		local slider = CreateResourceSlider(content, "editModeHighlightOpacity", "Selection highlight opacity (%)", 0, 100, 100, y - 14,
+			function() if NS.EditModeStyle then NS.EditModeStyle:RefreshSettings() end end, { targeted = true })
+		panel._buiRefreshEditModeStyle = function() slider:RefreshResourceValue(true) end
+		panel._buiRefreshEditModeStyle(); section:SetContentHeight(-y + 62)
+	end
+
 	do
 		local section = CreateCollapsibleSection(panel, root, "playerCastBar", "Player Cast Bar")
 		local content = section.Content
@@ -1289,6 +1407,9 @@ local function BuildPanelUI(panel)
 		panel._buiPlayerCastBarHeight = CreateResourceSlider(content, "playerCastBarHeight", "Height", 10, 40, 18, y - 14,
 			RefreshCastBar, { targeted = true })
 		y = y - 64
+		panel._buiPlayerCastBarFont = CreateResourceSlider(content, "playerCastBarFontSize", "Text size (normal mode)", 8, 24, 12, y - 14,
+			RefreshCastBar, { targeted = true })
+		y = y - 64
 		y = ResourceHeading(content, "Placement", y)
 		y = ResourceNote(content, "Blizzard Edit Mode controls position and overall scale. Width and height above are local UI units; Edit Mode scale also changes their visible size.", y, 40)
 		local editMode = CreateFrame("Button", nil, content, "UIPanelButtonTemplate")
@@ -1303,8 +1424,10 @@ local function BuildPanelUI(panel)
 
 		panel._buiRefreshPlayerCastBarEnabledState = function()
 			local enabled = (_G.BetterUIDB or {}).enablePlayerCastBar and true or false
-			panel._buiPlayerCastBarWidth:RefreshResourceValue(enabled)
-			panel._buiPlayerCastBarHeight:RefreshResourceValue(enabled)
+			local resource = NS.IsMonkResourceCastBarEnabled and NS.IsMonkResourceCastBarEnabled()
+			panel._buiPlayerCastBarWidth:RefreshResourceValue(enabled and not resource)
+			panel._buiPlayerCastBarHeight:RefreshResourceValue(enabled and not resource)
+			panel._buiPlayerCastBarFont:RefreshResourceValue(enabled and not resource)
 			editMode:SetEnabled(not InCombatLockdown())
 		end
 		panel._buiRefreshPlayerCastBarEnabledState()
@@ -1510,8 +1633,32 @@ local function BuildPanelUI(panel)
 		)
 		panel._buiChecks[#panel._buiChecks + 1] = panel._buiCooldownManagerEnable
 		y = y - 30
-		y = ResourceNote(content, ResourceScopeNote() .. " Native icon artwork is retained. Blizzard Edit Mode controls viewer layout and scale. Bloodlust and combat resurrection are under General Utility.", y, 44)
+		y = ResourceNote(content, ResourceScopeNote() .. " Blizzard Edit Mode controls viewer layout and scale. The shared square-icon appearance option below is account-wide. Bloodlust and combat resurrection are under General Utility.", y, 44)
 		y = ResourceHeading(content, "Icon readability", y)
+		panel._buiSquareCooldownIcons = CreateCheckbox(content, "Square icons — CDM & Custom Utility (reload)",
+			"Account-wide appearance. Hard square corners, 8% crop on each edge, and an inset artwork footprint to retain visible padding. Applies to CDM icons, tracked buff-bar icons, addon trackers and Custom Utility (including its editor). Reloads the UI when changed to rebuild renderer-owned art safely. Independent of the CDM enhancements switch.",
+			"squareCooldownIcons", y, 32, function() if not InCombatLockdown() then ReloadUI() end end)
+		panel._buiChecks[#panel._buiChecks + 1] = panel._buiSquareCooldownIcons
+		y = y - 30
+		panel._buiSquareCooldownIconBorders = CreateCheckbox(content, "Black borders on square icons (reload)",
+			"Optional four-screen-pixel black border inside the square artwork bounds, consistent across icon scales. Shared across CDM and Custom Utility; off by default. Reloads the UI when changed.",
+			"squareCooldownIconBorders", y, 48, function() if not InCombatLockdown() then ReloadUI() end end)
+		panel._buiChecks[#panel._buiChecks + 1] = panel._buiSquareCooldownIconBorders
+		y = y - 30
+		y = ResourceHeading(content, "Icon row alignment", y - 8)
+		panel._buiCenteredCooldownRows = {}
+		for _, definition in ipairs({
+			{ "cooldownManagerCenterEssentialRows", "Center Essential CDM rows" },
+			{ "cooldownManagerCenterUtilityRows", "Center Utility CDM rows" },
+			{ "cooldownManagerCenterBuffRows", "Center Buff CDM rows" },
+		}) do
+			local check = CreateCheckbox(content, definition[2],
+				"Centers short rows beneath the widest row of this viewer. Preserves native Left/Right ordering, icon size, padding and viewer position. Horizontal layouts only; unprotected icons remain centered during combat. Protected layouts defer until combat ends. Buff CDM currently has only one native row, which needs no row correction.",
+				definition[1], y, 32)
+			panel._buiChecks[#panel._buiChecks + 1] = check
+			panel._buiCenteredCooldownRows[#panel._buiCenteredCooldownRows + 1] = check
+			y = y - 30
+		end
 
 		panel._buiCooldownManagerTenths = CreateCheckbox(
 			content,
@@ -1577,6 +1724,39 @@ local function BuildPanelUI(panel)
 				"One active outcome icon with duration (One of a Kind, Double Trouble, Triple Threat or Jackpot), or a missing-buff warning. Uses Blizzard aura rendering and follows Buff CDM size/scale.",
 				"cooldownManagerOutlawRollTheBones", trackerY, 32)
 			panel._buiChecks[#panel._buiChecks + 1] = panel._buiCooldownManagerRollTheBones
+			trackerY = trackerY - 32
+			panel._buiRTBSoundChecks = {}
+			for _, definition in ipairs({
+				{ "cooldownManagerRTBTripleSound", "Sound on Triple Threat" },
+				{ "cooldownManagerRTBJackpotSound", "Sound on Jackpot" },
+			}) do
+				local check = CreateCheckbox(trackerHost, definition[2],
+					"Plays the 1.2-second mechanical cash register when this aura is added. Requires the Outlaw RTB tracker. Blizzard handles aura sound triggering.",
+					definition[1], trackerY, 48)
+				panel._buiChecks[#panel._buiChecks + 1] = check
+				panel._buiRTBSoundChecks[#panel._buiRTBSoundChecks + 1] = check
+				trackerY = trackerY - 32
+			end
+			panel._buiRTBVolume = CreateResourceSlider(trackerHost, "cooldownManagerRTBSoundVolume", "RTB alert volume (%)", 0, 100, 100, trackerY - 14,
+				function()
+					local feature = NS.Features.CooldownManager
+					if feature and feature._enabled then feature:Enable() end
+				end, { targeted = true, step = 10 })
+			trackerY = trackerY - 66
+			local preview = CreateFrame("Button", nil, trackerHost, "UIPanelButtonTemplate")
+			preview:SetSize(170, 24); preview:SetPoint("TOPLEFT", 48, trackerY); preview:SetText("Preview RTB sound")
+			preview:SetScript("OnClick", function()
+				if NS.RollTheBonesSound then NS.RollTheBonesSound:Preview() end
+			end)
+			panel._buiRTBPreview = preview
+			trackerHost:HookScript("OnHide", function()
+				if NS.RollTheBonesSound then NS.RollTheBonesSound:StopPreview() end
+			end)
+			trackerY = trackerY - 34
+			panel._buiOpportunityGlow = CreateCheckbox(trackerHost, "Opportunity — steady glow at 6 stacks",
+				"Outlaw only. Steady gold glow at the six-stack cap around Opportunity in Buff CDM, including the icon beside a tracked buff bar. Matches the buff and linked-aura identities; no Pistol Shot entry required. No additional icon or pulses.",
+				"cooldownManagerOpportunityGlow", trackerY, 32)
+			panel._buiChecks[#panel._buiChecks + 1] = panel._buiOpportunityGlow
 			trackerY = trackerY - 32
 		end
 		if monk then
@@ -1785,12 +1965,14 @@ local function BuildPanelUI(panel)
 		end
 
 		panel._buiRefreshCooldownManagerEnabledState = function()
+			SetCheckboxEnabled(panel._buiSquareCooldownIconBorders, NS.DB and NS.DB.squareCooldownIcons == true)
 			local enabled = (_G.BetterUIDB or {}).enableCooldownManager and true or false
 			local trackedBarStylingEnabled = enabled
 				and (_G.BetterUIDB or {}).cooldownManagerStyleTrackedBars
 				and true
 				or false
 			SetCheckboxEnabled(panel._buiCooldownManagerTenths, enabled)
+			for _, check in ipairs(panel._buiCenteredCooldownRows) do SetCheckboxEnabled(check, enabled) end
 			SetCheckboxEnabled(panel._buiCooldownManagerReduceGlow, enabled)
 			SetCheckboxEnabled(panel._buiCooldownManagerStyleTrackedBars, enabled)
 			panel._buiCooldownManagerTrackedBarFontSize:RefreshResourceValue(trackedBarStylingEnabled)
@@ -1798,6 +1980,11 @@ local function BuildPanelUI(panel)
 			SetCheckboxEnabled(panel._buiCooldownManagerWindwalker, enabled)
 			SetCheckboxEnabled(panel._buiCooldownManagerHitCombo, enabled)
 			SetCheckboxEnabled(panel._buiCooldownManagerRollTheBones, enabled)
+			SetCheckboxEnabled(panel._buiOpportunityGlow, enabled)
+			local rtbEnabled = enabled and (NS.DB or {}).cooldownManagerOutlawRollTheBones == true
+			for _, check in ipairs(panel._buiRTBSoundChecks or {}) do SetCheckboxEnabled(check, rtbEnabled) end
+			if panel._buiRTBVolume then panel._buiRTBVolume:RefreshResourceValue(rtbEnabled) end
+			if panel._buiRTBPreview then panel._buiRTBPreview:SetEnabled(true) end
 			local db = _G.BetterUIDB or NS.DB or {}
 			piGuide:SetAlpha(enabled and db.cooldownManagerPowerInfusion and 1 or 0.3)
 			if hitGuide then hitGuide:SetAlpha(enabled and db.cooldownManagerWindwalkerHitCombo and 1 or 0.3) end
@@ -1809,6 +1996,9 @@ local function BuildPanelUI(panel)
 		panel._buiCooldownManagerPowerInfusion:HookScript("OnClick", panel._buiRefreshCooldownManagerEnabledState)
 		if panel._buiCooldownManagerHitCombo then
 			panel._buiCooldownManagerHitCombo:HookScript("OnClick", panel._buiRefreshCooldownManagerEnabledState)
+		end
+		if panel._buiCooldownManagerRollTheBones then
+			panel._buiCooldownManagerRollTheBones:HookScript("OnClick", panel._buiRefreshCooldownManagerEnabledState)
 		end
 		panel._buiRefreshCooldownManagerEnabledState()
 		local trackedColorsRegistered
@@ -1868,7 +2058,7 @@ local function BuildPanelUI(panel)
 			sliders[#sliders + 1] = CreateResourceSlider(content, spec[1], spec[2], spec[3], spec[4], spec[5], y - 14,
 				RefreshRuntime, { targeted = true }); y = y - 64
 		end
-		Check("dungeonPrepLocked", "Lock reminder position", "Unlock for four stable preview slots and drag the PREPARATION header. Lock when positioned. Click the X to dismiss a check; combat automatically hides the row.", true)
+		Check("dungeonPrepLocked", "Lock reminder position", "Unlock for five stable preview slots (Food, Flask, Rune, MH and OH) and drag the PREPARATION header. Lock when positioned. Click the X to dismiss a check; combat automatically hides the row.", true)
 		local reset = CreateFrame("Button", nil, content, "UIPanelButtonTemplate")
 		reset:SetSize(130, 24); reset:SetPoint("TOPLEFT", 32, y); reset:SetText("Reset position")
 		reset:SetScript("OnClick", function() feature:ResetPosition() end)
@@ -1888,6 +2078,7 @@ local function BuildPanelUI(panel)
 			if not MenuUtil or not MenuUtil.CreateContextMenu then Message("Buff menu is unavailable."); return end
 			MenuUtil.CreateContextMenu(owner, function(_, menu)
 				menu:SetScrollMode(300); menu:CreateTitle(title)
+				if menu.SetTag then menu:SetTag("MENU_BETTERUI_PREPARATION_BUFFS") end
 				local multiple = field == "buffSpellID" and (key == "food" or key == "flask")
 				menu:CreateButton(field == "eatingSpellID" and "Use automatic Eating detection" or "Clear buff selection", function()
 					if multiple then feature:SetAcceptedBuffs(key, {}) else feature:SetConfiguration(key, { [field] = 0 }) end
@@ -1956,7 +2147,8 @@ local function BuildPanelUI(panel)
 				if not items then Message(errorText); return end
 				if not MenuUtil or not MenuUtil.CreateContextMenu then Message("Item menu is unavailable. Drag an item onto the selector instead."); return end
 				MenuUtil.CreateContextMenu(owner, function(_, menu)
-					local titles = { food = "Food & drink", flask = "Flasks & phials", rune = "Runes & other consumables", weapon = "Coatings & item enhancements" }
+					if menu.SetTag then menu:SetTag("MENU_BETTERUI_PREPARATION_ITEMS") end
+					local titles = { food = "Food & drink", flask = "Flasks & phials", rune = "Runes & other consumables", weapon = "Main-hand coatings", weaponOffHand = "Off-hand coatings" }
 					menu:SetScrollMode(300); menu:CreateTitle(allItems and "All items in your bags" or titles[key])
 					menu:CreateButton(allItems and "Show slot category only" or "Show all bag items", function() ChooseBagItem(owner, not allItems) end)
 					if #items == 0 then menu:CreateTitle("No matching items found") end
@@ -1991,20 +2183,16 @@ local function BuildPanelUI(panel)
 			y = y - 38
 			local select = CreateFrame("Button", nil, content, "UIPanelButtonTemplate")
 			select:SetSize(190, 24); select:SetPoint("TOPLEFT", 32, y)
-			if key == "weapon" then
+			if slot.targetSlot then
 				select:SetText("Learn current coating")
 				select:SetScript("OnClick", function()
-					local present, id = feature:GetWeaponEnchant(feature:GetConfiguration(key).targetSlot or 16)
-					if not present or type(id) ~= "number" or id <= 0 then Message("Apply the desired temporary coating to the selected hand outside combat, then try again."); return end
+					local present, id = feature:GetWeaponEnchant(slot.targetSlot)
+					if (issecretvalue and (issecretvalue(present) or issecretvalue(id))) or not present or type(id) ~= "number" or id <= 0 then Message("Apply the desired temporary coating to this hand outside combat, then try again."); return end
 					feature:SetConfiguration(key, { enchantID = id }); panel._buiRefreshDungeonPreparation(); Message("Matching coating saved.")
 				end)
-				local hand = CreateFrame("Button", nil, content, "UIPanelButtonTemplate")
-				hand:SetSize(190, 24); hand:SetPoint("LEFT", select, "RIGHT", 12, 0); row.hand = hand
-				hand:SetScript("OnClick", function()
-					local current = feature:GetConfiguration(key).targetSlot or 16
-					feature:SetConfiguration(key, { targetSlot = current == 16 and 17 or 16, enchantID = 0 })
-					panel._buiRefreshDungeonPreparation(); Message("Hand changed; learn its coating to require an exact match.")
-				end)
+				local hand = content:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+				hand:SetPoint("LEFT", select, "RIGHT", 12, 0)
+				hand:SetText(slot.targetSlot == 16 and "Target: Main hand" or "Target: Off hand")
 			else
 				select:SetText((key == "food" or key == "flask") and "Add acceptable buffs" or "Select active buff")
 				select:SetScript("OnClick", function(self)
@@ -2066,8 +2254,7 @@ local function BuildPanelUI(panel)
 					row.eating:SetText(eatingID > 0 and ("Eating timer: " .. (C_Spell.GetSpellName(eatingID) or "Unknown effect") .. " (" .. eatingID .. ")")
 						or "Eating timer: automatic Food / Food & Drink detection. Select Eating effect only for an unrecognized effect.")
 				end
-				if key == "weapon" then
-					row.hand:SetText((config.targetSlot or 16) == 16 and "Target: Main hand" or "Target: Off hand")
+				if key == "weapon" or key == "weaponOffHand" then
 					row.buff:SetText((config.enchantID or 0) > 0 and ("Required coating ID: " .. config.enchantID) or "Accepts any temporary coating until you learn an exact match.")
 				elseif row.acceptedRows then
 					local ids = feature:GetAcceptedBuffs(key)
@@ -2196,6 +2383,7 @@ local function BuildPanelUI(panel)
 		end
 		local fillOrder = Button("Fill order: row first", 240, 16, y, function(self)
 			MenuUtil.CreateContextMenu(self, function(_, menu)
+				if menu.SetTag then menu:SetTag("MENU_BETTERUI_PARTY_AURA_FILL_ORDER") end
 				for _, option in ipairs({ { "row", "Row first (across, then down)" }, { "column", "Column first (down, then across)" } }) do
 					local value = option[1]
 					menu:CreateRadio(option[2], function() return ((NS.DB or BetterUIDB or {})[prefix .. "FillOrder"] or (offensive and "column" or "row")) == value end, Edit(function()
@@ -2207,6 +2395,7 @@ local function BuildPanelUI(panel)
 		end)
 		local placement = Button("Placement: inside frame", 240, 268, y, function(self)
 			MenuUtil.CreateContextMenu(self, function(_, menu)
+				if menu.SetTag then menu:SetTag("MENU_BETTERUI_PARTY_AURA_PLACEMENT") end
 				for _, option in ipairs({ { "left", "Outside frame (left edge)" }, { "inside", "Inside frame (centered grid)" }, { "outside", "Outside frame (right edge)" } }) do
 					local value = option[1]
 					menu:CreateRadio(option[2], function() return ((NS.DB or BetterUIDB or {})[prefix .. "Placement"] or (offensive and "left" or "inside")) == value end,
@@ -2219,6 +2408,7 @@ local function BuildPanelUI(panel)
 			y = y - 32
 			alignment = Button("Alignment: right", 240, 16, y, function(self)
 				MenuUtil.CreateContextMenu(self, function(_, menu)
+					if menu.SetTag then menu:SetTag("MENU_BETTERUI_PARTY_AURA_ALIGNMENT") end
 					for _, option in ipairs({ { "right", "Right aligned (grow left)" }, { "left", "Left aligned (grow right)" } }) do
 						local value = option[1]
 						menu:CreateRadio(option[2], function() return ((NS.DB or BetterUIDB or {}).partyOffensiveAlignment or "right") == value end,
@@ -2231,6 +2421,7 @@ local function BuildPanelUI(panel)
 		y = ResourceHeading(content, offensive and "Damage-buff selection" or "Defensive selection", y - 8)
 		local chooseClass = Button("Rogue", 200, 16, y, function(self)
 			MenuUtil.CreateContextMenu(self, function(_, menu)
+				if menu.SetTag then menu:SetTag("MENU_BETTERUI_PARTY_AURA_CLASS") end
 				for _, class in ipairs(feature.classes) do
 					local key = class[1]
 					menu:CreateRadio((LOCALIZED_CLASS_NAMES_MALE and LOCALIZED_CLASS_NAMES_MALE[key]) or class[2], function() return selected == key end,
@@ -2684,6 +2875,15 @@ local function BuildPanelUI(panel)
 		local section = CreateCollapsibleSection(panel, root, "actionBars", "Action Bar Control Center")
 		local content = section.Content
 		local y = -4
+		panel._buiChecks[#panel._buiChecks + 1] = CreateCheckbox(content, "Hide stance / shapeshift bar",
+			"Hides the native stance/form bar and its click targets. Native stance keybindings still work. Changes defer until combat ends; unchecking restores the original parent and Edit Mode placement.",
+			"hideStanceBar", y, 16, function()
+				local feature = NS.Features.StanceBarHider
+				if feature then
+					if (NS.DB or BetterUIDB).hideStanceBar then feature:Enable() else feature:Disable() end
+				end
+			end)
+		y = y - 32
 
 		local description = content:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
 		description:SetPoint("TOPLEFT", 16, y)
@@ -2863,7 +3063,7 @@ local function BuildPanelUI(panel)
 		end
 		if self._buiRefreshPRDSizes then self._buiRefreshPRDSizes() end
 		if self._buiRefreshStaggerEnabledState then self._buiRefreshStaggerEnabledState() end
-		if self._buiRefreshManaTea then self._buiRefreshManaTea() end
+		if self._buiRefreshEditModeStyle then self._buiRefreshEditModeStyle() end
 		if self._buiRefreshBladeFlurry then self._buiRefreshBladeFlurry() end
 		if self._buiRefreshSegmentedEnabledState then self._buiRefreshSegmentedEnabledState() end
 		if self._buiRefreshUnitFramesEnabledState then self._buiRefreshUnitFramesEnabledState() end
@@ -3001,11 +3201,6 @@ end
 
 SLASH_BETTERUI1 = "/bui"
 SlashCmdList.BETTERUI = function(message)
-	if message and message:lower():match("^%s*rtbdebug%s*$") then
-		local feature = NS.Features.CooldownManager
-		if feature and feature.PrintRollTheBonesDiagnostics then feature:PrintRollTheBonesDiagnostics() end
-		return
-	end
 	if message and message:lower():match("^%s*actiondebug%s*$") then
 		if NS.PrintActionBarDiagnostics then NS.PrintActionBarDiagnostics() end
 		return
@@ -3013,12 +3208,6 @@ SlashCmdList.BETTERUI = function(message)
 	if message and message:lower():match("^%s*partydefdebug%s*$") then
 		local feature = NS.Features and NS.Features.PartyDefensives
 		if feature and feature.PrintCenterDiagnostics then feature:PrintCenterDiagnostics() end
-		return
-	end
-	if message and message:lower():match("^%s*manateadebug%s*$") then
-		local feature = NS.Features.ManaTeaBar
-		if feature and feature.PrintDiagnostics then feature:PrintDiagnostics()
-		elseif NS.Print then NS.Print("Mana Tea module is not loaded. Fully restart WoW to load the updated addon manifest.") end
 		return
 	end
 	if message and message:lower():match("^%s*absorbdebug%s*$") then

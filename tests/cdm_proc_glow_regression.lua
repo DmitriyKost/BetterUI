@@ -76,7 +76,8 @@ local procTextureVisibility = setmetatable({}, {__mode="k"})
 	.. source:sub(eventStart)
 	.. "\nreturn InstallProcGlowHook, RestoreReducedGlows, RefreshReducedGlows, ApplyReducedGlow"
 local loader = assert(loadstring(body)); setfenv(loader, env)
-local install, restore, refresh, apply = loader("BetterUI", { Features = { CooldownManager = feature } })
+local ns = { Features = { CooldownManager = feature } }
+local install, restore, refresh, apply = loader("BetterUI", ns)
 assert(not install(), "Missing native manager did not fall back")
 env.ActionButtonSpellAlertManager = Manager()
 local manager = env.ActionButtonSpellAlertManager
@@ -167,4 +168,25 @@ env.ActionButtonSpellAlertManager:ShowAlert(late)
 assert(late.SpellActivationAlert.steady:IsVisible())
 assert(not source:sub(first, last - 1):find("SetScript", 1, true)
 	and not source:sub(first, last - 1):find("NewTicker", 1, true), "Proc styling owns animation scripts/polling")
+local squareLayouts = 0
+ns.CooldownIconStyle = {
+	IsSelected = function() return true end,
+	GetGlowAnimation = function() return nil end,
+	StopGlowAnimation = function() end,
+	CreateGlow = function(_, owner)
+		local border = Texture(owner); border.squareBorder = true; owner.steady = border; return border
+	end,
+	LayoutGlow = function(_, border, anchor)
+		assert(border.squareBorder); squareLayouts = squareLayouts + 1
+		border:ClearAllPoints(); border:SetPoint('TOPLEFT', anchor, 'TOPLEFT', 2, -2)
+		border:SetPoint('BOTTOMRIGHT', anchor, 'BOTTOMRIGHT', -2, 2)
+	end,
+}
+local squareItem = Item(env.EssentialCooldownViewer)
+env.ActionButtonSpellAlertManager:ShowAlert(squareItem)
+local square = squareItem.SpellActivationAlert.steady
+assert(square.squareBorder and square:IsVisible() and square.atlas == nil and square.points[1][4] == 2)
+squareItem.SpellActivationAlert.shown = false; assert(not square:IsVisible())
+env.ActionButtonSpellAlertManager:ShowAlert(squareItem)
+assert(squareItem.SpellActivationAlert.steady == square and squareLayouts == 2)
 print("PASS CDM steady proc: synchronous birth suppression, native visibility/loop timing, texture reuse, secret guards, restoration, late-manager fallback and action-bar isolation")

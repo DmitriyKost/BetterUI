@@ -200,6 +200,7 @@ function Feature:BuildSettings(content, changed, sliderFactory)
 	local upcoming = Button(content, "Upcoming boss: auto", 280, 16, -500, function(self)
 		local context = Feature:Context(); if not context then Message("Enter a raid to select the upcoming boss."); return end
 		MenuUtil.CreateContextMenu(self, function(_, menu)
+			if menu.SetTag then menu:SetTag("MENU_BETTERUI_TALENT_UPCOMING_BOSS") end
 			menu:CreateButton("Automatic target/focus detection", function() if not Editable() then return end; Feature:SetUpcomingBoss(nil); self:SetText("Upcoming boss: auto") end)
 			for _, item in ipairs(Feature:GetBosses(context.instanceID)) do local value = item
 				menu:CreateButton(("|T%s:20:20|t %s"):format(value.icon or MAP_ICON, value.name), function() if not Editable() then return end; Feature:SetUpcomingBoss(value.id); self:SetText("Upcoming: " .. value.name) end)

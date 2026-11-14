@@ -7,7 +7,7 @@ local _, NS = ...
 local PRD_CVAR = "nameplateShowSelf"
 local eventFrame = CreateFrame("Frame")
 local refreshQueued = false
-local featureNames = { "StaggerBar", "ManaTeaBar", "MaelstromWeaponBar", "ChiBar", "ComboPointBar", "ClassResourceBar", "PersonalResourceBars" }
+local featureNames = { "StaggerBar", "MaelstromWeaponBar", "ChiBar", "ComboPointBar", "ClassResourceBar", "PersonalResourceBars" }
 local editModeSizeBaseline
 
 local function IsEditing()

@@ -22,8 +22,9 @@ local function Initialize(button, segment, index)
 	button:SetAllPoints(segment); button:EnableMouse(false)
 	local bar = CreateFrame("StatusBar", nil, button)
 	bar:SetAllPoints(segment.inner)
-	bar:SetStatusBarTexture("Interface\\Buttons\\WHITE8X8")
-	bar:SetStatusBarColor(0.12, 0.60, 0.85)
+	bar:SetStatusBarTexture(NS.BarAppearance and NS.BarAppearance:Texture("Interface\\Buttons\\WHITE8X8") or "Interface\\Buttons\\WHITE8X8")
+	local color = NS.BarAppearance and NS.BarAppearance:Color("SHAMAN_MAELSTROM_WEAPON")
+	if color then bar:SetStatusBarColor(unpack(color)) else bar:SetStatusBarColor(0.12, 0.60, 0.85) end
 	bar:SetMinMaxValues(index - 0.5, index)
 	bar:SetValue(index - 0.5, Enum.StatusBarInterpolation.Immediate)
 	bar:Hide()
@@ -39,7 +40,8 @@ function Feature:Refresh()
 	end
 	refreshing = true; pending = nil
 	if not self._enabled or not Enhancement() then
-		if container then container:SetEnabled(false); container:SetUnit(nil) end
+		-- Native SetUnit requires a string even while disabled. Retain player.
+		if container then container:SetEnabled(false) end
 		if host then host:Hide() end
 		refreshing = nil; return
 	end

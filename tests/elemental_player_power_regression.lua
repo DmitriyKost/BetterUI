@@ -48,7 +48,7 @@ local state = { root = player, sourcePowerBar = primary, powerBar = target, mirr
 local env = setmetatable({
 	_G = false, PlayerFrame = player, PersonalResourceDisplayFrame = prd,
 	NS = {}, Feature = { _enabled = true },
-	selectedPowerSources = {}, powerMirrors = {}, hiddenRegions = {}, reparentedRegions = {},
+	selectedPowerSources = {}, hiddenPowerTargets = {}, powerMirrors = {}, hiddenRegions = {}, reparentedRegions = {},
 	legacyStates = { [player] = state },
 	Enum = { PowerType = { Maelstrom = 11, LunarPower = 8 } },
 	PowerBarColor = { [0] = { r = 0.1, g = 0.25, b = 1 }, [11] = { r = 0, g = 0.5, b = 1 } },

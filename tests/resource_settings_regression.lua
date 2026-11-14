@@ -28,6 +28,7 @@ for _, class in ipairs({ 'MONK', 'ROGUE', 'DRUID', 'PALADIN', 'MAGE', 'WARLOCK',
 	local objects, sections = {}, {}
 	local writes, applies, dimensions, requests, editOpens = 0, 0, 0, 0, 0
 	local combat = false
+	local radios
 	local bladeEnables, bladeDisables, bladeRequests = 0, 0, 0
 	local current = { width = 206, healthHeight = 14, powerHeight = 18, customLayout = true }
 	local db = {
@@ -51,6 +52,7 @@ for _, class in ipairs({ 'MONK', 'ROGUE', 'DRUID', 'PALADIN', 'MAGE', 'WARLOCK',
 		function object:CreateFontString() return Object('FontString', self) end
 		function object:SetText(text) self.text = text end
 		function object:GetText() return self.text or '' end
+		function object:IsVisible() return self.visible ~= false end
 		function object:SetEnabled(enabled)
 			assert(type(enabled) == 'boolean', 'Non-boolean enabled state')
 			self.enabled = enabled
@@ -105,6 +107,12 @@ for _, class in ipairs({ 'MONK', 'ROGUE', 'DRUID', 'PALADIN', 'MAGE', 'WARLOCK',
 		UnitPower = function() error('Settings queried live resources') end,
 		EditModeManagerFrame = {},
 		ShowUIPanel = function() editOpens = editOpens + 1 end,
+		MenuUtil = { CreateContextMenu = function(owner, buildMenu)
+			radios = {}
+			buildMenu(owner, { CreateRadio = function(_, label, selected, callback)
+				radios[#radios + 1] = { label = label, selected = selected, callback = callback }
+			end })
+		end },
 		CreateCollapsibleSection = function(_, _, key, title)
 			assert(not sections[key], 'Duplicate section key')
 			local section = Object('Section')
@@ -138,8 +146,11 @@ for _, class in ipairs({ 'MONK', 'ROGUE', 'DRUID', 'PALADIN', 'MAGE', 'WARLOCK',
 	assert((sections.rogue ~= nil) == (class == 'ROGUE'), 'Poison controls shown for another class')
 	assert((sections.bladeFlurry ~= nil) == (class == 'ROGUE'), 'Blade Flurry controls shown for another class')
 	assert((sections.segmentedResources ~= nil) == (options[class] ~= nil))
+	assert(checks.personalResourceEnergyBelowSegments ~= nil, class .. ': shared primary layout control is missing')
 	assert(not checks.personalResourceHealth.enabled and not checks.personalResourceHealthShowValue.enabled,
 		'Inactive native styling left dependent controls enabled')
+	assert(not sliders.personalResourceHealthFontSize.enabled and not sliders.personalResourcePowerFontSize.enabled,
+		'Disabled personal styling left text-size controls enabled')
 	if options[class] then
 		assert(sliders.segmentedResourceBarWidth.enabled == (db[options[class]] == true),
 			class .. ': unrelated class toggles enabled segmented size controls')
@@ -151,12 +162,29 @@ for _, class in ipairs({ 'MONK', 'ROGUE', 'DRUID', 'PALADIN', 'MAGE', 'WARLOCK',
 	end
 	if class == 'ROGUE' then
 		assert(not sliders.bladeFlurryBarHeight.enabled)
+		assert(not sliders.bladeFlurryBarFontSize.enabled)
 		Click(checks.enableBladeFlurryBar, true)
 		assert(bladeRequests == 1 and bladeEnables == 1 and sliders.bladeFlurryBarHeight.enabled)
 		sliders.bladeFlurryBarHeight:SetValue(16)
 		assert(db.bladeFlurryBarHeight == 16 and bladeEnables == 2)
+		sliders.bladeFlurryBarFontSize:SetValue(9)
+		assert(db.bladeFlurryBarFontSize == 9 and bladeEnables == 3)
+		local alignment
+		for _, object in ipairs(objects) do if object.text == 'Text alignment: right' then alignment = object end end
+		assert(alignment and alignment.enabled)
+		alignment.scripts.OnClick(alignment)
+		assert(#radios == 3 and radios[3].selected())
+		radios[2].callback()
+		assert(db.bladeFlurryBarTextAlignment == 'CENTER' and alignment.text == 'Text alignment: center')
+		local before = bladeEnables
+		combat = true; radios[1].callback(); combat = false
+		assert(db.bladeFlurryBarTextAlignment == 'CENTER' and bladeEnables == before)
+		sections.bladeFlurry.Content.visible = false; radios[1].callback()
+		assert(db.bladeFlurryBarTextAlignment == 'CENTER')
+		sections.bladeFlurry.Content.visible = true
 		Click(checks.enableBladeFlurryBar, false)
 		assert(bladeDisables == 1 and not sliders.bladeFlurryBarHeight.enabled and db.bladeFlurryBarHeight == 16)
+		assert(not sliders.bladeFlurryBarFontSize.enabled and db.bladeFlurryBarFontSize == 9)
 	end
 	Click(checks.enablePersonalResourceBars, true)
 	assert(requests == 1 and dimensions == 0, 'Explicit styling toggle lost or duplicated visibility request')

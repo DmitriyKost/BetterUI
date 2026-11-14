@@ -64,6 +64,7 @@ local function countSourceRows(source)
 	function env.TrackEntry() rows = rows + 1 end
 	function env.HookScrollBox(box) box:ForEachFrame(env.TrackEntry) end
 	env.CaptureWindow, env.SetFlatTexture = function() end, function() end
+	env.HideWindowScrollBar = function() end
 	local text = section(source, 'local function StyleSourceWindow(', 'local function StyleSessionWindow(') .. '\nreturn StyleSourceWindow'
 	local loader = assert(loadstring(text)); setfenv(loader, env); loader()(window)
 	return rows

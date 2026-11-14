@@ -146,6 +146,7 @@ local function Artwork(button)
 	cooldown:SetIgnoreParentAlpha(false)
 	cooldown:SetAllPoints(button); cooldown:SetDrawEdge(false); cooldown:SetDrawBling(false)
 	cooldown:SetHideCountdownNumbers(false); cooldown:SetCountdownFont("GameFontHighlightOutline")
+	if NS.AuraIconStyle then NS.AuraIconStyle:Style(button, icon, true, cooldown) end
 	return icon, cooldown
 end
 local function PreviewSpells()

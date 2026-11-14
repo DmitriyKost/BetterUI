@@ -323,15 +323,27 @@ local function CreateSlot(host)
 	local icon = frame:CreateTexture(nil, "ARTWORK"); icon:SetAllPoints(frame)
 	local mask = frame:CreateMaskTexture(); mask:SetAtlas("UI-HUD-CoolDownManager-Mask"); mask:SetAllPoints(frame); icon:AddMaskTexture(mask)
 	local overlay = frame:CreateTexture(nil, "OVERLAY"); overlay:SetAtlas("UI-HUD-CoolDownManager-IconOverlay")
+	if NS.CooldownIconStyle then NS.CooldownIconStyle:StyleOwned(frame, icon, mask, overlay, 2) end
 	local cooldown = CreateFrame("Cooldown", nil, frame, "CooldownFrameTemplate")
 	cooldown:SetAllPoints(frame); cooldown:SetDrawEdge(false); cooldown:SetDrawBling(false)
 	cooldown:SetSwipeTexture("Interface\\HUD\\UI-HUD-CoolDownManager-Icon-Swipe")
 	cooldown:SetHideCountdownNumbers(false); cooldown:SetCountdownFont("GameFontHighlightOutline")
+	if NS.CooldownIconStyle then NS.CooldownIconStyle:StyleCooldown(cooldown, icon) end
 	local top = CreateFrame("Frame", nil, frame); top:SetAllPoints(frame); top:SetFrameLevel(cooldown:GetFrameLevel() + 1); top:EnableMouse(false)
-	local count = top:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmall"); count:SetPoint("BOTTOMRIGHT", -2, 2)
 	local glowHost = CreateFrame("Frame", nil, top); glowHost:SetAllPoints(frame); glowHost:EnableMouse(false)
-	local glow = glowHost:CreateTexture(nil, "OVERLAY"); glow:SetAtlas("UI-HUD-RotationHelper-ProcAltGlow"); glow:SetBlendMode("ADD")
-	glow:SetPoint("TOPLEFT", frame, "TOPLEFT", -2, 2); glow:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", 2, -2)
+	local glow = NS.CooldownIconStyle and NS.CooldownIconStyle:CreateGlow(glowHost, frame)
+	if not glow then
+		glow = glowHost:CreateTexture(nil, "OVERLAY"); glow:SetAtlas("UI-HUD-RotationHelper-ProcAltGlow"); glow:SetBlendMode("ADD")
+		glow:SetPoint("TOPLEFT", frame, "TOPLEFT", -2, 2); glow:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", 2, -2)
+	end
+	local countOwner = top
+	if NS.CooldownIconStyle and NS.CooldownIconStyle:IsSelected() then
+		countOwner = CreateFrame("Frame", nil, frame)
+		countOwner:SetAllPoints(frame); countOwner:EnableMouse(false)
+		countOwner:SetFrameLevel(glow:GetFrameLevel() + 1)
+	end
+	local count = countOwner:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmall")
+	count:SetPoint("BOTTOMRIGHT", -2, 2)
 	local slot = { frame = frame, icon = icon, overlay = overlay, cooldown = cooldown, count = count, glowHost = glowHost, glow = glow }
 	-- Native ping receiver contract, on our own display frame only. Blizzard's
 	-- ping binding queries these methods and handles sending/eligibility.
@@ -344,7 +356,7 @@ local function CreateSlot(host)
 		return {}
 	end
 	cooldown:SetScript("OnCooldownDone", function()
-		if Feature._enabled and not applying and slot.entry then slot.doneSignal = true end
+		if Feature._enabled and not applying and not updating and slot.entry then slot.doneSignal = true end
 		if not updating then Queue() end
 	end)
 	frame:SetScript("OnEnter", function()
@@ -463,31 +475,61 @@ local function UpdateSlot(slot)
 		slot.icon:SetDesaturated(not available)
 		local duration = C_Spell.GetSpellCooldownDuration(entry.id, true)
 		local charges = C_Spell.GetSpellCharges(entry.id)
+		local recharge = C_Spell.GetSpellChargeDuration(entry.id)
 		local chargeReady = true
 		local hasCharges = false
-		slot.count:SetText("")
+		local chargeUnknown = false
+		local fullyCharged = false
+		local normalActive = not Secret(duration) and duration and duration:IsActive()
 		local display = duration
-		if Secret(charges) then chargeReady = false
+		slot.count:SetText("")
+		if Secret(charges) then chargeReady, chargeUnknown = false, true
 		elseif charges then
-			hasCharges = true
-			slot.count:SetText(charges.currentCharges)
+			local maximum = charges.maxCharges
+			fullyCharged = Number(maximum) and maximum > 0 and Number(charges.currentCharges) and charges.currentCharges >= maximum
+			-- Only genuine multi-charge availability supersedes an ordinary
+			-- cooldown. A one-charge bookkeeping record (e.g. Shiv) must not
+			-- make an active cooldown look ready. Unknown maxima stay cautious.
+			hasCharges = Number(maximum) and maximum > 1
+			-- Some single-use spells expose a one-charge bookkeeping record.
+			-- That is not a natural stack/count display. Only multi-charge
+			-- spells show a counter (including one remaining out of two).
+			if Number(maximum) and maximum > 1 then
+				slot.count:SetText(charges.currentCharges)
+			end
 			-- Restricted charge counts are never interpreted in Lua. Their
 			-- native count/recharge still renders, but ready glow is unknown.
-			chargeReady = Number(charges.currentCharges) and charges.currentCharges > 0
-			local recharge = C_Spell.GetSpellChargeDuration(entry.id)
-			if not Secret(recharge) and recharge then display = recharge end
+			if not Number(maximum) or not Number(charges.currentCharges) then
+				chargeReady, chargeUnknown = false, true
+			elseif hasCharges or charges.currentCharges == 0 then
+				chargeReady = charges.currentCharges > 0
+			end
 		end
-		if not Secret(display) and display then slot.cooldown:SetCooldownFromDurationObject(display) else slot.cooldown:SetCooldown(0, 0) end
+		if not fullyCharged and not Secret(recharge) and recharge then
+			local recharging = recharge:IsActive()
+			if not Secret(recharging) then
+				if recharging == true then display = recharge end
+			elseif hasCharges or Secret(duration) or not duration or (not Secret(normalActive) and normalActive == false) then
+				-- Private recharge predicates cannot be tested in Lua. Prefer
+				-- recharge for genuine multiple charges or when the ordinary
+				-- source is unavailable/inactive; otherwise retain normal CD.
+				display = recharge
+			end
+		end
+		-- Set the widget once. clearIfZero=false is not a conditional source
+		-- selector and must not be used to overlay an empty recharge on Shiv.
+		if not Secret(display) and display then slot.cooldown:SetCooldownFromDurationObject(display)
+		else slot.cooldown:SetCooldown(0, 0) end
 		-- Invert in native code: zero/expired cooldowns are not active. Do not
 		-- boolean-test a potentially restricted duration predicate in Lua.
 		local visualActive = true
 		local unknown = true
-		if not Secret(duration) and duration then visualActive = duration:IsActive(); unknown = false end
+		if not Secret(duration) and duration then visualActive = normalActive; unknown = false end
 		local active = visualActive
 		if hasCharges and chargeReady then active, visualActive, unknown = false, false, false
 		elseif not chargeReady then
 			active = true
-			if not Secret(charges) and charges and Number(charges.currentCharges) then visualActive, unknown = true, false
+			if not chargeUnknown then visualActive, unknown = true, false
 			else unknown = true end
 		end
 		Glow(slot, available, active, true, visualActive, unknown)
@@ -530,7 +572,9 @@ function Feature:Apply()
 		if enabled and (count > 0 or not locked) then
 			local group = EnsureGroup(key)
 			group.header.Label:SetText(self:GetGroupName(key):upper())
-			local size, gap = layout.size, layout.spacing
+			-- CDM's native icon grids use padding - 4. Match that footprint;
+			-- square art has two inset units per side, so zero truly touches.
+			local size, gap = layout.size, layout.spacing - 4
 			local total = not locked and math.max(count, 4) or count
 			local columns = math.min(total, layout.columns)
 			group.host:SetSize(columns * (size + gap) - gap, math.ceil(total / columns) * (size + gap) - gap)
@@ -563,9 +607,10 @@ function Feature:Apply()
 				StopPulse(slot)
 				if slot.entry and slot.entry.pulse and slot.entry.glow ~= "off" then
 					if not slot.pulse then
+						local minimum = NS.CooldownIconStyle and NS.CooldownIconStyle:IsSelected() and 0.2 or 0.45
 						slot.pulse = slot.glow:CreateAnimationGroup(); slot.pulse:SetLooping("REPEAT")
-						local up = slot.pulse:CreateAnimation("Alpha"); up:SetFromAlpha(0.45); up:SetToAlpha(1); up:SetDuration(0.8); up:SetOrder(1)
-						local down = slot.pulse:CreateAnimation("Alpha"); down:SetFromAlpha(1); down:SetToAlpha(0.45); down:SetDuration(0.8); down:SetOrder(2)
+						local up = slot.pulse:CreateAnimation("Alpha"); up:SetFromAlpha(minimum); up:SetToAlpha(1); up:SetDuration(0.8); up:SetOrder(1)
+						local down = slot.pulse:CreateAnimation("Alpha"); down:SetFromAlpha(1); down:SetToAlpha(minimum); down:SetDuration(0.8); down:SetOrder(2)
 					end
 					if slot.entry.glow ~= "brief" or slot.flashActive then slot.pulse:Play() end
 				end
@@ -709,6 +754,7 @@ function Feature:OpenEditor()
 	ghost:SetMovable(true); ghost:EnableMouse(false); ghost:SetAlpha(0.85); ghost:Hide()
 	local ghostIcon = ghost:CreateTexture(nil, "OVERLAY"); ghostIcon:SetAllPoints(ghost)
 	local ghostMask = ghost:CreateMaskTexture(); ghostMask:SetAtlas("UI-HUD-CoolDownManager-Mask"); ghostMask:SetAllPoints(ghost); ghostIcon:AddMaskTexture(ghostMask)
+	if NS.CooldownIconStyle then NS.CooldownIconStyle:StyleOwned(ghost, ghostIcon, ghostMask, nil, 2) end
 	local release = CreateFrame("Frame")
 	state.release = release
 	local list = CreateFrame("ScrollFrame", nil, window, "UIPanelScrollFrameTemplate")
@@ -756,6 +802,7 @@ function Feature:OpenEditor()
 	local glowButton = Button(inspector, "Glow", 226, 0, -276, function(self)
 		local selectedGroup, selectedIndex, expected = state.selected, state.index, SelectedEntry()
 		MenuUtil.CreateContextMenu(self, function(_, menu)
+			if menu.SetTag then menu:SetTag("MENU_BETTERUI_CUSTOM_UTILITY_GLOW") end
 			for _, mode in ipairs(glowModes) do
 				local key = mode[1]
 				menu:CreateRadio(mode[2], function() local entry = SelectedEntry(); return entry == expected and entry and entry.glow == key end,
@@ -773,6 +820,7 @@ function Feature:OpenEditor()
 	local trackSlot = Button(inspector, "Track equipped slot...", 314, 0, -336, function(self)
 		local selectedGroup, selectedIndex, expected = state.selected, state.index, SelectedEntry()
 		MenuUtil.CreateContextMenu(self, function(_, menu)
+			if menu.SetTag then menu:SetTag("MENU_BETTERUI_CUSTOM_UTILITY_EQUIPMENT") end
 			menu:CreateTitle("Follow equipment slot, not item ID")
 			for _, id in ipairs({ 13, 14 }) do
 				local slotID = id
@@ -918,11 +966,20 @@ function Feature:OpenEditor()
 			button:SetSize(42, 42); button:SetPoint("TOPLEFT", ((index - 1) % 5) * 54, -24 - math.floor((index - 1) / 5) * 50)
 			button.icon = button:CreateTexture(nil, "ARTWORK"); button.icon:SetAllPoints(button)
 			local mask = button:CreateMaskTexture(); mask:SetAtlas("UI-HUD-CoolDownManager-Mask"); mask:SetAllPoints(button); button.icon:AddMaskTexture(mask)
-			local number = button:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmall"); number:SetPoint("BOTTOMRIGHT", -2, 2)
+			if NS.CooldownIconStyle then NS.CooldownIconStyle:StyleOwned(button, button.icon, mask, nil, 2) end
+			local numberOwner = button
+			if NS.CooldownIconStyle and NS.CooldownIconStyle:IsSelected() then
+				numberOwner = CreateFrame("Frame", nil, button)
+				numberOwner:SetAllPoints(button); numberOwner:EnableMouse(false)
+				numberOwner:SetFrameLevel(button:GetFrameLevel() + 8)
+			end
+			local number = numberOwner:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmall"); number:SetPoint("BOTTOMRIGHT", -2, 2)
 			button.number = number
 			button.add = button:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge"); button.add:SetAllPoints(button); button.add:SetText("+")
 			local selection = CreateFrame("Frame", nil, button)
-			selection:SetAllPoints(button); selection:SetFrameLevel(button:GetFrameLevel() + 1); selection:EnableMouse(false)
+			selection:SetAllPoints(button)
+			selection:SetFrameLevel(button:GetFrameLevel() + (NS.CooldownIconStyle and NS.CooldownIconStyle:IsSelected() and 6 or 1))
+			selection:EnableMouse(false)
 			for _, side in ipairs({ "TOP", "BOTTOM", "LEFT", "RIGHT" }) do
 				local edge = selection:CreateTexture(nil, "OVERLAY"); edge:SetColorTexture(1, 0.82, 0.2, 1)
 				if side == "TOP" or side == "BOTTOM" then

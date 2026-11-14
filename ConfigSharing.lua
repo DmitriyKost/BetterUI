@@ -7,6 +7,7 @@ NS.ConfigSharing = Sharing
 local ranges = {
 	segmentedResourceBarWidth = { 100, 400 }, segmentedResourceBarHeight = { 6, 30 }, segmentedResourceBarSpacing = { 0, 16 },
 	personalResourceWidth = { 100, 300 }, personalResourceHealthHeight = { 10, 30 }, personalResourcePowerHeight = { 10, 30 },
+	personalResourceHealthFontSize = { 8, 24 }, personalResourcePowerFontSize = { 8, 24 },
 	generalUtilityIconSize = { 24, 64 }, generalUtilitySpacing = { 0, 16 }, cooldownManagerTrackedBarFontSize = { 8, 18 },
 	spellHistoryIconSize = { 24, 64 }, spellHistoryQueueSize = { 3, 12 },
 	dungeonPrepIconSize = { 24, 64 }, dungeonPrepSpacing = { 0, 16 }, customUtilityReadyGlowSeconds = { 1, 10 },
@@ -14,6 +15,7 @@ local ranges = {
 	talentReminderWidth = { 220, 600 },
 }
 local booleans = {
+	personalResourceEnergyBelowSegments = true,
 	personalResourceHealthShowValue = true, personalResourceHealthShowPercent = true,
 	personalResourcePowerShowValue = true, personalResourcePowerShowPercent = true,
 	generalUtilityLocked = true, spellHistoryLocked = true, dungeonPrepLocked = true,
@@ -24,6 +26,7 @@ local booleans = {
 }
 local anchors = { TOPLEFT = true, TOP = true, TOPRIGHT = true, LEFT = true, CENTER = true, RIGHT = true,
 	BOTTOMLEFT = true, BOTTOM = true, BOTTOMRIGHT = true }
+local textAlignments = { personalResourceHealthTextAlignment = true, personalResourcePowerTextAlignment = true }
 local points, positions = {}, { generalUtilityPosition = true, dungeonPrepPosition = true, talentReminderPosition = true }
 for _, prefix in ipairs({ "spellHistory", "totemFrame" }) do
 	points[prefix .. "Point"], points[prefix .. "RelativePoint"] = true, true
@@ -42,7 +45,7 @@ local function Position(value)
 	return { x = value.x, y = value.y }
 end
 local function Keys()
-	local keys = {}; for _, set in ipairs({ ranges, booleans, points, positions }) do for key in pairs(set) do keys[key] = true end end
+	local keys = {}; for _, set in ipairs({ ranges, booleans, points, positions, textAlignments }) do for key in pairs(set) do keys[key] = true end end
 	return keys
 end
 local keys = Keys()
@@ -53,6 +56,7 @@ local function Value(key, value)
 	elseif booleans[key] then if type(value) == "boolean" then return value end
 	elseif points[key] then if type(value) == "string" and anchors[value] then return value end
 	elseif positions[key] then return Position(value) end
+	if textAlignments[key] and (value == "LEFT" or value == "CENTER" or value == "RIGHT") then return value end
 end
 local function GroupLayouts(groups, order, values)
 	if type(groups) ~= "table" or type(order) ~= "table" or #order < 1 or #order > 8 then return nil end

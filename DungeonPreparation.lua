@@ -7,7 +7,8 @@ local slots = {
 	{ key = "food", label = "Food", icon = 133906 },
 	{ key = "flask", label = "Flask", icon = 134829 },
 	{ key = "rune", label = "Augment Rune", icon = 134417 },
-	{ key = "weapon", label = "Weapon coating", icon = 135913 },
+	{ key = "weapon", label = "Main-hand coating", icon = 135913, targetSlot = 16 },
+	{ key = "weaponOffHand", label = "Off-hand coating", icon = 135913, targetSlot = 17 },
 }
 local frame = CreateFrame("Frame")
 local root, buttons, queued
@@ -30,8 +31,18 @@ local function CanReadAuras()
 		and PublicFalse(C_Secrets.ShouldAurasBeSecret())
 end
 local function Config(key)
-	return (DB().dungeonPrepSlots or {})[key] or {}
+	local saved = DB().dungeonPrepSlots or {}
+	local legacy = saved.weapon
+	-- Read-only migration view: old off-hand setups remain off-hand. The
+	-- first deliberate edit materializes the split without changing profiles
+	-- just because settings were opened (including untouched spec seeds).
+	if legacy and legacy.targetSlot == 17 then
+		if key == "weaponOffHand" then return saved.weaponOffHand or legacy end
+		if key == "weapon" then return {} end
+	end
+	return saved[key] or {}
 end
+local function WeaponSlot(key) return key == "weapon" and 16 or key == "weaponOffHand" and 17 or nil end
 local function ValidID(value)
 	return not Secret(value) and type(value) == "number" and value > 0
 		and value < 2147483648 and value == math.floor(value)
@@ -70,6 +81,7 @@ function Feature:SetConfiguration(key, values)
 		if value == nil then value = old[field] end
 		if value ~= nil and value ~= 0 and not ValidID(value) then return false end
 		if field == "targetSlot" and value ~= nil and value ~= 16 and value ~= 17 then return false end
+		if field == "targetSlot" and WeaponSlot(key) and value ~= nil and value ~= WeaponSlot(key) then return false end
 		saved[field] = value
 	end
 	local accepted = values.acceptedBuffSpellIDs
@@ -83,6 +95,19 @@ function Feature:SetConfiguration(key, values)
 			if not seen[id] then saved.acceptedBuffSpellIDs[#saved.acceptedBuffSpellIDs + 1] = id; seen[id] = true end
 		end
 	end
+	local legacy = db.dungeonPrepSlots.weapon
+	if legacy and legacy.targetSlot == 17 then
+		if not db.dungeonPrepSlots.weaponOffHand then
+			local copy = {}
+			for field, value in pairs(legacy) do
+				if type(value) == "table" then local list = {}; for index, id in ipairs(value) do list[index] = id end; value = list end
+				copy[field] = value
+			end
+			db.dungeonPrepSlots.weaponOffHand = copy
+		end
+		db.dungeonPrepSlots.weapon = nil
+	end
+	if WeaponSlot(key) then saved.targetSlot = WeaponSlot(key) end
 	db.dungeonPrepSlots[key] = saved
 	self:RefreshSettings()
 	return true
@@ -109,6 +134,7 @@ local BAG_SUBCLASSES = { food = { [5] = true }, flask = { [3] = true },
 	rune = { [0] = true, [8] = true, [9] = true }, weapon = { [6] = true } }
 
 local function MatchesBagSlot(key, classID, subclassID)
+	if WeaponSlot(key) then key = "weapon" end
 	if Secret(classID) or classID == nil then return true end
 	local consumable = Enum and Enum.ItemClass and Enum.ItemClass.Consumable or 0
 	local enhancement = Enum and Enum.ItemClass and Enum.ItemClass.ItemEnhancement or 8
@@ -186,8 +212,17 @@ end
 local function State(key)
 	local config = Config(key)
 	if not ValidID(config.itemID) then return "unconfigured" end
-	if key == "weapon" then
-		local present, id, remaining = Feature:GetWeaponEnchant(config.targetSlot or 16)
+	if WeaponSlot(key) then
+		if GetInventoryItemID then
+			local itemID = GetInventoryItemID("player", WeaponSlot(key))
+			if Secret(itemID) then return "unknown" end
+			if itemID == nil or itemID == 0 then return "inactive" end
+			if not C_Item or not C_Item.GetItemInfoInstant then return "unknown" end
+			local _, _, _, _, _, classID = C_Item.GetItemInfoInstant(itemID)
+			if Secret(classID) or type(classID) ~= "number" then return "unknown" end
+			if classID ~= (Enum and Enum.ItemClass and Enum.ItemClass.Weapon or 2) then return "inactive" end
+		end
+		local present, id, remaining = Feature:GetWeaponEnchant(WeaponSlot(key))
 		if present == nil then return "unknown" end
 		if not present then return "missing" end
 		if ValidID(config.enchantID) then
@@ -313,6 +348,12 @@ local function EnsureRoot()
 		button.Icon, button.Marker = icon, marker
 		local cooldown = Style.Cooldown(button)
 		button.DurationCooldown = cooldown
+		if slot.targetSlot then
+			local hand = Style.Text(button)
+			hand:SetPoint("TOP", button, "BOTTOM", 0, -2)
+			hand:SetText(slot.targetSlot == 16 and "MH" or "OH")
+			button.HandLabel = hand
+		end
 		if slot.key == "food" then
 			local eating = Style.Text(button); eating:SetPoint("TOP", button, "BOTTOM", 0, -2); eating:SetText("Eating")
 			button.EatingLabel = eating
@@ -323,10 +364,10 @@ local function EnsureRoot()
 			if ValidID(config.itemID) then GameTooltip:SetItemByID(config.itemID) else GameTooltip:SetText(slot.label) end
 			local state, remaining = State(slot.key)
 			GameTooltip:AddLine(slot.label .. ": " .. (self.isEating and "Eating (remaining effect duration)" or ({ missing = "Buff missing", ready = "Ready", unknown = "Cannot verify under current restrictions",
-				expiring = "Buff/coating is too short for preparation", setup = "Choose the matching buff in settings", unconfigured = "Choose an item in settings" })[state]), 1, 1, 1, true)
+				expiring = "Buff/coating is too short for preparation", setup = "Choose the matching buff in settings", unconfigured = "Choose an item in settings", inactive = "No applicable weapon equipped" })[state]), 1, 1, 1, true)
 			if remaining then GameTooltip:AddDoubleLine("Buff/coating remaining", Clock(remaining), 0.8, 0.8, 0.8, 1, 1, 1) end
 			if RequiredDuration() > 0 then GameTooltip:AddDoubleLine("Required duration", Clock(RequiredDuration()), 0.8, 0.8, 0.8, 1, 1, 1) end
-			if slot.key == "weapon" then GameTooltip:AddLine("Checks temporary coatings only; permanent enchants are not included.", 0.8, 0.8, 0.8, true) end
+			if slot.targetSlot then GameTooltip:AddLine("Checks this hand's temporary coating only; permanent enchants are not included.", 0.8, 0.8, 0.8, true) end
 			GameTooltip:Show()
 		end)
 		button:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -366,19 +407,19 @@ local function Refresh()
 			local deadline = GetTime() + remaining - RequiredDuration() + 0.05
 			nextDeadline = math.min(nextDeadline or math.huge, deadline)
 		end
-		if state ~= "unconfigured" then
+		if state ~= "unconfigured" and state ~= "inactive" then
 			totals.configured = totals.configured + 1
 			totals[state] = totals[state] + 1
 		end
 		local eating = slot.key == "food" and eatingStart ~= nil
 		button.isEating = eating
-		local visible = preview or (Feature._active and state ~= "unconfigured" and (state ~= "ready" or eating))
+		local visible = preview or (Feature._active and state ~= "unconfigured" and state ~= "inactive" and (state ~= "ready" or eating))
 		button:ClearAllPoints(); button:SetPoint("LEFT", root, "LEFT", (index - 1) * (size + spacing), 0); button:SetSize(size, size)
 		button:SetAttribute("type1", ValidID(config.itemID) and "item" or nil)
 		button:SetAttribute("item1", ValidID(config.itemID) and ("item:" .. config.itemID) or nil)
-		button:SetAttribute("target-slot1", slot.key == "weapon" and (config.targetSlot or 16) or nil)
+		button:SetAttribute("target-slot1", slot.targetSlot)
 		button.Icon:SetTexture(eating and eatingIcon or (ValidID(config.itemID) and C_Item.GetItemIconByID(config.itemID) or slot.icon))
-		button:SetAlpha(preview and not eating and (not Feature._active or state == "ready" or state == "unconfigured") and Style.PREVIEW_ALPHA or 1)
+		button:SetAlpha(preview and not eating and (not Feature._active or state == "ready" or state == "unconfigured" or state == "inactive") and Style.PREVIEW_ALPHA or 1)
 		local count = ValidID(config.itemID) and C_Item.GetItemCount(config.itemID, false, false) or 0
 		local unavailable = Secret(count) or type(count) ~= "number"
 		button.Marker:SetText("")

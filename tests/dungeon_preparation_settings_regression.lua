@@ -40,7 +40,8 @@ end
 local db = { enableDungeonPreparation = false, dungeonPrepSlots = {}, dungeonPrepLocked = true }
 local refreshes, checks = 0, 0
 local slots = { { key = 'food', label = 'Food' }, { key = 'flask', label = 'Flask' },
-	{ key = 'rune', label = 'Augment Rune' }, { key = 'weapon', label = 'Weapon coating' } }
+	{ key = 'rune', label = 'Augment Rune' }, { key = 'weapon', label = 'Main-hand coating', targetSlot = 16 },
+	{ key = 'weaponOffHand', label = 'Off-hand coating', targetSlot = 17 } }
 local feature = {}
 function feature:GetSlots() return slots end
 function feature:GetConfiguration(key) return db.dungeonPrepSlots[key] or {} end
@@ -61,7 +62,8 @@ function feature:GetBagItems(_, key) lastBagKey = key; return { { id = 4321, nam
 function feature:RefreshSettings() refreshes = refreshes + 1 end
 function feature:CheckNow() checks = checks + 1; return 'All configured checks are satisfied.' end
 function feature:GetActiveBuffs() return { { id = 555, name = 'Well Fed' }, { id = 666, name = 'Flask Buff' } } end
-function feature:GetWeaponEnchant() return true, 77 end
+local learnedHand
+function feature:GetWeaponEnchant(hand) learnedHand = hand; return true, hand == 16 and 77 or 88 end
 local choices = {}
 local cursorKind, cursorID, cursorCleared
 local env = setmetatable({ BetterUIDB = db,
@@ -133,8 +135,13 @@ assert(db.dungeonPrepSlots.food.eatingSpellID == 666 and #feature:GetAcceptedBuf
 	'Eating selection overwrote the final buff check')
 Find('Button', 'Learn current coating').scripts.OnClick()
 assert(db.dungeonPrepSlots.weapon.enchantID == 77)
-Find('Button', 'Target: Main hand').scripts.OnClick()
-assert(db.dungeonPrepSlots.weapon.targetSlot == 17 and db.dungeonPrepSlots.weapon.enchantID == 0)
+assert(learnedHand == 16)
+local learners = {}
+for _, object in ipairs(objects) do if object.kind == 'Button' and object.text == 'Learn current coating' then learners[#learners + 1] = object end end
+assert(#learners == 2)
+learners[2].scripts.OnClick()
+assert(learnedHand == 17 and db.dungeonPrepSlots.weaponOffHand.enchantID == 88 and db.dungeonPrepSlots.weapon.enchantID == 77)
+Find('FontString', 'Target: Main hand'); Find('FontString', 'Target: Off hand')
 local enable
 for _, check in ipairs(panel._buiChecks) do
 	if check._key == 'enableDungeonPreparation' then enable = check

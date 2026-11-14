@@ -457,7 +457,7 @@ local function EnsureCountdownFrame()
 		frame:Hide()
 		frame:SetPoint("BOTTOM", countdownBlock, "BOTTOM", 0, 10)
 		frame:SetSize(207, 13)
-		frame:SetStatusBarTexture(FLAT_FILL_TEXTURE)
+		frame:SetStatusBarTexture(NS.BarAppearance and NS.BarAppearance:Texture(FLAT_FILL_TEXTURE) or FLAT_FILL_TEXTURE)
 		frame:SetStatusBarColor(unpack(TIMER_COLOR))
 		EnsureCustomRegions(frame, {})
 
@@ -553,7 +553,7 @@ local function StyleStatusBar(bar, color)
 	if not fill or (not state.atlas and not state.texture) then
 		return
 	end
-	fill:SetTexture(FLAT_FILL_TEXTURE)
+	fill:SetTexture(NS.BarAppearance and NS.BarAppearance:Texture(FLAT_FILL_TEXTURE) or FLAT_FILL_TEXTURE)
 	fill:SetTexCoord(0, 1, 0, 1)
 	if color then
 		bar:SetStatusBarColor(unpack(color))

@@ -49,6 +49,7 @@ end
 local legacy = {
 	enableUnitFrames = true, unitFramesHidePlayerName = true,
 	enablePlayerCastBar = true, playerCastBarWidth = 260,
+	playerCastBarFontSize = 18, monkResourceCastBarFontSize = 11,
 	enableCooldownManager = true, enableChiBar = false, enableSpellHistory = true,
 	enableRoguePoisonReminder = true, enableStatueKill = true,
 	enableTotemFrame = true, totemFrameX = 123,
@@ -63,6 +64,17 @@ local legacy = {
 	dungeonPrepSlots = { food = { itemID = 100, buffSpellID = 200 } },
 }
 local account, first = Login(legacy)
+assert(account.playerCastBarFontSize == 18 and rawget(first, 'playerCastBarFontSize') == nil
+	and first.monkResourceCastBarFontSize == 11 and rawget(account, 'monkResourceCastBarFontSize') == nil,
+	'Normal/resource cast font sizes were routed to the wrong settings scopes')
+local retiredAccount = { enableManaTeaBar = true, manaTeaBarWidth = 240,
+	characterDefaults = { enableManaTeaBar = true, manaTeaBarFontSize = 18 } }
+local retiredCharacter = { enableManaTeaBar = true, manaTeaBarHeight = 20, manaTeaBarOffsetY = 4 }
+local cleanedAccount, cleanedCharacter = Login(retiredAccount, retiredCharacter)
+assert(rawget(cleanedAccount, 'enableManaTeaBar') == nil and rawget(cleanedAccount, 'manaTeaBarWidth') == nil
+	and cleanedCharacter.enableManaTeaBar == nil and cleanedCharacter.manaTeaBarHeight == nil
+	and cleanedAccount.characterDefaults.enableManaTeaBar == nil and cleanedAccount.characterDefaults.manaTeaBarFontSize == nil,
+	'Removed Mana Tea settings survived in account, character or migration defaults')
 assert(first.enableCustomUtility and first.customUtilityLeftColumns == 1 and rawget(account, 'customUtilityGroups') == nil)
 account.customUtilityGroups.left.entries[1].id = 555
 account.customUtilityGroups.left.position.x = 90

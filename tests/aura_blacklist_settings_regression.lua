@@ -71,7 +71,7 @@ function feature:Disable() disables = disables + 1; self._enabled = false end
 function feature:GetSecrecyStatus() return 'never' end
 local settings = Read('Settings.lua')
 local body = Section(settings, '\tif NS.Features.PlayerAuraBlacklist then',
-	'\tdo\n\t\tlocal section = CreateCollapsibleSection(panel, root, "playerCastBar"')
+	'\tif NS.BarAppearance and NS.BarAppearance.BuildSettings then')
 local loader = assert(loadstring(Section(settings, 'local ADDON_NAME, NS = ...', 'local function ParseActionBarIDs(')
 	.. '\nreturn function(panel, root)\n' .. body .. '\nend'))
 setfenv(loader, env)

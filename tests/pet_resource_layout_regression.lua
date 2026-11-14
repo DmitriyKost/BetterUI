@@ -17,6 +17,7 @@ local secret, pet, feature = {}, {}, { _enabled = true }
 local env = setmetatable({ Feature = feature, PetFrame = pet, BetterUIDB = {},
 	Scrub = function(value) if value ~= secret then return value end end,
 	selectedPowerSources = {},
+	hiddenPowerTargets = {},
 }, { __index = _G }); env._G = env
 local loader = assert(loadstring(Section('local function ApplyTextVisibility(', 'local function SyncText(')
 	.. Section('local function UpdatePetPowerLayout(', 'local function StyleLegacyFrame(')

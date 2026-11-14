@@ -52,12 +52,13 @@ local db = { enableSpellHistory = true, spellHistoryIconSize = 42, spellHistoryQ
 	perfFontSize = 15, perfUpdateInterval = 0.73, perfLocked = false, perfUseClassColor = true, perfVertical = false }
 db.enableUnitFrames, db.unitFramesHidePlayerName, db.unitFramesHidePlayerLevel = false, true, false
 db.unitFramesHideHighLevels, db.unitFramesHidePlayerPartyFrame = true, true
-local calls = { SpellHistory = 0, Performance = 0, GeneralUtility = 0, PlayerCastBar = 0 }
+local calls = { SpellHistory = 0, Performance = 0, GeneralUtility = 0, PlayerCastBar = 0, EditModeStyle = 0 }
 local unitEnables, unitDisables = 0, 0
 local ns = { DB = db, Features = {},
 	ApplySettings = function() error('Settings called addon-wide ApplySettings') end,
 	FireSettingChanged = function() error('Settings dispatched unrelated feature listeners') end,
 }
+ns.EditModeStyle = { RefreshSettings = function() calls.EditModeStyle = calls.EditModeStyle + 1 end }
 for _, name in ipairs({ 'SpellHistory', 'Performance', 'GeneralUtility', 'PlayerCastBar' }) do
 	ns.Features[name] = { RefreshSettings = function() calls[name] = calls[name] + 1 end }
 end
@@ -67,6 +68,7 @@ ns.Features.UnitFrames = {
 }
 local env = setmetatable({ BetterUIDB = db,
 	InCombatLockdown = function() return false end,
+	UnitClassBase = function() return 'MONK' end,
 	CreateFrame = function(kind, _, parent) return Object(kind, parent) end,
 	CreateCollapsibleSection = function() local section = Object('Frame'); section.Content = Object('Frame'); return section end,
 }, { __index = _G }); env._G = env
@@ -81,8 +83,12 @@ local settings = Read('Settings.lua')
 local helper = Section(settings, 'local ADDON_NAME, NS = ...', 'local function ParseActionBarIDs(')
 local body = Section(settings, '\tdo\n\t\tlocal section = CreateCollapsibleSection(panel, root, "unitFrames"',
 	'\tif NS.Features.PlayerAuraBlacklist then')
+	.. Section(settings, '\tdo\n\t\tlocal section = CreateCollapsibleSection(panel, root, "editMode"',
+	'\tdo\n\t\tlocal section = CreateCollapsibleSection(panel, root, "playerCastBar"')
 	.. Section(settings, '\tdo\n\t\tlocal section = CreateCollapsibleSection(panel, root, "playerCastBar"',
 	'\tdo\n\t\tlocal section = CreateCollapsibleSection(panel, root, "bossAbilities"')
+	.. Section(settings, '\tif UnitClassBase("player") == "MONK" then\n\t\tlocal section = CreateCollapsibleSection(panel, root, "monkCastBar"',
+	'\tif UnitClassBase("player") == "ROGUE" then\n\t\tlocal section = CreateCollapsibleSection(panel, root, "bladeFlurry"')
 	.. Section(settings, '\tdo\n\t\tlocal section = CreateCollapsibleSection(panel, root, "generalUtility"',
 	'\tdo\n\t\tlocal section = CreateCollapsibleSection(panel, root, "mythicPlus"')
 	.. Section(settings, '\tdo\n\t\tlocal section = CreateCollapsibleSection(panel, root, "performance"',
@@ -279,4 +285,35 @@ panel._buiPartyTextMode.scripts.OnClick(panel._buiPartyTextMode)
 assert(#partyMenu == 4 and partyMenu[4].caption == 'Health value + %')
 partyMenu[4].choose(); assert(db.unitFramesPartyTextMode == 'both' and unitEnables == beforeParty + 1)
 assert(panel._buiPartyTextMode.text == 'Party label: Health value + %')
-print('PASS unit/cast/history/performance settings: read-only controls, targeted callbacks, saved dimensions, queued combat/empower/Edit Mode guard, cancellation, sampling lifecycle')
+local resourceFont
+for _, object in ipairs(objects) do if object._key == 'monkResourceCastBarFontSize' then resourceFont = object end end
+assert(resourceFont and resourceFont.low == 8 and resourceFont.high == 24)
+assert(panel._buiPlayerCastBarFont.low == 8 and panel._buiPlayerCastBarFont.high == 24)
+assert(db.playerCastBarFontSize == nil and db.monkResourceCastBarFontSize == nil, 'Font controls wrote defaults on panel construction')
+ns.IsMonkResourceCastBarEnabled = function() return db.monkResourceCastBar == true end
+db.enablePlayerCastBar, db.playerCastBarFontSize = true, 18
+panel._buiRefreshPlayerCastBarEnabledState()
+assert(panel._buiPlayerCastBarFont.enabled and panel._buiPlayerCastBarFont.value == 18)
+local count = calls.PlayerCastBar
+panel._buiPlayerCastBarFont:SetValue(17)
+assert(db.playerCastBarFontSize == 17 and calls.PlayerCastBar == count + 1)
+db.monkResourceCastBar = true
+panel._buiRefreshMonkCastBar(); panel._buiRefreshPlayerCastBarEnabledState()
+assert(resourceFont.enabled and not panel._buiPlayerCastBarFont.enabled)
+count = calls.PlayerCastBar; resourceFont:SetValue(13)
+assert(db.monkResourceCastBarFontSize == 13 and db.playerCastBarFontSize == 17 and calls.PlayerCastBar == count + 1,
+	'Resource font edit changed normal settings or dispatched unrelated feature listeners')
+db.monkResourceCastBar = false
+panel._buiRefreshMonkCastBar(); panel._buiRefreshPlayerCastBarEnabledState()
+assert(not resourceFont.enabled and panel._buiPlayerCastBarFont.enabled and panel._buiPlayerCastBarFont.value == 17)
+local editOpacity
+for _, object in ipairs(objects) do if object._key == 'editModeHighlightOpacity' then editOpacity = object end end
+assert(editOpacity and editOpacity.low == 0 and editOpacity.high == 100 and editOpacity.value == 100)
+assert(db.editModeHighlightOpacity == nil and calls.EditModeStyle == 0, 'Constructing Edit Mode settings wrote a default or styled native art')
+local priorCastCalls = calls.PlayerCastBar
+editOpacity:SetValue(35)
+assert(db.editModeHighlightOpacity == 35 and calls.EditModeStyle == 1 and calls.PlayerCastBar == priorCastCalls,
+	'Edit Mode slider dispatched unrelated features')
+db.editModeHighlightOpacity = 0; panel._buiRefreshEditModeStyle()
+assert(editOpacity.value == 0 and calls.EditModeStyle == 1, 'Read-only highlight refresh applied style or ignored zero opacity')
+print('PASS unit/cast/history/performance settings: read-only controls, independent cast-mode fonts, targeted callbacks, saved dimensions, queued combat/empower/Edit Mode guard, cancellation, sampling lifecycle')
