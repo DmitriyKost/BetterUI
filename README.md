@@ -2,6 +2,8 @@
 
 Better UI provides quality-of-life improvements and lightweight reskins for selected parts of the default Blizzard UI.
 
+**Version 2.1.0 · Retail 12.1.5.** See [CHANGELOG.md](CHANGELOG.md) for release highlights.
+
 > [!IMPORTANT]
 > **Alpha preview:** all-class Personal Resource Display support is implemented,
 > but it has not yet completed live combat testing across every class and

@@ -1,8 +1,8 @@
-## Interface: 120100
+## Interface: 120105
 ## Title: Better UI
 ## Notes: Provides quality-of-life improvements and lightweight reskins for selected parts of the default UI.
 ## Author: DmitriyKost
-## Version: 2.0.0
+## Version: 2.1.0
 ## IconTexture: Interface\AddOns\BetterUI\Keg_Icon
 ## SavedVariables: BetterUIDB
 ## SavedVariablesPerCharacter: BetterUICharDB
