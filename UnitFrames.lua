@@ -354,7 +354,9 @@ local function ApplyHealthColor(source, target, unitOverride)
 		target:SetStatusBarColor(classColor.r, classColor.g, classColor.b, 1)
 		return
 	end
-	local red, green, blue = GetBetterBlizzBaseColor(unit)
+	local red, green, blue
+	if NS.PlatynatorColors then red, green, blue = NS.PlatynatorColors:GetBaseColor(unit) end
+	if red == nil then red, green, blue = GetBetterBlizzBaseColor(unit) end
 	if red then
 		target:SetStatusBarColor(red, green, blue, 1)
 		return
@@ -1372,9 +1374,6 @@ local function GetPlayerSpec()
 			{ healthContainer.HealthBarText, "healthCenter" },
 			{ healthContainer.LeftText, "healthLeft" },
 			{ healthContainer.RightText, "healthRight" },
-			{ healthBar.__BUI_HPCenter, "healthCenter" },
-			{ healthBar.__BUI_HPLeft, "healthLeft" },
-			{ healthBar.__BUI_HPRight, "healthRight" },
 			{ powerBar.ManaBarText, "powerCenter" },
 			{ powerBar.LeftText, "powerLeft" },
 			{ powerBar.RightText, "powerRight" },
@@ -1754,6 +1753,28 @@ local function AlignTargetCastBar(bar, state, nativeAnchor)
 	state.alignedToUnitFrame = true
 end
 
+local function ClearAttachedCastDuration(state)
+	state.duration = nil
+	if state.timer then state.timer:SetText("") end
+end
+local function UpdateAttachedCastDuration(state)
+	if not state.active or not Feature._enabled or not state.timer or not state.duration then return end
+	-- Both methods are native secret-value sinks. Never format, compare or
+	-- subtract the opaque remaining time in addon Lua.
+	state.timer:SetFormattedText("%.1f", state.duration:GetRemainingDuration())
+end
+local function RefreshAttachedCastDuration(state)
+	if not state.timer then return end
+	ClearAttachedCastDuration(state)
+	if not state.active or not Feature._enabled then return end
+	local duration = UnitCastingDuration and UnitCastingDuration(state.durationUnit)
+	if issecretvalue and issecretvalue(duration) then return end
+	if not duration then duration = UnitChannelDuration and UnitChannelDuration(state.durationUnit) end
+	if issecretvalue and issecretvalue(duration) then return end
+	if not duration or not duration.GetRemainingDuration then return end
+	state.duration = duration; UpdateAttachedCastDuration(state)
+end
+
 local function StyleUnitFrameCastBar(bar, isCompact)
 	if not bar then
 		return
@@ -1798,6 +1819,31 @@ local function StyleUnitFrameCastBar(bar, isCompact)
 		castBarStates[bar] = state
 		local castParent = bar:GetParent()
 		if castParent == _G.TargetFrame or castParent == _G.FocusFrame then
+			state.durationUnit = castParent == _G.TargetFrame and "target" or "focus"
+			local layer = CreateFrame("Frame", nil, bar)
+			layer:SetAllPoints(bar); layer:EnableMouse(false)
+			local level = Scrub(bar:GetFrameLevel())
+			if type(level) == "number" then layer:SetFrameLevel(level + 1) end
+			local timer = layer:CreateFontString(nil, "OVERLAY")
+			timer:SetPoint("TOPRIGHT", bar, "TOPRIGHT", -4, 0)
+			timer:SetPoint("BOTTOMRIGHT", bar, "BOTTOMRIGHT", -4, 0)
+			timer:SetWidth(44); timer:SetJustifyH("RIGHT"); timer:SetJustifyV("MIDDLE")
+			SetBetterUIFont(timer, bar.Text)
+			state.timerLayer, state.timer = layer, timer
+			state.text:ClearAllPoints()
+			state.text:SetPoint("TOPLEFT", bar, "TOPLEFT", 4, 0)
+			state.text:SetPoint("BOTTOMRIGHT", bar, "BOTTOMRIGHT", -52, 0)
+			layer:SetScript("OnUpdate", function() UpdateAttachedCastDuration(state) end)
+			layer:SetScript("OnShow", function() RefreshAttachedCastDuration(state) end)
+			layer:SetScript("OnHide", function() ClearAttachedCastDuration(state) end)
+			for _, method in ipairs({ "HandleCastStop", "HandleCastDelayed", "HandleChannelUpdateDelayed", "SetUnit" }) do
+				if bar[method] then hooksecurefunc(bar, method, function()
+					if Feature._enabled and state.active then RefreshAttachedCastDuration(state) end
+				end) end
+			end
+			if bar.FinishSpell then hooksecurefunc(bar, "FinishSpell", function()
+				if Feature._enabled and state.active then ClearAttachedCastDuration(state) end
+			end) end
 			-- UNITFRAME dimensions are explicit in Blizzard's SetLook. Restricted
 			-- rectangle reads must not prevent initial styling/restoration.
 			state.nativeWidth = state.nativeWidth or NATIVE_UNIT_CAST_WIDTH
@@ -1853,10 +1899,12 @@ local function StyleUnitFrameCastBar(bar, isCompact)
 			state.nonInterruptible = CastInterruptibilityFlag(notInterruptible)
 			if Feature._enabled and state.active then
 				ApplyCastBarFill(self, state)
+				RefreshAttachedCastDuration(state)
 			end
 		end)
 		-- This method only runs after Blizzard accepts the interruption.
 		hooksecurefunc(bar, "PlayInterruptAnims", function(self)
+			if Feature._enabled and state.active then ClearAttachedCastDuration(state) end
 			state.castKind = "interrupted"
 			state.nonInterruptible = false
 			if Feature._enabled and state.active then
@@ -1925,6 +1973,10 @@ local function StyleUnitFrameCastBar(bar, isCompact)
 	ApplyCastBarFill(bar, state)
 	state.background:Show()
 	state.text:Show()
+	if state.timerLayer then
+		SetBetterUIFont(state.timer, bar.Text)
+		state.timerLayer:Show(); RefreshAttachedCastDuration(state)
+	end
 	for _, edge in ipairs(state.edges) do
 		edge:Show()
 	end
@@ -2459,6 +2511,8 @@ end
 local function RestoreCastBars()
 	for bar, state in pairs(castBarStates) do
 		state.active = false
+		ClearAttachedCastDuration(state)
+		if state.timerLayer then state.timerLayer:Hide() end
 		state.settingSize = true
 		if state.nativeScale then
 			bar:SetScale(state.nativeScale)
@@ -2732,6 +2786,12 @@ eventFrame:SetScript("OnEvent", function(_, event, addonName)
 		if addonName == "Blizzard_PersonalResourceDisplay" then
 			InstallElementalPRDHooks()
 			QueueElementalPlayerPower()
+			return
+		end
+		if addonName == "Platynator" then
+			RefreshLegacyHealthColor(_G.TargetFrame, "target")
+			RefreshLegacyHealthColor(_G.FocusFrame, "focus")
+			QueueSecondaryHealthColors()
 			return
 		end
 		if addonName == ADDON_NAME or addonName == "Blizzard_UnitFrame" or addonName == "Blizzard_CompactRaidFrames" then

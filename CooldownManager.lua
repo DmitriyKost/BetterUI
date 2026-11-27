@@ -109,6 +109,10 @@ local opportunityOverlay
 local OPPORTUNITY_AURAS = { [195627] = true, [473192] = true }
 local opportunityCooldownIDs = {}
 local opportunityHookedItems = setmetatable({}, { __mode = "k" })
+local ancientArtsOverlay
+local ANCIENT_ARTS_AURAS = { [1269163] = true, [1268939] = true }
+local ancientArtsCooldownIDs = {}
+local ancientArtsHookedItems = setmetatable({}, { __mode = "k" })
 -- Current self-buff IDs, verified against SpellName and SpellEffect (apply
 -- aura, self target). These aren't linked auras of the cast entry in every
 -- CDM catalogue, so tracker creation must not depend on that relationship.
@@ -298,6 +302,14 @@ local function OpportunityGlowEnabled()
 	return not IsSecret(spec) and spec == 260
 end
 
+local function AncientArtsGlowEnabled()
+	if not GetDB().cooldownManagerAncientArtsGlow or UnitClassBase("player") ~= "ROGUE" then return false end
+	local index = GetSpecialization()
+	if IsSecret(index) or not index then return false end
+	local spec = GetSpecializationInfo(index)
+	return not IsSecret(spec) and spec == 261
+end
+
 local function BloodlustTrackerEnabled()
 	return GetDB().cooldownManagerBloodlustLockout and true or false
 end
@@ -450,6 +462,44 @@ local function IsProcGlowViewerItem(item)
 	if IsSecret(parent) then return false end
 	return (_G.EssentialCooldownViewer and parent == _G.EssentialCooldownViewer)
 		or (_G.UtilityCooldownViewer and parent == _G.UtilityCooldownViewer)
+end
+
+local function DebugProcGlow()
+	local function Value(value)
+		if IsSecret(value) then return "secret" end
+		if type(value) == "number" or type(value) == "boolean" then return tostring(value) end
+		return "unavailable"
+	end
+	local function Describe(object)
+		if IsSecret(object) or not object then return "absent" end
+		if object.IsForbidden and object:IsForbidden() then return "forbidden" end
+		local function Get(method) if object[method] then return Value(object[method](object)) end; return "n/a" end
+		return "level=" .. Get("GetFrameLevel") .. " alpha=" .. Get("GetAlpha")
+			.. " effective=" .. Get("GetEffectiveAlpha") .. " shown=" .. Get("IsShown")
+	end
+	local found = 0
+	for _, name in ipairs({ "EssentialCooldownViewer", "UtilityCooldownViewer" }) do
+		local viewer = _G[name]
+		local pool = viewer and viewer.itemFramePool
+		if pool and pool.EnumerateActive then
+			for item in pool:EnumerateActive() do
+				if not IsSecret(item) and not (item.IsForbidden and item:IsForbidden()) then
+					local id = item.GetBaseSpellID and item:GetBaseSpellID()
+					local glow = item.SpellActivationAlert
+					if IsSecret(glow) then glow = nil end
+					local shown
+					if glow and not (glow.IsForbidden and glow:IsForbidden()) and glow.IsShown then shown = glow:IsShown() end
+					if IsSecret(shown) or shown == true or (not IsSecret(id) and id == 119582) then
+						found = found + 1
+						NS.Print(name .. " spell=" .. Value(id) .. ": item " .. Describe(item))
+						NS.Print("Cooldown " .. Describe(item.Cooldown) .. "; charge flash " .. Describe(item.CooldownFlash))
+						NS.Print("Alert " .. Describe(glow) .. "; replacement " .. Describe(glow and steadyProcGlows[glow]))
+					end
+				end
+			end
+		end
+	end
+	if found == 0 then NS.Print("No accessible proc-alert items or public Purifying Brew identity found.") end
 end
 
 local function InstallProcGlowHook()
@@ -949,8 +999,8 @@ local function StyleUtilityIcon(state, size)
 		state.cooldown:SetCountdownFont("GameFontHighlightOutline")
 	end
 	if state.count then
-		state.count:SetFontObject(_G.NumberFontNormalSmall)
-		state.count:SetTextColor(1, 1, 1, 1)
+		state.count:SetFontObject(_G.GameFontHighlightOutline)
+		state.count:SetTextColor(0, 1, 1, 1)
 	end
 end
 
@@ -1205,6 +1255,13 @@ local function DetachAuraTracker(state)
 	if state.container then
 		state.container:SetEnabled(false)
 	end
+	if state == rollTheBonesTracker then
+		eventFrame:UnregisterEvent("UNIT_SPELLCAST_SUCCEEDED")
+		if state.pulse then
+			state.pulse:Stop(); state.pulseGate:SetAlpha(0)
+			state.pulseContainer:SetEnabled(false)
+		end
+	end
 
 	if state.host then
 		state.host:Hide()
@@ -1326,8 +1383,15 @@ local function InitializeRollTheBonesPulse(button)
 		glow:SetPoint("TOPLEFT", button, "TOPLEFT", -2, 2)
 		glow:SetPoint("BOTTOMRIGHT", button, "BOTTOMRIGHT", 2, -2)
 	end
-	glow:SetAlpha(0)
-	local pulse = glow:CreateAnimationGroup()
+	-- Native aura presence selects the outcome, not the pulse start time.
+	glow:SetAlpha(1)
+end
+
+local function CreateRollTheBonesPulseWindow(host)
+	local gate = CreateFrame("Frame", nil, host)
+	gate:SetAllPoints(host); gate:EnableMouse(false)
+	gate:SetFrameLevel(host:GetFrameLevel() + 6); gate:SetAlpha(0)
+	local pulse = gate:CreateAnimationGroup()
 	pulse:SetLooping("NONE")
 	local minimum = NS.CooldownIconStyle and NS.CooldownIconStyle:IsSelected() and 0.2 or 0.45
 	for index = 1, 2 do
@@ -1336,10 +1400,23 @@ local function InitializeRollTheBonesPulse(button)
 		local down = pulse:CreateAnimation("Alpha")
 		down:SetFromAlpha(1); down:SetToAlpha(index == 2 and 0 or minimum); down:SetDuration(0.8); down:SetOrder(index * 2)
 	end
-	-- Native code plays on assignment and stops on removal. Export only after
-	-- initialization; never hook visibility, inspect auras, or revisit these
-	-- renderer-owned objects in addon refresh/cleanup code.
-	button:AddAuraAssignedAnimation(pulse)
+	return gate, pulse
+end
+
+local function PulseRollTheBones(unit, castGUID, spellID)
+	local state = rollTheBonesTracker
+	if not Feature._enabled or not state or not state.enabled or not RollTheBonesTrackerEnabled() then return end
+	if IsSecret(unit) or unit ~= "player" or IsSecret(spellID) then return end
+	-- 1214909 is the live 12.1.5 cast ID, verified from player SENT/SUCCEEDED.
+	-- 315508 remains a legacy/base alias, not the only accepted identity.
+	if spellID ~= 1214909 and spellID ~= 315508 then return end
+	if not IsSecret(castGUID) and type(castGUID) == "string" then
+		if state.lastCastGUID == castGUID then return end
+		state.lastCastGUID = castGUID
+	end
+	-- This animation is never exported to aura ownership. Full native frame
+	-- rebuilds can re-show an outcome, but cannot restart this finite window.
+	state.pulse:Stop(); state.pulseGate:SetAlpha(0); state.pulse:Play()
 end
 
 local function AttachRollTheBonesTracker(viewer)
@@ -1363,19 +1440,26 @@ local function AttachRollTheBonesTracker(viewer)
 		container:AddAuraSlot("betterui-roll-the-bones", "HELPFUL", {
 			candidateFilters = { includeSpellIDs = ROLL_THE_BONES_AURAS }, initializeFrame = InitializeRollTheBonesButton,
 		})
+		state.pulseGate, state.pulse = CreateRollTheBonesPulseWindow(host)
+		local pulseContainer = CreateFrame("AuraContainer", nil, state.pulseGate, "CustomAuraContainerTemplate")
+		pulseContainer:SetAllPoints(state.pulseGate)
+		state.pulseContainer = pulseContainer
 		for _, id in ipairs({ 1214935, 1214937 }) do
-			container:AddAuraSlot("betterui-roll-the-bones-pulse-" .. id, "HELPFUL", {
+			pulseContainer:AddAuraSlot("betterui-roll-the-bones-pulse-" .. id, "HELPFUL", {
 				candidateFilters = { includeSpellIDs = { [id] = true } }, initializeFrame = InitializeRollTheBonesPulse,
 			})
 		end
 		container:SetUnit("player"); container:SetEnabled(false)
+		pulseContainer:SetUnit("player"); pulseContainer:SetEnabled(false)
 	end
 	local width, height, scale = GetViewerIconSize(viewer, HIT_COMBO_DEFAULT_SIZE)
 	state.host:SetSize(width, height); state.host:SetScale(scale)
 	state.host:ClearAllPoints(); state.host:SetPoint("LEFT", viewer, "RIGHT", HIT_COMBO_GAP / scale, 0)
 	if not state.enabled then
 		state.container:SetEnabled(true); state.container:Show(); state.host:Show(); state.enabled = true
+		state.pulseContainer:SetEnabled(true); state.pulseContainer:Show()
 	end
+	eventFrame:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player")
 end
 
 local function AttachHitComboTracker(viewer)
@@ -1707,7 +1791,7 @@ local function CreateBattleResTracker(parent)
 	local countFrame = CreateFrame("Frame", nil, host)
 	countFrame:SetAllPoints(host)
 	countFrame:SetFrameLevel(cooldown:GetFrameLevel() + 1)
-	local count = countFrame:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmall")
+	local count = countFrame:CreateFontString(nil, "OVERLAY", "GameFontHighlightOutline")
 	count:SetPoint("BOTTOMRIGHT", host, "BOTTOMRIGHT", -2, 2)
 	count:SetDrawLayer("OVERLAY", 7)
 	ConfigureTrackerFont(count)
@@ -1899,6 +1983,10 @@ function GeneralUtility:ResetPosition()
 	db.generalUtilityPosition = nil
 	_G.BetterUIDB, NS.DB = db, db
 	RestoreUtilityPosition()
+end
+
+function GeneralUtility:GetHoverFrame()
+	return generalUtilityLayout and generalUtilityLayout.frame
 end
 
 local function PositionCountdownText(cooldown, yOffset)
@@ -2177,36 +2265,37 @@ local function AttachHotJSOverlay(item)
 	HideNativeHotJSTimer(item, state)
 end
 
-local function IsOpportunityItem(item)
+local function IsOpportunityItem(item, auraIDs, cooldownIDs)
+	auraIDs, cooldownIDs = auraIDs or OPPORTUNITY_AURAS, cooldownIDs or opportunityCooldownIDs
 	if not item or (item.IsForbidden and item:IsForbidden()) then return false end
 	local id = item.GetCooldownID and item:GetCooldownID()
 	if IsSecret(id) then id = nil end
 	local spell = item.GetBaseSpellID and item:GetBaseSpellID()
 	local restricted = IsSecret(spell)
-	local matched = not restricted and OPPORTUNITY_AURAS[spell] == true
+	local matched = not restricted and auraIDs[spell] == true
 	local info = item.GetCooldownInfo and item:GetCooldownInfo()
 	if IsSecret(info) then restricted = true
 	elseif type(info) == "table" then
 		for _, field in ipairs({ "spellID", "overrideSpellID", "overrideTooltipSpellID", "linkedSpellID" }) do
 			local value = info[field]
 			if IsSecret(value) then restricted = true
-			elseif OPPORTUNITY_AURAS[value] then matched = true end
+			elseif auraIDs[value] then matched = true end
 		end
 		local linked = info.linkedSpellIDs
 		if IsSecret(linked) then restricted = true
 		elseif type(linked) == "table" then
 			for _, value in ipairs(linked) do
 				if IsSecret(value) then restricted = true
-				elseif OPPORTUNITY_AURAS[value] then matched = true end
+				elseif auraIDs[value] then matched = true end
 			end
 		end
 	end
 	if matched then
-		if type(id) == "number" then opportunityCooldownIDs[id] = true end
+		if type(id) == "number" then cooldownIDs[id] = true end
 		return true
 	end
-	if restricted then return id ~= nil and opportunityCooldownIDs[id] == true end
-	if type(id) == "number" then opportunityCooldownIDs[id] = nil end
+	if restricted then return id ~= nil and cooldownIDs[id] == true end
+	if type(id) == "number" then cooldownIDs[id] = nil end
 	return false
 end
 
@@ -2305,6 +2394,91 @@ local function FindOpportunityBarItem()
 	end
 end
 
+local function IsAncientArtsItem(item)
+	return IsOpportunityItem(item, ANCIENT_ARTS_AURAS, ancientArtsCooldownIDs)
+end
+local function DetachAncientArtsGlow()
+	local state = ancientArtsOverlay
+	if not state then return end
+	state.host:SetAlpha(0)
+	if not InCombatLockdown() then
+		if state.enabled then state.container:SetEnabled(false); state.enabled = false end
+		state.host:Hide(); state.item = nil
+	end
+end
+local function InitializeAncientArtsGlow(button)
+	button:SetAllPoints(); button:EnableMouse(false)
+	local glow = NS.CooldownIconStyle and NS.CooldownIconStyle:CreateGlow(button, ancientArtsOverlay.host, 0)
+	if not glow then
+		glow = button:CreateTexture(nil, "OVERLAY")
+		glow:SetAtlas("UI-HUD-RotationHelper-ProcAltGlow"); glow:SetBlendMode("ADD"); glow:SetAllPoints(button)
+	end
+	-- Native aura-slot visibility follows the actual proc (1269163), not
+	-- talent selection or banked Shadow Techniques. No exported-region updates.
+end
+local function EnsureAncientArtsGlow()
+	if InCombatLockdown() then return ancientArtsOverlay end
+	local state = ancientArtsOverlay
+	if not state then
+		if not LoadAuraContainer() then return end
+		local host = CreateFrame("Frame", nil, _G.BuffIconCooldownViewer or UIParent)
+		host:EnableMouse(false); host:SetSize(1, 1); host:SetAlpha(0)
+		local container = CreateFrame("AuraContainer", nil, host, "CustomAuraContainerTemplate")
+		container:SetAllPoints(host)
+		state = { host = host, container = container, enabled = false }; ancientArtsOverlay = state
+		container:AddAuraSlot("betterui-ancient-arts", "HELPFUL", {
+			candidateFilters = { includeSpellIDs = { [1269163] = true } }, initializeFrame = InitializeAncientArtsGlow,
+		})
+		container:SetUnit("player")
+	end
+	-- Prepare before the first combat proc creates/acquires its CDM icon.
+	if not state.enabled then state.container:SetEnabled(true); state.host:Show(); state.enabled = true end
+	return state
+end
+local function AttachAncientArtsGlow(item)
+	local state = EnsureAncientArtsGlow()
+	if not state then return end
+	if not item then state.host:SetAlpha(0); return end
+	local anchor = item.Bar and item.Icon and item.Icon.GetFrameLevel and item.Icon or item
+	if not anchor or (anchor.IsForbidden and anchor:IsForbidden()) then state.host:SetAlpha(0); return end
+	local level = anchor:GetFrameLevel()
+	if IsSecret(level) or type(level) ~= "number" then state.host:SetAlpha(0); return end
+	if InCombatLockdown() then
+		for _, frame in ipairs({ state.host, anchor }) do
+			if not frame.IsProtected then state.host:SetAlpha(0); return end
+			local protected = frame:IsProtected()
+			if IsSecret(protected) or protected then state.host:SetAlpha(0); return end
+		end
+	end
+	if state.item ~= item or state.anchor ~= anchor then
+		local square = NS.CooldownIconStyle and NS.CooldownIconStyle:IsSelected()
+		local inset = square and (item.Bar and 1.5 or 2) or -2
+		state.host:SetParent(anchor); state.host:ClearAllPoints()
+		state.host:SetPoint("TOPLEFT", anchor, "TOPLEFT", inset, -inset)
+		state.host:SetPoint("BOTTOMRIGHT", anchor, "BOTTOMRIGHT", -inset, inset)
+		state.host:SetFrameLevel(level + 10)
+		state.item, state.anchor = item, anchor
+	end
+	if not ancientArtsHookedItems[item] then
+		ancientArtsHookedItems[item] = true
+		if item.SetCooldownID then hooksecurefunc(item, "SetCooldownID", function(frame)
+			if Feature._enabled and ancientArtsOverlay.item == frame and not IsAncientArtsItem(frame) then ancientArtsOverlay.host:SetAlpha(0) end
+		end) end
+		if item.ClearCooldownID then hooksecurefunc(item, "ClearCooldownID", function(frame)
+			if Feature._enabled and ancientArtsOverlay.item == frame then ancientArtsOverlay.host:SetAlpha(0) end
+		end) end
+	end
+	state.host:SetAlpha(1)
+end
+
+local function FindAncientArtsBarItem()
+	local viewer = _G.BuffBarCooldownViewer
+	local pool = viewer and viewer.itemFramePool
+	if pool and pool.EnumerateActive then
+		for item in pool:EnumerateActive() do if IsAncientArtsItem(item) then return item end end
+	end
+end
+
 local function ScanCooldownManager()
 	if not Feature._enabled then
 		return
@@ -2317,6 +2491,9 @@ local function ScanCooldownManager()
 	local hitComboTrackerEnabled = HitComboTrackerEnabled()
 	local rollTheBonesTrackerEnabled = RollTheBonesTrackerEnabled()
 	local opportunityGlowEnabled = OpportunityGlowEnabled()
+	local ancientArtsGlowEnabled = AncientArtsGlowEnabled()
+	local ancientArtsItem = ancientArtsGlowEnabled and FindAncientArtsBarItem()
+	if ancientArtsGlowEnabled then EnsureAncientArtsGlow() else DetachAncientArtsGlow() end
 	local opportunityBarItem = opportunityGlowEnabled and FindOpportunityBarItem()
 	if not opportunityGlowEnabled then DetachOpportunityGlow() end
 	if NS.RollTheBonesSound then NS.RollTheBonesSound:Refresh(rollTheBonesTrackerEnabled) end
@@ -2369,6 +2546,7 @@ local function ScanCooldownManager()
 
 	if not pool or not pool.EnumerateActive then
 		if opportunityBarItem then AttachOpportunityGlow(opportunityBarItem) else DetachOpportunityGlow() end
+		if ancientArtsGlowEnabled then AttachAncientArtsGlow(ancientArtsItem) end
 		return
 	end
 
@@ -2382,6 +2560,7 @@ local function ScanCooldownManager()
 	local hotJSIdentityRestricted = false
 
 	for item in pool:EnumerateActive() do
+		if ancientArtsGlowEnabled and IsAncientArtsItem(item) then ancientArtsItem = item end
 		if opportunityGlowEnabled and IsOpportunityItem(item) then opportunityItem = item end
 		if item.Cooldown and decimalTimersEnabled then
 			ApplyCountdownThreshold(item.Cooldown)
@@ -2400,6 +2579,7 @@ local function ScanCooldownManager()
 	if opportunityGlowEnabled then
 		if opportunityItem then AttachOpportunityGlow(opportunityItem) else DetachOpportunityGlow() end
 	end
+	if ancientArtsGlowEnabled then AttachAncientArtsGlow(ancientArtsItem) end
 
 	if windwalkerTweaksEnabled then
 		if activeHotJSItem then
@@ -2524,6 +2704,15 @@ local function OnCooldownViewerDataChanged()
 	end
 end
 
+if NS.RegisterPerformanceProbe then
+	NS.RegisterPerformanceProbe("CDM scan", function() return ScanCooldownManager end, function(fn) ScanCooldownManager = fn end)
+	NS.RegisterPerformanceProbe("RTB attachment", function() return AttachRollTheBonesTracker end, function(fn) AttachRollTheBonesTracker = fn end)
+	NS.RegisterPerformanceProbe("Opportunity attachment", function() return AttachOpportunityGlow end, function(fn) AttachOpportunityGlow = fn end)
+	NS.RegisterPerformanceProbe("CDM proc styling", function() return RefreshReducedGlows end, function(fn) RefreshReducedGlows = fn end)
+	NS.RegisterPerformanceProbe("Bloodlust refresh", function() return RefreshBloodlustTracker end, function(fn) RefreshBloodlustTracker = fn end)
+	NS.RegisterPerformanceProbe("Battle res refresh", function() return RefreshBattleResTracker end, function(fn) RefreshBattleResTracker = fn end)
+end
+
 EventRegistry:RegisterCallback("CooldownViewerSettings.OnDataChanged", OnCooldownViewerDataChanged, eventFrame)
 
 editModeRefreshDriver:SetScript("OnUpdate", function(self, elapsed)
@@ -2540,6 +2729,7 @@ editModeRefreshDriver:SetScript("OnUpdate", function(self, elapsed)
 		and not HitComboTrackerEnabled()
 		and not RollTheBonesTrackerEnabled()
 		and not OpportunityGlowEnabled()
+		and not AncientArtsGlowEnabled()
 		and not PowerInfusionTrackerEnabled()
 	then
 		self:Hide()
@@ -2581,6 +2771,7 @@ function Feature:Enable()
 end
 
 function Feature:Disable()
+	DetachAncientArtsGlow()
 	DetachOpportunityGlow()
 	if NS.RollTheBonesSound then NS.RollTheBonesSound:Refresh(false); NS.RollTheBonesSound:StopPreview() end
 	if not self._enabled then
@@ -2625,7 +2816,13 @@ eventFrame:RegisterEvent("ENCOUNTER_END")
 eventFrame:RegisterEvent("CHALLENGE_MODE_START")
 eventFrame:RegisterEvent("CHALLENGE_MODE_COMPLETED")
 
-eventFrame:SetScript("OnEvent", function(_, event, arg1)
+function Feature:DebugProcGlow() DebugProcGlow() end
+
+eventFrame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3)
+	if event == "UNIT_SPELLCAST_SUCCEEDED" then
+		PulseRollTheBones(arg1, arg2, arg3)
+		return
+	end
 	if event == "ADDON_LOADED" then
 		if arg1 ~= ADDON_NAME and arg1 ~= "Blizzard_CooldownViewer" and arg1 ~= AURA_CONTAINER_ADDON then
 			return
@@ -2650,7 +2847,10 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1)
 		end
 	end
 
-	if not Feature._enabled then return end
+	if not Feature._enabled then
+		if event == "PLAYER_REGEN_ENABLED" then DetachAncientArtsGlow() end
+		return
+	end
 
 	if event == "PLAYER_SPECIALIZATION_CHANGED" and not IsSecret(arg1) and arg1 and arg1 ~= "player" then
 		return

@@ -1,6 +1,6 @@
 local root = (arg[1] or ".") .. "/"
 local function Case(direction, stride, count, scale)
-	local combat, queued, writes, nativeCalls, secret = false, {}, 0, 0, {}
+	local combat, queued, writes, nativeCalls, secret, nativeWriting = false, {}, 0, 0, {}, false
 	local db = { cooldownManagerCenterEssentialRows = true }
 	local items, viewer, driver = {}, { horizontal = true }, nil
 	local function Item()
@@ -10,8 +10,8 @@ local function Case(direction, stride, count, scale)
 		function item:GetNumPoints() return self.point and 1 or 0 end
 		function item:GetPoint() return unpack(self.point) end
 		function item:GetWidth() return self.width or 30 end
-		function item:ClearAllPoints() assert(not combat or not self.protected); writes = writes + 1; self.point = nil end
-		function item:SetPoint(...) assert(not combat or not self.protected); writes = writes + 1; self.point = { ... } end
+		function item:ClearAllPoints() assert(nativeWriting or not combat or not self.protected); if not nativeWriting then writes = writes + 1 end; self.point = nil end
+		function item:SetPoint(...) assert(nativeWriting or not combat or not self.protected); if not nativeWriting then writes = writes + 1 end; self.point = { ... } end
 		return item
 	end
 	for _ = 1, count do items[#items + 1] = Item() end
@@ -22,12 +22,15 @@ local function Case(direction, stride, count, scale)
 	function viewer:GetItemContainerFrame() return self end
 	function viewer:Layout()
 		nativeCalls = nativeCalls + 1
+		if self.noLayout then return end
+		nativeWriting = true
 		for index, item in ipairs(items) do
 			local column, row = (index - 1) % stride, math.floor((index - 1) / stride)
 			local point = direction == 1 and 'TOPLEFT' or 'TOPRIGHT'
 			-- Actual CDM layout: native padding 2 plus additional offset -4.
-			item.point = { point, viewer, point, direction * column * 28, -row * 28 }
+			item:ClearAllPoints(); item:SetPoint(point, viewer, point, direction * column * 28, -row * 28)
 		end
+		nativeWriting = false
 	end
 	local ns = { Features = {}, DB = db }
 	local env = setmetatable({
@@ -73,6 +76,16 @@ local function Case(direction, stride, count, scale)
 		end
 	end
 	CheckCenters()
+	if count == stride + 1 then
+		-- The old trailing icon's centered point equals native column two.
+		-- Pool reuse after a spec switch must not mistake it for our old write.
+		items[count + 1] = items[count]
+		items[count], items[count + 2] = Item(), Item()
+		viewer:Layout(); CheckCenters()
+		for index = 1, #items do assert(items[index].point[4] == direction * ((index - 1) % stride) * 28,
+			'Spec-switched centered icon swallowed its neighbor at an anchor collision') end
+		viewer.noLayout = true; viewer:Layout(); CheckCenters(); viewer.noLayout = false
+	end
 	local prior = writes
 	feature:Enable(); Drain(); assert(writes == prior, 'Repeated refresh accumulates offsets or rewrites stable anchors')
 	for _ = 1, 20 do viewer:Layout(); CheckCenters() end
@@ -109,6 +122,7 @@ local function Case(direction, stride, count, scale)
 end
 for _, direction in ipairs({ 1, -1 }) do
 	for _, scale in ipairs({ .64, 1, 1.7 }) do
+		Case(direction, 3, 4, scale)
 		Case(direction, 6, 9, scale); Case(direction, 6, 12, scale); Case(direction, 12, 6, scale)
 	end
 end

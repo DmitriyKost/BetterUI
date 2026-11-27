@@ -50,6 +50,7 @@ local petHealth, otherHealth, target = {}, {}, {}
 local playerColor = { r = 0, g = 1, b = 0.6 }
 local npcColor, npcQueries = { 0.9, 0.2, 0.8 }, 0
 env.PetFrameHealthBar = petHealth
+env.NS = {}
 env.UnitIsPlayer = function(unit) return unit == 'player' end
 env.UnitClassBase = function(unit) assert(unit == 'player'); return 'MONK' end
 env.C_ClassColor = { GetClassColor = function(class) assert(class == 'MONK'); return playerColor end }

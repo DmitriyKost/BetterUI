@@ -4,11 +4,35 @@ Better UI provides quality-of-life improvements and lightweight reskins for sele
 
 **Version 2.1.0 · Retail 12.1.5.** See [CHANGELOG.md](CHANGELOG.md) for release highlights.
 
-> [!IMPORTANT]
-> **Alpha preview:** all-class Personal Resource Display support is implemented,
-> but it has not yet completed live combat testing across every class and
-> specialization. Treat these resource features as experimental during the
-> version 2 development cycle and report class/spec-specific issues.
+> [!WARNING]
+> **Major update from v1.6:** v2.1 is the next public release after v1.6 and adds
+> substantially more features, settings and class tools. Development and gameplay
+> testing are focused on **Rogue and Monk in the author's own setup**; final
+> release validation is still in progress. This is not broad community testing.
+> **Other classes have not been gameplay-tested by the author and have not received
+> the same class-specific design coverage.** Their shared resource support remains
+> experimental, and class/spec or addon-combination issues may remain.
+
+General-purpose, class-independent features are supported across classes.
+Dedicated CDM/PRD development and current-patch maintenance are intentionally
+limited to **Rogue and Monk**; deeper support for other classes is neither
+planned nor promised. Existing other-class resource features remain experimental.
+
+Prefer the smaller v1.6 feature set? You can stay on **v1.6.0** rather than upgrade.
+The author reports that it still works in their setup with the `.toc` interface
+marker updated for the current client (`120105` for Retail 12.1.5); allowing
+out-of-date addons is another way to bypass the version check. This only changes
+the compatibility check, not the code, and does not fix future API changes.
+Keep a SavedVariables backup before upgrading if you may roll back: v2.x adds
+per-character/spec storage that v1.6 does not understand.
+
+Bug reports and feature suggestions are welcome in
+[GitHub Issues](https://github.com/DmitriyKost/BetterUI/issues). Include your class,
+spec, game version, enabled BetterUI features, reproduction steps and any Lua
+error or screenshot. Reports for shared features are welcome from every class;
+class-specific requests do not imply a commitment to expand dedicated support.
+The [Rogue/Monk release checklist](tests/ROGUE_MONK_RELEASE_VALIDATION.md) tracks
+the remaining manual checks; automated tests do not substitute for gameplay testing.
 
 Top-level features are opt-in on new installations. Existing choices are preserved when defaults or storage change.
 
@@ -360,6 +384,53 @@ mode shows dim preview slots even with no warnings.
 Secure click behavior is preserved; appearance and positioning changes wait
 until combat ends. Preferences remain per-character.
 
+For **PvE Dragon-Tempered Blades**, Crippling is not recommended or refreshed:
+the normal reminder accepts a three-poison setup. PvP suggestions are unchanged.
+
+#### Separate encounter poison reminders
+
+**Personal Resources & Class Tools → Rogue: Encounter poison reminders** is a
+separate opt-in display, saved per character and specialization. Search and
+select a dungeon or raid using the **same instance catalog as Talent Reminders**.
+By default the reminder applies to the **whole instance**. Optionally choose a
+boss inside that instance and **Before encounter / After its defeat**. A boss
+missing from the suggestions can also be entered by exact English name with
+**Enter / Use exact name**. Select one learned poison icon and **Add reminder**.
+No instance/encounter IDs or typed instance names are required. There are no named
+loadouts, rule names, talent-build profiles, priorities or generic trigger builder.
+
+For King's Rest, select its second boss, **After its defeat**, and **Wound**.
+The separate clickable reminder appears once when that poison is missing; it does not
+replace the normal reminder's poison selection or automatically cancel anything.
+During normal play it is a compact icon with a small **x** dismiss button, without
+a header. Apply the poison or dismiss it and that reminder stays quiet for the
+rest of the instance visit/run, even if the poison is later removed. Retargeting,
+ordinary refreshes and same-instance loading do not replay it. Leaving/re-entering
+the instance, starting/resetting a key, or reloading the UI starts a fresh session.
+Unlock its position to expose the drag handle; locking hides that handle.
+
+Before-encounter reminders use a readable target/focus boss name or the current
+encounter name. Names match exactly, ignoring case and surrounding whitespace;
+this feature supports **English names only**. After-defeat reminders use
+successful encounter events (including their public English names) and, outside
+M+, available native completion state. New instance visits and key resets clear observed
+progress; a mid-key reload cannot reconstruct unobserved kills. Restricted
+identity/aura data does not create guessed reminders. In combat a pre-created,
+non-secure notice can appear and be dismissed immediately, including during
+chain-pulls. Native secure visibility hides the casting-button sibling in combat;
+out of combat an undismissed notice becomes clickable again. Existing preparation/running-key thresholds remain unchanged in
+the normal poison reminder.
+"Before encounter" does not infer the next boss from dungeon progression:
+target/focus the boss before pulling. A match only discovered in combat cannot
+create a pre-pull clickable button retroactively.
+For a regular add, enter its exact English name and use **After its defeat**.
+The reminder remembers configured enemies observed through target, focus or
+nameplate tokens and waits for a matching public `UNIT_DIED` GUID. Disappearing
+nameplates do not count as deaths. The kill can be recorded during combat, but
+the visual poison reminder appears immediately; click-to-apply is available out of combat. Restricted/unobserved
+enemy identities cannot establish a kill, and a rule added after a kill cannot
+reconstruct it retroactively.
+
 Poison and Dungeon Preparation reminders share one presentation helper:
 charcoal header strips, 22-unit headers with a 2-unit gap, opaque black icon
 edges, matching icon crops, native fonts and 40%-opacity previews. Icon size,
@@ -381,6 +452,26 @@ Adds absorb value to health bars (requires Interface->Display->Status Text to be
 ---
 
 ## Bar Textures & Resource Colors
+
+The original Smooth bar texture is also available to other addons through
+LibSharedMedia as **BetterUI Smooth**. BetterUI must be enabled, and the receiving
+addon must support LibSharedMedia status-bar textures (Platynator does). The
+library can come from the receiving addon; BetterUI does not bundle a second copy.
+
+**Icon artwork crop** is an account-wide **0–12% per-edge** slider, default
+**8%**, with staged icon previews. Search spell names/IDs or bag item names,
+enter `spell:ID` / `item:ID`, or drag an item/spell onto the search field or a
+sample. Click a result to compare the same artwork as **native Action bar, CDM,
+Custom Utility, and Aura** icons on a neutral gray panel where black borders
+remain visible. CDM/Utility/aura samples use the current square/border options;
+the native action-bar sample remains uncropped. Search is cached, and the chosen
+preview icon is not saved or applied to real spells. For borderless HD packs,
+try **0%**. Press **Apply & reload** to save it and rebuild renderer-owned icons.
+There is no automatic HD-pack detection. Crop changes only texture coordinates,
+not dimensions, spacing, hitboxes, masks, borders or cooldown-sweep bounds.
+Applies to square CDM/Custom Utility/tracker icons, styled square auras and Totems,
+Spell History and cropped equipment-slot/picker artwork. Native action-bar and
+uncropped round icon presentations retain their existing behavior.
 
 **Frames & Visuals → Bar Textures & Resource Colors** offers account-wide
 **Default**, **Flat**, **Smooth**, **Soft**, and **Dim** fill presets. Default
@@ -445,13 +536,24 @@ and Edit Mode scale changes their visible size.
 
 ## Shared square cooldown icons
 
+Essential/Utility CDM charge counts use the larger native outlined
+`GameFontHighlightOutline` font, matching Skyriding's Second Wind counter,
+when BetterUI CDM tweaks or square styling is enabled. Custom Utility and the
+General Utility battle-res charge count use the same font. Charge counts are
+cyan (`#00FFFF`), including Skyriding; duration text is unchanged. Existing corner
+anchors are retained. Native CDM counts also receive a non-compounding 7/6 local
+scale multiplier (12pt becomes approximately 14pt before viewer scaling), since
+switching native font faces alone does not enlarge their Roman glyphs. Existing
+anchors, count visibility and charge calculations are unchanged. Native CDM
+counts restore their previous FontObject when this styling is disabled.
+
 Under **Combat & Tracking → Cooldown Manager → Icon readability**, enable
 **Square icons — CDM & Custom Utility (reload)**. This account-wide appearance
 option is independent of the CDM-enhancements switch and defaults off. It
 applies to Essential/Utility CDM, Buff CDM, tracked buff-bar icons, BetterUI's
 additional CDM/General Utility trackers, and Custom Utility live/editor icons.
 
-The style removes rounded masks/trim and crops 8% from each image edge to conceal
+The style removes rounded masks/trim and uses the shared artwork crop (8% by default) to conceal
 the artwork's missing corners. Native icon grids deliberately use a negative
 padding offset (`padding - 4`); square art compensates by insetting half that
 offset on each side (normally 2 UI units). This makes padding 1 retain a gap
@@ -469,6 +571,13 @@ edges use square artwork; Blizzard still owns range visibility/color, timer
 values, charge counts and swipe direction. Charge recharges retain a square swipe even when
 native CDM normally displays only its decorative edge; native icon tint and
 desaturation remain unchanged, so available charges can stay colored. The
+black recharge swipe uses **50% opacity while at least one charge remains**;
+at zero charges it retains the normal darker cooldown shading. The same rule
+applies to Custom Utility in either icon style. Restricted numeric counts are
+never evaluated by a Lua curve. Native CDM's charge-display boolean (or Custom
+Utility's ordinary cooldown predicate) selects opacity through the explicitly
+secret-safe Boolean color API; absent usable state retains normal shading. Single-charge
+bookkeeping records and colored buff-duration sweeps are left unchanged. The
 decorative edge is transparent to avoid an opaque rotating white square.
 Rounded finish-flash artwork is
 suppressed in this mode, separately from proc glows. General Utility and added
@@ -501,8 +610,11 @@ Icon row alignment**. Essential, Utility and Buff CDM have independent choices,
 saved per character and off by default. CDM enhancements must be enabled.
 
 For example, a six-icon row followed by three icons keeps those three centered
-beneath the six. The widest populated row defines the center; full rows and
-single rows remain unchanged. Blizzard's Left/Right setting still determines
+beneath the six. The widest populated row defines the center; full rows,
+single rows and native spacing remain intact. Native anchor writes invalidate previous
+centering snapshots, including when a spec switch reuses an icon at coordinates
+equal to its old centered position. No-op layouts do not discard restoration data.
+Blizzard's Left/Right setting still determines
 icon order. This adds a BetterUI alignment override, not a third native enum.
 
 Horizontal icon grids only: vertical layouts and tracked buff bars are not
@@ -532,12 +644,17 @@ than requiring CDM to link them to its Roll the Bones cast entry. Blizzard owns
 active-aura selection, icon and cooldown rendering. In-game validation of the
 four outcomes remains necessary.
 
-Triple Threat and Jackpot each trigger a golden edge glow matching Custom
+Triple Threat and Jackpot show a golden edge glow matching Custom
 Utility's native artwork and pulse intensity (45–100%, 0.8 seconds per phase),
 without an additional orange tint. Two pulses finish at transparent after
-3.2 seconds. Native aura-assignment
-animations drive it, so ordinary duration updates do not replay the pulse and
-removal/disable stops it. One of a Kind and Double Trouble do not glow. No
+3.2 seconds. A successful player Roll the Bones cast opens one finite animation
+window on an addon-owned parent. The current cast ID **1214909** was verified
+from live SENT/SUCCEEDED events; legacy/base ID 315508 is also accepted. Duplicate
+public cast GUIDs are ignored. Native slots reveal the glow only for Triple
+Threat/Jackpot, without exposing aura state. Vanish, Keep It Rolling, combat
+resets and native frame rebuilds do not open another window. Existing buffs on
+enable, or outcomes gained outside a new roll, do not trigger it. Buff removal
+hides its native glow; disable stops the window. One of a Kind and Double Trouble do not glow. No
 addon aura-state reads, polling, or glow-expiration timers are added. Sound
 alerts can be enabled independently for **Triple Threat** and **Jackpot** in
 the same settings group. Both use the selected 1.2-second vintage cash-register
@@ -632,7 +749,11 @@ Monk resources share a fixed-height presentation frame at the PRD's bottom
 edge, using the same baseline as Rogue Combo Points. Energy (or Mana
 in Mistweaver with the resource layout enabled) occupies its bottom row;
 Chi/Stagger use the shared upper resource row; the cast bar is four units above
-that row in every spec, even if no class-resource bar is shown. No Energy row
+that row in Brewmaster/Windwalker, even if their resource replacement is disabled.
+Mistweaver has no upper resource: its cast bar sits four units directly above
+Mana instead, without moving the Mana row. This applies both to the shared
+bottom replacement and the native Mana bar when the bottom layout is disabled.
+No Energy row
 extends below the shared layout into CDM. Native PRD anchors/sizes stay untouched.
 The upper resource row's bottom coincides with PRD bottom; primary power starts
 four units below it. No copied center/top Edit Mode anchor or compensating
@@ -659,6 +780,179 @@ Enabling requests only the PRD master prerequisite, not Health/Power visibility.
 No additional cast events, polling loop or duration calculation is introduced
 by the placement helper. A client restart is required for its new TOC entry;
 cross-spec, casting/channeling and combat appearance still need live validation.
+
+## Subtlety Ancient Arts glow
+
+**Combat & Tracking → Cooldown Manager → Additional trackers → Ancient Arts —
+steady proc glow (Subtlety)** adds a persistent gold highlight to the existing
+Ancient Arts buff icon, including the icon beside a tracked buff bar. It is
+per-character, off by default, and requires CDM enhancements and the aura tracked
+in Buff CDM. No extra icon, timer bar or pulse is created.
+
+The actual proc aura (1269163) drives native visibility, not talent selection
+or Shadow Techniques stacks. Square mode uses the shared soft square gold halo;
+rounded mode retains native proc-glow artwork. The owned host is prepared out
+of combat and can follow unprotected CDM icons on first combat acquisition.
+Protected moves defer; pooling, proc consumption and feature/spec disabling
+clear the highlight. No restricted aura reads, stack calculations or polling.
+
+## Tricks of the Trade
+
+**Personal Resources & Class Tools → Rogue: Tricks of the Trade** is a per-character opt-in
+overlay for the spell's existing **Essential CDM**, **Utility CDM**, and
+**Custom Utility** spell icons. It does not create a standalone reminder icon.
+
+Three presentations distinguish the native player aura states:
+
+- **Missing:** dim, desaturated red Tricks artwork (45% opacity, matching RTB
+  and Hit Combo) with a red **!** when ready. No opaque backing. Shown only
+  with the warning gates below; while cooldown runs, its timer replaces the !.
+- **Armed / waiting for damage (57934 or 1224098):** blue-tinted icon with a blue
+  remaining-duration sweep and centered native arming-window countdown.
+  Gold is reserved for actual threat redirection.
+- **Actively redirecting (59628):** normal icon, **gold remaining-duration sweep**
+  matching Bloodlust for regular Tricks, and centered native seconds/minutes/hours
+  countdown. The gold sweep also applies with **So Tricky**, using the actual
+  extended duration with a centered countdown. The blue armed sweep is
+  retained for both variants.
+
+Live player snapshots identified armed aura **57934 without So Tricky** and
+**1224098 with So Tricky** (ContextuallySecret). Both use the same native slot;
+the talented version is user-confirmed working. The non-talented mapping and
+latest same-identity refresh correction still require live confirmation.
+
+Live cooldown probes confirmed that 1224098 is held before the first hit
+(`isEnabled=false, isActive=false`) and starts afterward (`true, true`), while
+57934 reports no active cooldown in that talented setup. Without So Tricky,
+57934 itself is held before damage (`duration=0.001`, both flags false);
+the fallback ignores that placeholder instead of treating it as a cooldown.
+Custom Utility resolves public spell overrides
+before querying cooldown/charges; no synthetic 30-second timer or native
+action-button changes are used.
+
+Active redirection takes priority if both phases are present. An addon-owned
+dark cooldown beneath the aura layers follows the equipped variant's native
+spell duration: 57934 without So Tricky, 1224098 with it. An active timer from
+the other variant never overrides that selection. If talent knowledge is
+unavailable, a public spell override is used instead.
+Native base icon/cooldown alpha is suppressed while the overlay owns the icon,
+independently of So Tricky/warning scopes, and restored on pooling or disabling.
+The fallback is visible when no aura layer covers it. Other Rogues'
+applications do not count. No cast-based estimate determines the phase.
+Normal/armed/active presentation inherits the containing CDM/Custom Utility
+frame's opacity, without extra cooldown-icon dimming. Running cooldowns remain
+desaturated. Only the missing warning applies the custom dim red artwork.
+The optional gold sweep uses a separate native aura container beneath an
+external opacity gate. No refresh accesses its renderer-owned button subtree;
+the active timer is rendered independently and remains visible with So Tricky.
+
+Same-identity CDM refreshes retain the overlay and original-art suppression,
+instead of exposing regular artwork until a delayed reattachment. Verified
+reuse for a different spell still clears the overlay immediately.
+
+A red **!** marks a missing buff only when **So Tricky (441403) is selected**
+and the corresponding location warning is enabled. Dungeon and raid warnings
+default on; arena and battleground warnings are individually opt-in. There is
+never an open-world missing-buff warning. Active duration is independent of
+these warning gates and works without So Tricky.
+
+Uses native helpful-aura filters rather than addon aura queries or estimated
+cast timers. CDM identities are cached by public cooldown ID for restricted
+updates, with deferred protected attachment and pooled-frame cleanup. Custom
+Utility entry/group/spec changes clear their old overlays. Full restart required
+for the module; actual armed/redirecting IDs, one-hour behavior, initial-combat
+acquisition and warning masking still require in-game confirmation.
+
+## Assassination bleed coverage
+
+**Personal Resources & Class Tools → Assassination: Bleed coverage**
+offers character-specific opt-in coverage in **all locations**, including open
+world/dummies, every dungeon difficulty, raids and PvP. There is no instance gate.
+
+### Gameplay display: CDM bleed icons
+
+Track **Garrote and Rupture** in Essential, Utility, or Buff Icon CDM. Their
+native duration text is moved to **top-center** and the gold aura sweep is
+suppressed. Actual black ability-cooldown sweeps remain unchanged. Each icon has
+its own smaller **bottom-center** coverage text, such as `4/6`, matching the
+native duration's font face, outline and local scale at **85% of its size**:
+
+- **Green:** this bleed covers all currently engaged enemies (nonempty set).
+- **Red:** coverage is incomplete, or there are no engaged enemies.
+
+Garrote and Rupture totals are independent, rather than repeating the paired
+coverage count on both icons. Native timers remain native; this layer does not
+query restricted auras or inspect rendered widgets to derive bleed presence.
+Pooled reuse/disable restores native timer anchors and aura swipe color.
+
+### Prediction model
+
+**This is a predictor/modeler, not a conventional bleed tracker.** It models
+applications and spreading from successful casts instead of directly observing
+every server aura. Its denominator consists of living, attackable nameplate units with a readable threat-table
+  entry for the player, a party/raid member or their pet (including status 0), or
+  an unexpired modeled own bleed application. This lets a dummy with no threat
+  entry count after your successful application. An untouched scripted NPC fight
+  still does not qualify. Without readable threat, untouched nearby enemies are
+  not assumed hit merely because you cast an AoE.
+An unknown threat state alone is not counted as engagement.
+
+**BleedPrediction:** live dungeon testing confirmed direct Garrote and
+Rupture queries are restricted. A separate model now tracks successful casts:
+
+- Pre-cast target and CP snapshots bind direct applications to the correct unit.
+  Garrote lasts 18 seconds, or 24 with Razor Wire; Rupture uses `4 + 4 * CP`.
+  Restricted CP assumes a readable maximum (the perfect-play assumption); if
+  neither is readable, a Rupture duration is not invented. CP bonuses not exposed
+  in that snapshot are not currently modeled.
+- Direct refreshes add remaining time capped at 30% pandemic carryover.
+- Current Crimson Tempest **1247227** assumes all engaged enemies are in range.
+  It copies the longest predicted remaining Garrote/Rupture to **up to two**
+  recipients per bleed, preferring missing/shortest coverage. Actual recipients
+  are not observable; the two bleeds are modeled independently.
+- Readable own aura expiration/absence updates correct model entries. Predictions
+  expire through one cancellable next-expiration timer, not recurring polling.
+- Unexpired predictions survive nameplate disappearance by public enemy GUID.
+  Returning enemies recover remaining timers, even with a different plate token;
+  hidden enemies do not participate in visible counts or new spread selection.
+  Expiration continues offscreen, confirmed deaths clear the cache, and private
+  identities are never used to guess which cached enemy returned.
+- Reload or instance/spec exit clears the model; hidden applications cannot be
+  reconstructed. Immunities, missed/restricted cast identities, queued
+  target/resource changes and additional application mechanics such as
+  Indiscriminate Carnage are not fully modeled in this first version.
+
+This assumes deliberate spreading but is not an exact server hit counter, even
+with perfect play. Exact
+spell getters are preflighted with `ShouldSpellAuraBeSecret`; forbidden spell
+lookups are skipped. Secret aura/caster data and another Rogue's first matching
+instance are inconclusive. Two readable absences or a confirmed missing required
+bleed establish incomplete coverage; both own applications establish full coverage.
+No indexed aura enumeration, protected-widget inspection or Scent of Blood cap.
+It observes nameplate
+add/remove and unit state events, coalesces bursts, and ignores ordinary damage
+events when the dead/alive state hasn't changed. Threat updates sample only the
+affected plate when its token is available; roster/global changes refresh all.
+Aura changes update only the affected unit; restriction changes invalidate cached
+coverage on the next frame. No nameplate-frame access or repeating polling.
+Enable enemy nameplates; compare the counters before/after hitting dummies,
+then a dungeon pack. The count covers available plate tokens, not every mob in a pull.
+The new module needs a full client restart.
+
+## Assassination Envenom
+
+**Personal Resources & Class Tools → Assassination: Envenom → Show Envenom
+duration bar** tracks the actual Envenom buff (32645) in the Blade Flurry slot,
+four units above Combo Points. It follows PRD visibility and hides when the
+buff is absent. Blizzard handles the duration, refreshes and expiration; there
+is no CP-based duration estimate, aura query or repeating timer.
+
+Uses shared Segmented Resources width, with independent per-character height
+(6–30, default 10), font size (8–24, default 12) and Left/Center/Right text
+alignment. Countdown is numeric without a seconds suffix. The default poison
+green is customizable under **Bar Textures & Resource Colors**. Edit Mode
+shows a static preview. Enabling it does not change the Outlaw preference;
+switching specs hides the previous bar. Defaults off.
 
 ## Outlaw Blade Flurry
 
@@ -699,7 +993,134 @@ per character, defaults off.
 Visibility follows the PRD. No aura-value queries, polling, or recharge ticker.
 A full client restart is required when first installing the new module.
 
+## Copy Chat
+
+**`/buicopy`** opens a selectable plain-text snapshot of the currently selected
+chat tab (fallback: default chat). Select with the mouse or **Ctrl+A**, then
+**Ctrl+C**. Hyperlink labels, typed URLs and Unicode are preserved; visual markup
+is removed and restricted/encoded identities are omitted or redacted. The copy
+window has **Select all** and **Refresh snapshot** controls. It does not modify
+native history or send messages. Escape/close clears its text and keyboard focus.
+Copies up to the newest 2,000 buffered messages / 200 KB, showing copied and
+unavailable-line counts. Only already-buffered accessible messages are included;
+no message listener, polling or saved history is added.
+
+## Mouseover visibility
+
+**Frames & Visuals → Mouseover visibility** is an account-wide opt-in replacement
+for grouped hover fading. **Disable Mouseover Action Settings before enabling it**
+so two addons do not control the same alpha. No settings are imported automatically.
+
+Use **Configure frames and groups**:
+
+- **Individual frames:** enable a rule for any ungrouped frame. Unconfigured
+  frames retain their existing behavior.
+- **Linked groups:** create up to eight groups and select their members. Hovering
+  any member reveals all members; moving between them preserves visibility.
+  A frame belongs to at most one group, whose rules replace its individual rules.
+- Both individual frames and groups have independent **Always show in** choices
+  for open world, dungeons/M+, raids, delves/scenarios, arenas and battlegrounds.
+  Unchecked instance types use hover visibility.
+- Each rule has hidden opacity, hide delay, fade-in and fade-out controls. Defaults
+  are 0% opacity, 2.5 seconds of grace, 0.16-second reveal and 0.25-second fade.
+- **Always show in combat (any location)** is available on every individual and
+  group rule. It reveals immediately in combat, independently of the instance
+  checkboxes; after combat the usual instance/hover/delay policy resumes.
+- Supported roots: action bars 1–8, stance/shapeshift and pet bars, minimap, bags,
+  micro menu, XP/reputation bars, Objective Tracker, player buffs/debuffs, chat
+  windows, native Damage Meter windows, **General Utility**, and each configured
+  **Custom Utility group** separately. Utility groups can also join linked hover
+  groups. Their rules bind to stable group keys, not temporary frames or list
+  positions; reordering and spec changes don't transfer a rule to another group.
+- **Party / raid control panel:** covers expanded and collapsed presentations,
+  including the narrow collapsed toggle tab outside the offscreen panel bounds.
+- **Unit frames:** Player, Target, Focus, Pet, target-of-target/focus, regular and
+  compact Party, Raid, Boss and Arena frames. All use the same individual/group,
+  combat and instance rules. Attached cast bars are included; native selection
+  highlights inherit parent opacity while faded, restoring their native
+  ignore-parent behavior when revealed/disabled; ready-check art fades separately. Native unit
+  visibility, targeting clicks, secure attributes and frame layout stay intact.
+  **Ready checks automatically reveal Party/Raid rules** for the full native
+  check, plus Blizzard's compact result-display period (currently 11 seconds).
+  Your usual hover grace/fade resumes afterward. Linked groups reveal together;
+  unrelated configured frames do not. Enabling mid-check detects native time
+  remaining. No additional ticker or simulated check-duration countdown is added.
+
+Settings, the hover editor, Edit Mode, keybinding mode and Talents temporarily
+reveal configured frames. Close these windows to test hover behavior. The editor
+cannot open in combat and closes on combat entry without reopening automatically.
+Native hidden/disabled frames stay hidden; bindings and mouse input are unchanged.
+
+The native minimap's marker renderer ignores alpha. At **0%** hidden opacity,
+the unprotected map renderer is hidden after fading; its containing cluster
+remains hoverable. Hover/Edit Mode/always-show contexts and disabling restore
+only maps hidden by this feature. Protected renderer changes defer in combat.
+At nonzero hidden opacity, native markers remain rendered.
+
+Chat fades only root alpha and the existing BetterUI tab-mirror alpha. It never
+changes/restores fonts, routing, message scripts or conversation identity. Typing
+reveals the chat's group. Temporary styled windows are discovered and reused.
+Disabling hover restores original opacity without toggling ChatStyle.
+
+A bounded 12.5-Hz hit-test scan runs only for enabled configured rules; alpha
+updates are per-frame only during fades. Dynamic roots are rediscovered at 2 Hz.
+Actual native alpha read-back prevents quantization from compounding fades.
+Full client restart required for the new modules. Live combat, action-bar
+bindings, chat whispers/pooling, Edit Mode and late Damage Meter windows need
+in-game validation before relying on this replacement.
+
+## Skyriding HUD
+
+**Frames & Visuals → Skyriding HUD** offers an account-wide opt-in flight display
+independent of action bars and their hover rules:
+
+- **Vigor segments:** uses the client-reported charge maximum, with native
+  charge-duration progress for the next charge. Falls back to alternate-mount
+  power where available; inaccessible values show `?` rather than guesses. No
+  redundant Vigor label or numeric counter. Uses the shared texture preset and
+  **Skyriding: Vigor** color in Bar Textures & Resource Colors (Apply & reload).
+- **Speed:** native forward speed relative to normal 7 yd/s running speed.
+- **Whirling Surge / Lightning Rush:** follows the current spell override, with
+  known-spell fallback, and uses the native cooldown-duration object. Lightning
+  Rush also displays **Static Charge** (418590) stacks through native aura
+  rendering; a ready cooldown alone does not satisfy its ten-stack requirement.
+- **Second Wind:** optional separate icon with its charges and native recharge.
+
+Below the segments, the surge icon is left-aligned, speed is centered, and
+Second Wind is right-aligned. Speed stays centered when Second Wind is hidden.
+
+Shows on Skyriding mounts even while grounded; hides on dismount/steady flight.
+Unlock for an on-foot placement preview and drag outside combat. Width 120–400
+and pip height 8–24; position/appearance are account-wide. Locked display is
+click-through. Does not hide Blizzard's Vigor widget, change flight controls,
+cast spells or alter action bars. Speed/progress update at 10 Hz only while the
+HUD/preview is active; no recurring on-foot work when locked. Charge/cooldown,
+mount/flight-mode and talent events refresh the display. Native Static Charge
+text is initialized before ownership and never read or restyled afterward.
+
+Full restart required for the module. Mount/ground/flight/dismount, Vigor
+regeneration modes, choice-node switching and actual Static Charge rendering
+still need in-game validation.
+
 ## Chat
+
+### Whisper notifications
+
+**Frames & Visuals → Whisper notifications** is an account-wide opt-in feature,
+independent of ChatStyle and mouseover visibility. Enable either or both:
+
+- **Stronger sound:** choose Alarm Clock 3, Raid warning or Ready check using the
+  sound button, then **Preview**. Plays on Master; game Master volume/mute still
+  applies. At most one sound per two seconds during message bursts. Existing
+  game whisper sounds are unchanged.
+- **Three-second badge:** an independent **NEW WHISPER** button above main chat
+  remains visible even when chat is faded. It hides three seconds after the
+  latest whisper, or earlier on click. This does not mark native conversations read.
+
+Uses incoming character and Battle.net whisper events without inspecting their
+message or sender arguments. It never opens chat, changes message routing, reads
+conversation identity, restores fonts or polls. Preview is out-of-combat only
+and stops when settings close. Full restart required for the new module.
 
 **Hide chat scrollbar** is a separate account-wide option, off by default,
 available while chat styling is enabled. It hides slider visuals in regular
@@ -788,7 +1209,7 @@ effect of enabling BetterUI's chat appearance.
 with black borders (reload)** is an independent account-wide opt-in. Accessible
 player Buff/Debuff icons, Target/Focus/Boss aura icons, regular party/pet aura
 pools and BetterUI's player-blacklist/party defensive/offensive aura displays
-use an 8% crop and four-physical-pixel black borders. The border follows the
+use the shared artwork crop (8% by default) and four-physical-pixel black borders. The border follows the
 actual icon, not the taller duration-label frame. Icon dimensions, count text,
 timers, tooltip behavior and aura ordering remain native.
 Accessible duration/count labels use the normal BetterUI font family at 12px,
@@ -808,8 +1229,11 @@ Target and Focus use original BetterUI `CustomAuraContainerTemplate` replacement
 so their forbidden native buttons are not inspected or restyled. Native code
 still evaluates aura data and owns icon, duration and application-count updates.
 Target/Focus show stack counts and native duration swipes, without numeric
-duration labels: their small icons remain readable. Player buff/debuff duration
-labels are unaffected.
+duration text. Replacement icons sit above the invisible original aura grid;
+a motion-only input shield blocks that grid's old tooltip hitboxes without
+stopping native aura/layout processing. The shield follows native visibility
+and is removed on disable; replacement hitboxes match their 21/28-unit sizes.
+Player buff/debuff duration labels are unaffected.
 Public filter strings remain the base rules. On hostile targets, native
 `IMPORTANT` buffs render first at 28 units, followed by other `DISPELLABLE`
 buffs at 28 units. Ordinary buffs and all debuffs use 21-unit icons. Hostile
@@ -877,14 +1301,41 @@ resource while PRD continuous bars stay hidden. Routing follows PRD visibility,
 uses addon-owned mirrors, and preserves native values and unit bindings. Other
 classes/specs and Target/Focus frames retain their normal resource selection.
 
+Styled **Target and Focus cast bars** also show remaining cast/channel time at
+the right edge, to one decimal place. Spell names reserve space beside it. The
+countdown uses native duration objects and the secret-safe native text formatter;
+BetterUI does not subtract restricted timestamps or add `CastTimeText` fields to
+Blizzard's bars. Updates run only while the attached bar is visible, and timers
+clear on interruption, target changes, completion and styling disable. If the
+duration API is unavailable/restricted, no duration is invented. Boss/Pet/Arena
+cast bars retain their existing presentation.
+
 Names, levels, values, status labels, and attached cast names use white outlined text. Leader and combat indicators align within the bars' horizontal bounds, just above and below the content. When the Player frame's name and level are both hidden, its health readouts are vertically centered with symmetric left/right insets.
 
 Compact Party/Raid/Arena frames retain Blizzard's native health-color decisions. Their styling is queued after native setup and pauses during Edit Mode rebuilds; BetterUI does not override their native health-color update function.
 
 Optional portraitless styling for Blizzard's player, target, focus, target-of-target, focus-target, pet, party, boss, raid, and arena frames. Legacy frames use compact flat health and power bars while compact group frames retain their Blizzard-managed layout with matching textures, fonts, charcoal backgrounds, and four-pixel black borders. The Player frame's role icon is hidden. Legacy frames mirror Blizzard's damage-absorb fill with a pale blue overlay and a right-edge indicator for shields exceeding the available health-bar space, including at full health. Compact party/raid frames use matching flat blue shields, muted red heal absorbs, and small overflow indicators; Blizzard's debuff overlays render above character names. Attached Target, Focus, Boss, Pet, and Arena cast bars use the player cast bar's solid fill texture and color palette, minimalist chrome, and two-pixel borders. Non-interruptible casts render gray through Blizzard's secret-safe boolean color API. Unit binding, values, clicks, positioning, scaling, auras, and update timing remain Blizzard-owned; ornate heal-prediction artwork is suppressed on legacy frames.
 
+### Nameplate palette inheritance
+
+Styled legacy unit frames (including Target, Focus and their target strips)
+inherit base NPC health colors from **Platynator**, when its active profile has
+a saved custom health-bar design. The adapter reads the profile's main/base
+design assignment, rather than a temporary target/combat/range design override.
+It supports boss/miniboss/caster/melee/trivial palettes, reactions, tapped units,
+rarity and fixed colors, honoring applicable rule order, category toggles and
+instance-only restrictions. Player and own-pet class colors retain priority.
+
+This is original, read-only configuration interoperability. It does not invoke
+Platynator's private functions, inspect nameplate frames or add polling/hooks to
+their updates. Threat, quest, aura, execute and target-emphasis overrides are not
+mirrored. Built-in designs without saved palette data or unavailable public unit
+metadata fall back to existing BBP/native rules. Compact Party/Raid colors remain
+native. Profile/color edits are read on the next native color refresh; retarget
+or reload to refresh an otherwise idle Target/Focus frame.
+
 The Pet frame's health fill uses **your player's class color**, independently
-of BBP's friendly-NPC/reaction palette. Pet power colors remain native.
+of either nameplate addon's NPC/reaction palette. Pet power colors remain native.
 
 Damage shields that overflow the space after current health (including at full
 health) show their complete amount as a right-aligned pale-blue overlay inside
@@ -1093,8 +1544,11 @@ Optional refinements for Blizzard's Cooldown Manager:
 
 Under **Combat & Tracking → Cooldown Manager**, settings are grouped into
 **Icon readability**, **Tracked buff bars**, and **Additional trackers**.
-Preferences are per-character; Windwalker controls are shown only to Monks.
-The placement guide is an illustration, not a live aura preview. Disabled
+Preferences are per-character. RTB/Opportunity controls are Outlaw-only, Ancient
+Arts is Subtlety-only, and Hit Combo/HotJS controls are Windwalker-only.
+The placement guide shows three spec-appropriate sample buff icons between PI
+and the applicable extra tracker, using current square/rounded artwork styling.
+It is an illustration, not a live aura preview. Disabled
 trackers are dimmed in the guide, and no buff needs to be active to see it.
 Tracked-bar font size and color controls depend on bar styling, independently
 of additional trackers. Default resets a bar to neutral gray; Class uses your
@@ -1120,6 +1574,30 @@ existing protected/renderer-owned regions are not rearranged in combat.
 ---
 
 ## Custom Utility Displays
+
+### Active combat-potion overlay
+
+The **Combat potions** category and recognized individual Midnight combat-potion
+items show their active buff over the same icon, returning to the underlying
+cooldown on expiration. The independent Blizzard aura renderer handles presence,
+icon, countdown and stacks; this does not wait for CDM's consumable assignment or
+read secret aura data in addon Lua. The cooldown continues updating underneath.
+The active remaining-duration sweep matches Bloodlust's gold highlight
+(1, 0.82, 0.15 at 55% opacity). Its widget is clipped to the icon bounds in both
+rounded and square modes; centered duration text lives outside the clipping
+frame and above the border. No rotating edge or completion bling is added.
+
+Supported effects are Light's Potential, Draught of Rampant Abandon, Potion of Recklessness, Potion
+of Zealotry, Alluring Nostrum and Liquid Luster. For **Liquid Luster**, the higher
+layer uses the actual **Lustrous Gleam** buff icon (1295147) and bottom-right
+stacks, including one stack. Gleam is untimed: the centered duration and gold
+sweep come from the **Liquid Luster parent aura** (1295132) and render above
+Gleam's artwork, with the sweep below its border and stacks in front. No duration
+is inferred from stack count. Rounded/square
+styling is applied before native ownership. Switching entries, hiding groups,
+spec changes and disable stop old bindings (deferred subscription cleanup in
+combat). No polling or duration estimates. A full restart loads the new module;
+in-game activation/stack growth/expiration and immediate display need validation.
 
 **Combat & Tracking → Custom Utility Displays → Manage groups and cooldowns**
 opens one editor for display-only spells/items. It starts with **Group 1** and
@@ -1403,24 +1881,87 @@ changes and show/hide operations defer until combat ends. A disabled pending
 check cannot reactivate itself after combat. Appearance, triggers, selected
 items/buffs, target hand and position are saved per specialization on this character.
 
+## Pull countdown
+
+**Combat & Tracking → Pull countdown → Minimal final-five countdown** is an
+account-wide opt-in style for native player pull timers. It uses small white
+outlined numbers (`5`, `4`, `3`, `2`, `1`), default size 32 (16–64 adjustable),
+with a lockable position. Unlock for a static `5` placement preview; locking
+removes the preview. Timers stay silent until the final five seconds, then use the native countdown tick for
+`5 → 1` and the normal completion cue. Short timers start directly with ticks.
+BetterUI handles the native player-countdown presentation locally while enabled,
+restoring prior event subscriptions on disable (including other addons' explicit
+ownership changes). No global sound muting, sound-kit edits or volume changes are
+used. Battleground and Mythic+ preparation timer handlers remain unaffected.
+
+- `/buipull` starts a native ten-second group countdown.
+- `/buipull 5` starts five seconds; `/buipull 0` or `/buipull cancel` cancels it.
+- `/pull` is also registered if no existing addon owns that alias at login.
+  Use `/buipull` to explicitly select BetterUI when a boss mod already owns `/pull`.
+- `/countdown N` remains Blizzard's equivalent native command. Group permissions
+  and countdown limits are enforced by Blizzard; BetterUI never bypasses them.
+
+The command sends `C_PartyInfo.DoCountdown` and waits for the authoritative
+`START_PLAYER_COUNTDOWN` event. Incoming native countdowns from other members
+are handled too. The central number only appears for the last five seconds.
+**Show pull in Blizzard's Boss Timeline** adds one local `Pull` event for the
+full received remaining duration; it is removed on cancellation, replacement,
+completion, combat entry or zoning. This only cancels BetterUI's own event,
+never another addon's timers. Appearance edits reuse the active countdown.
+The timeline entry uses Grand Melee's fixed artwork (spell 193358), independent
+of your equipped main-hand weapon.
+
+Use **Enable Blizzard Boss Timeline** to enable the native Combat Warnings and
+Boss Timeline switches, then position Boss Abilities in Edit Mode. This action
+does not change other people's settings. Native countdown broadcasts reach the
+group without BetterUI; each recipient needs a bridge such as BetterUI plus an
+enabled timeline to see this custom timeline entry. BigWigs/DBM have their own
+timer/display systems; they do not share Blizzard's timeline as a universal
+source. **Current BigWigs uses the native countdown API for `/pull`**, so its
+group countdowns reach BetterUI without BigWigs installed locally (subject to
+the game's normal permissions/restrictions). Other/older addons that only send
+private addon-message timers are not covered by this native-event bridge.
+BetterUI sends no fake boss-mod messages.
+
+The bridge and minimalist display run out of combat, using public remaining
+time only and ignoring sender names/GUIDs. One-shot wake/finish callbacks avoid
+running a visible countdown update before the final five seconds. Restricted
+timing is not guessed. Native presentation ownership is restored during combat
+or chat-messaging lockdown; BetterUI's pull display/audio stay out of combat.
+
 ## Performance Monitor
 
 Optional movable on-screen performance text showing:
 
-* FPS
-* Home latency
-* World latency
+* FPS as `100fps`
+* Home and World latency: `H 22ms` / `W 33ms` when both are enabled, otherwise
+  just `22ms` / `33ms`
+* Optional **24-hour local clock** (`23:07`)
 * Horizontal or stacked layout
 * Class-colored or white text
-* Configurable font size and refresh interval
+* Independently configurable segment font sizes (8–32) and Up/Down ordering
+* Configurable inter-segment spacing and outer padding, with no `|` separators
+* Configurable refresh interval
 * Position reset from settings
 
 Configure it under **Character & Utility → Performance Monitor**, grouped into
-**Metrics**, **Appearance**, and **Placement**. These preferences are
+**Segments**, **Appearance**, and **Placement**. Enable, size and reorder each
+segment in its own compact builder row. These preferences are
 account-wide. Refresh interval accepts 0.25–2.00 seconds in 0.01-second steps;
 sampling stops when disabled or when no metrics are selected. Its controls
 refresh only the monitor. Appearance edits reuse the existing sampling timer;
 changing the interval replaces it.
+The native font face remains unchanged (the same Friz Quadrata face used by
+other Roman-alphabet UI text); existing global font-size choices are retained
+as the fallback until a segment size is customized. Disabled segments retain
+their order and size. Only enabled metrics are sampled; latencies share one
+query per update. Each segment reserves a stable-width box, so digit-count changes
+and clock ticks never shift its neighbors or resize the frame. Text is rendered
+as one normal, right-justified string, with its text block centered inside the
+fixed segment cell. This balances visible gaps while retaining native font
+spacing/kerning; there is no per-character grid. Metric updates fit only that
+segment's inner text block, leaving all cell centers and monitor bounds fixed.
+Appearance/order/visibility changes rebuild the overall geometry.
 
 ---
 
@@ -1559,6 +2100,9 @@ or via slash command:
 ```
 
 Settings sections are collapsed by default and remember their expanded state between sessions.
+Dedicated spec sections only appear for the active specialization (for example,
+Envenom/bleed coverage/weapon swap for Assassination and Blade Flurry for Outlaw).
+Settings reflow on specialization changes without changing saved preferences.
 
 ---
 

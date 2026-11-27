@@ -295,7 +295,8 @@ function Feature:CreateFrame()
 		local icon = slot:CreateTexture(nil, "ARTWORK")
 		icon:SetPoint("TOPLEFT", slot, "TOPLEFT", 1, -1)
 		icon:SetPoint("BOTTOMRIGHT", slot, "BOTTOMRIGHT", -1, 1)
-		icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+		local crop = NS.BarAppearance and NS.BarAppearance:IconCrop() or .08
+		icon:SetTexCoord(crop, 1 - crop, crop, 1 - crop)
 
 		local function Label(point, offset)
 			local text = slot:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")

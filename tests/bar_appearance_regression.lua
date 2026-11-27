@@ -2,6 +2,13 @@ local root = (arg[1] or '.') .. '/'
 local ns = { DB = {} }
 local loader = assert(loadfile(root .. 'BarAppearance.lua')); loader('BetterUI', ns)
 local appearance = ns.BarAppearance
+assert(appearance:IconCrop() == .08, 'Default crop no longer preserves existing artwork')
+for _, case in ipairs({ { 0, 0 }, { 12, .12 }, { -1, 0 }, { 30, .12 }, { 2.6, .03 },
+	{ 'bad', .08 }, { math.huge, .08 }, { 0 / 0, .08 } }) do
+	assert(appearance:IconCrop(case[1]) == case[2], 'Invalid crop boundary/default normalization')
+end
+ns.DB.iconArtworkCrop = 0; assert(appearance:IconCrop() == 0, 'Zero crop overwritten by fallback')
+ns.DB.iconArtworkCrop = nil
 local default, smooth = 'Interface\\Buttons\\WHITE8X8', 'Interface\\AddOns\\BetterUI\\Smooth.tga'
 assert(appearance:Texture(default) == default and appearance:Texture(smooth) == smooth,
 	'Default changed the existing mix of flat and smooth feature fills')

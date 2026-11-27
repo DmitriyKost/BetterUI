@@ -1,6 +1,221 @@
-# Blizzard-native update review
+# BetterUI performance reviews
 
-## Scope and baseline
+## 2026-11-26: current Dancingblade audit
+
+Only the latest three `Dancingblade-Shadowsong` challenge-mode snapshots were
+used. The SavedVariables file was last written at 18:45:16 +0300 on November 26.
+The profiler appends snapshots chronologically, but stores uptime rather than a
+wall-clock date for each run; exact individual run dates and BetterUI revisions
+cannot be recovered from these records. No older-character baseline is used.
+
+| Run | Recorded time | Frames | BetterUI ms/frame |
+| --- | ---: | ---: | ---: |
+| Murder Row +12, not completed | 628.3 s | 53,025 | 0.2771 |
+| Kings' Rest +12, completed | 1,273.5 s | 124,761 | 0.2292 |
+| Voidscar Arena +12, completed | 1,120.1 s | 107,933 | 0.2343 |
+| **Weighted total** | **50.4 min** | **285,719** | **0.2400** |
+
+Threshold-counter deltas total 402 frames over 5 ms, 60 over 10 ms, one over
+50 ms and none over 100 ms. Sampled peaks conflict with some threshold counters,
+so they are not used as complete maximum measurements. These are dungeon
+recordings, **not an idle capture or a post-change measurement**. They cannot
+attribute a spike to a specific BetterUI module or establish a memory leak.
+
+### Reproduced reductions
+
+Tests count actual calls through the runtime functions, not assumed FPS gains.
+The hover case runs at 60 FPS with the existing ~12 Hz hover scan:
+
+| Work | Before | After |
+| --- | ---: | ---: |
+| Always-revealed player-frame mouse tests per second | 24 | 0 |
+| Same unit appearing in fade/hit lists: mouse tests per scan | 2 | 1 |
+| Stable, quantized partial-opacity alpha writes per second | 12 | 0 |
+| Alpha reads for that stable frame per second | 24 | 12 |
+| CDM pool traversals during 20 coverage-only updates | 20 | 0 |
+| Coverage callbacks from 20 unrelated public death events | 20 | 0 |
+
+`MouseoverFrames.lua` skips hit testing when reveal is already forced, checks
+overlapping hit/fade targets once and retains the actual stored alpha instead of
+repeatedly submitting an equivalent quantized value. Native alpha changes are
+still detected. Fade timing, ready checks, linked groups, secret-value handling
+and restoration remain covered.
+
+`BleedCoverageIcons.lua` separates count repainting from discovery/layout. Only
+attached labels update when counts change. Native viewer data/acquisition,
+cooldown-ID assignment and combat-exit events still handle pooling, missing or
+late countdowns, specialization changes and retrying deferred allocations.
+`BleedPrediction.lua` ignores deaths that affect neither a current identity nor
+a retained prediction; tracked deaths still clear coverage and notify listeners.
+
+### Retained recurring work and limits
+
+- Hover discovery remains at 0.5 s, with 0.08 s hit scans and per-frame active
+  fades. Late windows, utility groups and recycled raid members need recovery.
+- Equipment visibility detection remains at 0.2 s. Prior native-frame script
+  hooks caused taint; no such hooks were reintroduced to remove this poll.
+- Performance Monitor remains at the saved 0.5 s sampling interval.
+- Player cast cosmetics run only during active casts/bounded settling; attached
+  enemy countdowns update while their native cast bars are visible.
+- Skyriding has no update script on foot and rejects cooldown/charge events
+  while hidden. Prediction expiry uses one owned timer, and retained GUID
+  predictions are pruned on expiry/death/reset. No unbounded leak was established
+  in these inspected paths; frame-memory and allocation growth need live data.
+
+Live follow-up: compare the same idle scene and similar Dancingblade pulls after
+reload, checking hover responsiveness, native alpha refreshes, ready checks,
+Garrote/Rupture labels after respec, and retained predictions. Do not interpret
+the synthetic call reductions as an already measured reduction in CPU percent.
+
+## Follow-up: CDM / Outlaw city cost
+
+The reported post-reload city reading remained around 0.8–1%. Its module source
+is not established by the aggregate meter. Two additional call-count reductions
+were reproduced before modification:
+
+- Square styling formerly scanned four viewer pools when any one icon's native
+  coordinates changed. Cosmetic setters now dirty only that item. Twenty separate
+  repair bursts avoid **80 pool traversals** and restyle **20 rather than 80 icons**
+  in the four-viewer fixture. Native acquisitions, enable and lifecycle recovery
+  still request full scans; combat corrections retain their prior deferral.
+- Tricks formerly reread the same ability state per display for every global
+  cooldown event. Twenty events with CDM and Custom Utility copies now coalesce
+  into **one native cooldown query**, with a snapshot shared across the copies.
+  Aura rendering remains native; the talent-specific cooldown source, protected
+  deferral, private booleans and post-redirection handoff remain covered.
+
+Temporary `/buicdmperf [5–120 seconds]` diagnostics (default 30) allow module-level
+investigation without the global `scriptProfile` CVar. Registration only stores
+getter/setter references. While inactive, originals remain untouched and no
+capture timer or wrappers execute. A capture temporarily wraps registered addon
+callbacks, then restores originals automatically, preserving newer callbacks if
+normal lifecycle code replaces one during capture. `/buicdmperf stop` also stops
+and reports. Nested self times exclude measured child time; inclusive columns
+must not be added together. Timing includes instrumentation overhead, and the
+registered paths do not cover every hook, native aura renderer or C++ animation.
+
+Covered paths include CDM scans/proc styling, RTB/Opportunity attachment, square
+styling/scans, row alignment, Custom Utility refresh/slots, Tricks scans/cooldowns,
+Bloodlust/battle-res refresh and hover updates. First capture: reload, let startup
+settle, stay in the city with settings closed, run `/buicdmperf` and retain the
+printed results. Remove temporary probe registration/command after isolation.
+
+### Live city capture: hover dominates the measured paths
+
+The author's first 30-second city capture reported:
+
+| Callback | Calls/s | Self ms/s | Inclusive ms/s | Largest call |
+| --- | ---: | ---: | ---: | ---: |
+| Hover update | 106.8 | 8.508 | 8.508 | 1.738 ms |
+| Custom Utility slots | 0.6 | 0.010 | 0.010 | 0.033 ms |
+| Bloodlust refresh | 0.1 | 0.003 | 0.003 | 0.038 ms |
+| Custom Utility refresh | 0.1 | 0.002 | 0.012 | 0.195 ms |
+| Battle res refresh | 0.1 | 0.001 | 0.001 | 0.010 ms |
+| Tricks cooldown | 0.1 | rounded 0.000 | rounded 0.000 | 0.006 ms |
+
+Hover represented approximately 99.8% of the reported self time. Its 8.508 ms/s
+is 0.8508% of elapsed time, close to the observed city reading. This attributes
+the dominant *captured* idle work to hover, not RTB/Opportunity/CDM scans. It does
+not account for all unregistered hooks or native rendering, and timing includes
+the temporary capture's overhead.
+
+The full hover updater previously ran at render FPS even when every rule had
+settled. It now runs only at the existing 0.08-second scan cadence while idle,
+or every frame during an active fade. A cached earliest grace deadline wakes
+fades between scans without adding timers or reducing responsiveness. The
+120-FPS regression reproduces **120 -> 12 full updates/s** for a settled scene,
+and checks that short grace periods and active fades still advance per frame.
+Ready-check event refreshes, native-alpha recovery and discovery are retained.
+
+Two extra temporary probes (`Hover discovery` and `Hover alpha`) break down the
+remaining work. Compare **Hover update inclusive time** with the original 8.508
+ms/s, not its new self column after measured child time is excluded. A second
+live capture after reload is required before claiming CPU savings.
+
+The second city capture had 18.2 full updates/s, but **10.009 ms/s inclusive**:
+5.845 self, 2.747 in 1,522 alpha calls/s, and 1.417 in 38 discovery calls/s.
+It did not establish a CPU improvement; the newly instrumented child callbacks
+also add overhead, so the timing difference is not a clean regression measure.
+The excess alpha traffic motivated a second reduction:
+
+- Reuse visibility results from the same hover scan instead of processing
+  hidden unit frames/effects again. Hidden states are still primed once and on
+  opacity transitions, so setter observers already know the current policy.
+- Skip stable full-opacity maintenance: no fade is being imposed, so native
+  alpha is allowed to change. Capture any unscanned native change on restoration
+  rather than overwriting it with an old baseline.
+- Skip stable inherited-highlight maintenance; its guarded native setter hook
+  enforces inheritance immediately. Ready-check effects retain their own native
+  setter observers and receive policy changes, rather than changing strategies.
+
+Tests assert zero alpha-handler calls for hidden-settled and fully revealed
+fixtures, safe reappearance after a hidden native-alpha change, and preservation
+of native alpha on disable. Per-frame fades and delayed wakeups still pass.
+Another identical live capture remains necessary; discovery was not removed or
+slowed and no new region hooks or timers were introduced for these reductions.
+
+The third capture included ordinary hovering (as had the previous captures):
+hover 16.4 calls/s, 4.710 self / **7.283 inclusive ms/s**, max 2.473 ms;
+alpha **433.3 calls/s**, 1.136 ms/s; discovery 37.3 calls/s, 1.437 ms/s.
+This is approximately 27% less observed inclusive time and 72% fewer alpha calls
+than capture two, but not an identical-input A/B measurement. Active fades explain
+updates above the idle scan cadence. The largest single call did not improve.
+
+A further fixture exposed repeated visibility queries for all 40 members of a
+hidden raid container. Discovery already verifies ancestry while deduplicating
+fade roots; the resolver now retains those relationships in addon-owned tables.
+Each scan memoizes visibility: a known hidden ancestor makes its descendants
+invisible without additional native visibility/forbidden checks. Hit-only
+descendants are linked only after a public `IsDescendantOf` result, not assumed
+from their anchors. Standalone cast bars and outlying hover areas remain separate.
+Relationships rebuild at the unchanged discovery cadence. A 40-member hidden
+fixture now makes zero child-visibility queries, and resumes child hit tests and
+hover reveal as soon as the container becomes visible at the next regular scan.
+Runtime/editor, ready-check, restoration and callback-capture regressions pass;
+the next live capture is still needed to establish the actual additional saving.
+
+The fourth capture (normal hovering) reported 19.9 updates/s, **7.720 inclusive
+ms/s**, with 38.7 discovery calls/s (1.515 ms/s) and 485.3 alpha calls/s
+(1.174 ms/s). This remains broadly similar to capture three rather than proving
+another improvement. Bloodlust refresh was the only other reported active path.
+
+The next diagnostic breakdown follows **actual configured rules**, not fixed
+chat/unit/action-bar categories. A probe provider snapshots the current compiled
+rules only when `/buicdmperf` starts, with one `Hover Group N [members]` row per
+linked group and one `Hover Ungrouped key` row per independent rule. Mixed groups
+stay mixed; one all-frame group produces one rule row. Existing discovery/alpha
+rows remain nested breakdowns. No configuration changes or regrouping are needed.
+Providers register once; settings/spec rebuilds do not accumulate registrations
+or retain old rules between captures. Tests cover mixed groups, runtime dispatch,
+snapshot timing, bounded registration, reporting and restoration. These are
+temporary diagnostics to remove after identifying the remaining cost.
+
+### Forced-visible and inapplicable rules
+
+The 120-second combat capture reported hover 7.747 inclusive ms/s (max 2.469
+ms), including raid 2.181, chat 2.139 and party 1.294 ms/s. Rule rows cover all
+maintenance, not just mouse tests: forced-visible rules still ran discovery and
+traversed their cached frames, and out-of-scope raid rules still found reserved
+frames. No captured callback exceeded 2.5 ms; native per-frame >10 ms counter
+deltas were not captured for that window, so spike attribution remains open.
+
+Forced-visible rules now release their alpha ownership once through the existing
+cleanup pass and bypass discovery/hit/alpha work. They reacquire on the next
+regular scan after the visibility override ends. Raid eligibility uses Blizzard's
+read-only `ShouldShowRaidFrames()` (including its arena/Edit Mode handling), not
+an assumption based solely on instance type. Explicit false parks a raid-only
+rule or excludes the raid member of a mixed group; unavailable/restricted results
+retain conservative discovery. The existing eligibility scan remains, so a
+parked rule can still appear as a near-zero guard row in captures.
+
+Tests verify zero discovery/alpha calls for always-visible and out-of-scope raid
+rules, recovery without waiting for the slower discovery cadence, mixed-group
+continuation, native-opacity restoration, ready-check results and Edit Mode
+reveal behavior. Actual combat cost after this change still needs live capture.
+
+## Historical Blizzard-native update review
+
+### Scope and baseline
 
 Work branch: `refactor/blizzard-native-updates`. `main` remains at `5cdef4d`.
 The existing uncommitted General Utility implementation was preserved separately
@@ -66,19 +281,11 @@ retained; no acquire-time hooks were added to secret-state-bearing item frames.
 Cooldown/charge events already update only the independent combat-res tracker
 in this baseline; they do not trigger full CDM scans. No change was needed there.
 
-### HealthBar.lua — coalesced presentation updates and owned retries
+### Retired legacy player HP overlay
 
-`SetValue`, `SetMinMaxValues`, player health, max-health, aura and absorb events
-could repeatedly run the same overlay queries, abbreviation, suppression and
-three text assignments. They now request one next-tick `Update`. All event
-responsibilities remain; unit events are registered for the player rather than
-receiving and rejecting every unit's events in Lua. The final handler relies on
-that native filter instead of comparing a potentially restricted unit token.
-
-Disabled events now return instead of repeatedly restoring native HP text.
-One bounded attachment ticker replaces a new ticker per failed event. Success
-and disable cancel that owned ticker. Native health/power values and formatting
-logic are not replaced. Initial enable still refreshes immediately.
+The standalone overlay was optimized during this audit, then removed during
+2.1 release scope cleanup. Its old synthetic fixtures are no longer maintained.
+Current player text and absorb presentation belong to `UnitFrames.lua`.
 
 ### ActionBarBorderHider.lua / ActionBarMacroTextHider.lua
 
@@ -147,9 +354,10 @@ suppression during paging. In-game combat-toggle validation is still required.
 * **Equipment visibility polling:** direct character/inspect/container hooks
   previously caused combat Escape/UIPanel taint. Replacing safe polling solely
   to reduce timer counts is not justified. Refresh requests already coalesce.
-* **BetterBlizzPlatesCompat.lua:** its existing per-visible-cast-bar OnUpdate
-  preserves the interrupted-color override after BBP's animation passes. No
-  documented equivalent lifecycle callback was established. Left unchanged.
+* **BBP cast-color patch (now retired):** the original review retained its
+  per-visible-cast-bar OnUpdate to preserve the interrupt color after BBP's
+  animation passes. Subsequently removed for release at the author's request;
+  read-only unit-frame palette inheritance remains independent and supported.
 * **Performance.lua:** configurable FPS/latency polling is intrinsic to the
   display; it already caches rendered text and stops its ticker when disabled
   or when no metrics are selected.
@@ -192,7 +400,6 @@ coalescing windows (not a representative gameplay event distribution):
 | --- | --- |
 | 20 compact setups, same frame | legacy sweeps 1 → 0; target styles 2 → 1 |
 | Settled CDM request burst | scans 3 → 1; initialization retries still 3 |
-| 20 groups of HP setters + health/absorb events | overlay updates 80 → 1 |
 | 8 failed HP attachment events | retry tickers 8 → 1; cancelled on disable |
 | 20 action slot events, each cosmetic module | delayed callbacks 20 → 1; region writes 40 → 1 |
 | 20 unrelated energy events, Chi/combo | display refreshes 20 → 0 |

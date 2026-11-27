@@ -41,8 +41,8 @@ local function SetSquareIcon(icon, square)
 		icon.Texture:SetPoint("TOPLEFT", icon, "TOPLEFT", 2, -2)
 		icon.Texture:SetPoint("BOTTOMRIGHT", icon, "BOTTOMRIGHT", -2, 2)
 	end
-	icon.Texture:SetTexCoord(square and 0.08 or 0, square and 0.92 or 1,
-		square and 0.08 or 0, square and 0.92 or 1)
+	local crop = square and (NS.BarAppearance and NS.BarAppearance:IconCrop() or .08) or 0
+	icon.Texture:SetTexCoord(crop, 1 - crop, crop, 1 - crop)
 	if square then
 		icon.TextureMask:SetTexture("Interface\\Buttons\\WHITE8X8")
 		icon.Cooldown:SetSwipeTexture("Interface\\Buttons\\WHITE8X8")

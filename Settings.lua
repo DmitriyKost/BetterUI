@@ -318,6 +318,13 @@ local SECTION_HEADER_HEIGHT = 24
 local SECTION_CONTENT_OFFSET = 28
 local SECTION_SPACING = 8
 local GROUP_HEADER_HEIGHT = 18
+local function ActiveSettingsSpec()
+	local index = GetSpecialization and GetSpecialization()
+	if issecretvalue and issecretvalue(index) then return end
+	local spec = index and GetSpecializationInfo and GetSpecializationInfo(index)
+	if not (issecretvalue and issecretvalue(spec)) then return spec end
+end
+local SECTION_SPECS = { bladeFlurry = 260, envenom = 259, assassinationCounter = 259, brewmaster = 268 }
 local LEGACY_SECTION_KEYS = {
 	characterWindow = "general",
 	social = "general",
@@ -330,15 +337,15 @@ local SETTINGS_GROUPS = {
 	},
 	{
 		title = "Frames & Visuals",
-		sections = { "unitFrames", "barAppearance", "editMode", "partyDefensives", "partyOffensives", "playerCastBar", "bossAbilities", "damageMeter", "objectiveTracker", "totemFrame", "chat", "actionBars", "social" },
+		sections = { "unitFrames", "barAppearance", "editMode", "partyDefensives", "partyOffensives", "playerCastBar", "bossAbilities", "damageMeter", "objectiveTracker", "totemFrame", "chat", "whisperAlerts", "skyriding", "actionBars", "mouseoverFrames", "social" },
 	},
 	{
 		title = "Combat & Tracking",
-		sections = { "playerAuras", "cooldownManager", "generalUtility", "customUtility", "dungeonPreparation", "talentReminders", "spellHistory", "mythicPlus" },
+		sections = { "playerAuras", "cooldownManager", "generalUtility", "customUtility", "dungeonPreparation", "talentReminders", "pullCountdown", "spellHistory", "mythicPlus" },
 	},
 	{
 		title = "Personal Resources & Class Tools",
-		sections = { "continuousResources", "segmentedResources", "monkCastBar", "brewmaster", "bladeFlurry", "rogue" },
+		sections = { "continuousResources", "segmentedResources", "monkCastBar", "brewmaster", "bladeFlurry", "envenom", "assassinationCounter", "rogue", "encounterPoisons", "tricksOfTheTrade" },
 	},
 	{
 		title = "Character & Utility",
@@ -428,6 +435,10 @@ local function CreateCollapsibleSection(panel, root, key, title)
 	section.Label = label
 	section.Indicator = indicator
 	section.key = key
+	section.requiredSpec = SECTION_SPECS[key]
+	if key == "segmentedResources" then
+		section.requiredSpec = ({ MONK = 269, MAGE = 62, SHAMAN = 263 })[UnitClassBase("player")]
+	end
 	section.contentHeight = 0
 
 	function section:RefreshHeight()
@@ -495,18 +506,22 @@ local function BuildPanelUI(panel)
 		local entries = panel._buiLayoutEntries or panel._buiSections
 		local previous
 		for i, entry in ipairs(entries) do
-			entry:ClearAllPoints()
-			entry:SetPoint("LEFT", root, "LEFT")
-			entry:SetPoint("RIGHT", root, "RIGHT")
-			if previous then
-				local spacing = entry._buiSpacingBefore or SECTION_SPACING
-				entry:SetPoint("TOP", previous, "BOTTOM", 0, -spacing)
-				height = height + spacing
-			else
-				entry:SetPoint("TOP", root, "TOP", 0, -60)
+			local relevant = not entry.requiredSpec or entry.requiredSpec == ActiveSettingsSpec()
+			entry:SetShown(relevant)
+			if relevant then
+				entry:ClearAllPoints()
+				entry:SetPoint("LEFT", root, "LEFT")
+				entry:SetPoint("RIGHT", root, "RIGHT")
+				if previous then
+					local spacing = entry._buiSpacingBefore or SECTION_SPACING
+					entry:SetPoint("TOP", previous, "BOTTOM", 0, -spacing)
+					height = height + spacing
+				else
+					entry:SetPoint("TOP", root, "TOP", 0, -60)
+				end
+				height = height + entry:GetHeight()
+				previous = entry
 			end
-			height = height + entry:GetHeight()
-			previous = entry
 		end
 		root:SetHeight(height)
 
@@ -577,6 +592,43 @@ local function BuildPanelUI(panel)
 		RefreshFont()
 		y = y - 32
 		section:SetContentHeight(-y + 4)
+	end
+
+	if NS.Features.WhisperAlerts then
+		local feature = NS.Features.WhisperAlerts
+		local section = CreateCollapsibleSection(panel, root, "whisperAlerts", "Whisper notifications")
+		local content, refresh = section.Content
+		local function Apply()
+			if InCombatLockdown() or not content:IsVisible() then return end
+			feature:RefreshSettings(); if refresh then refresh() end
+		end
+		local enabled = CreateCheckbox(content, "Enable whisper notifications",
+			"Additional sound and/or a three-second badge for incoming character and Battle.net whispers. Works independently of chat styling and fading. Never reads the sender or message, opens chat, or changes routing.",
+			"enableWhisperAlerts", -4, 16, Apply)
+		local sound = CreateCheckbox(content, "Play stronger whisper sound",
+			"Plays the selected sound on Master, at most once every two seconds during message bursts. Existing game whisper sounds remain unchanged; Master volume and mute still apply.",
+			"whisperAlertPlaySound", -38, 32, Apply)
+		local visual = CreateCheckbox(content, "Show three-second whisper badge",
+			"Shows NEW WHISPER above the main chat window even while chat is faded. Hides three seconds after the latest whisper; click to dismiss early. Does not mark a native conversation read or open a whisper window.",
+			"whisperAlertVisual", -72, 32, Apply)
+		for _, check in ipairs({ enabled, sound, visual }) do panel._buiChecks[#panel._buiChecks + 1] = check end
+		local choice = CreateFrame("Button", nil, content, "UIPanelButtonTemplate")
+		choice:SetSize(240, 26); choice:SetPoint("TOPLEFT", 16, -114)
+		choice:SetScript("OnClick", function()
+			if InCombatLockdown() or not content:IsVisible() then return end
+			feature:StopPreview(); feature:NextSound(); refresh()
+		end)
+		local preview = CreateFrame("Button", nil, content, "UIPanelButtonTemplate")
+		preview:SetSize(110, 26); preview:SetPoint("LEFT", choice, "RIGHT", 8, 0); preview:SetText("Preview")
+		preview:SetScript("OnClick", function() if not InCombatLockdown() and content:IsVisible() then feature:Preview() end end)
+		content:HookScript("OnHide", function() feature:StopPreview() end)
+		refresh = function()
+			local db = NS.DB or BetterUIDB or {}
+			SetCheckboxEnabled(sound, db.enableWhisperAlerts == true); SetCheckboxEnabled(visual, db.enableWhisperAlerts == true)
+			choice:SetText("Sound: " .. feature:GetSoundLabel() .. " (next)")
+		end
+		panel._buiRefreshWhisperAlerts = refresh; refresh()
+		section:SetContentHeight(154)
 	end
 
 	do
@@ -755,7 +807,7 @@ local function BuildPanelUI(panel)
 				Apply(); panel._buiRefreshMonkCastBar()
 			end)
 		panel._buiChecks[#panel._buiChecks + 1] = check
-		y = ResourceNote(content, "Saved for this character. Works in Brewmaster, Mistweaver and Windwalker. Uses a shared resource layout with a consistent cast-bar slot across specs. The same native bar is moved, so there is no duplicate. Width follows Segmented Resources; spell name and time keep the player cast-bar font. Edit Mode temporarily restores the normal position.", y - 36, 64)
+		y = ResourceNote(content, "Saved for this character. Brewmaster/Windwalker place the cast bar above Stagger/Chi; Mistweaver places it directly above Mana without an empty resource row. The same native bar is moved, so there is no duplicate. Width follows Segmented Resources. Edit Mode temporarily restores the normal position.", y - 36, 64)
 		local width = CreateResourceSlider(content, "segmentedResourceBarWidth", "Width (shared with segmented resources)", 100, 400, 200, y - 14)
 		y = y - 62
 		local resourceHeight = CreateResourceSlider(content, "segmentedResourceBarHeight", "Chi / Stagger row height", 6, 30, 14, y - 14)
@@ -815,6 +867,66 @@ local function BuildPanelUI(panel)
 			alignment:SetText("Text alignment: " .. (NS.DB.bladeFlurryBarTextAlignment or "RIGHT"):lower())
 		end
 		panel._buiRefreshBladeFlurry(); section:SetContentHeight(-y + 62)
+	end
+
+	if UnitClassBase("player") == "ROGUE" then
+		local section = CreateCollapsibleSection(panel, root, "envenom", "Assassination: Envenom")
+		local content, y = section.Content, -4
+		local function Apply()
+			local feature = NS.Features.EnvenomBar
+			if feature then if NS.DB.enableEnvenomBar then feature:Enable() else feature:Disable() end end
+		end
+		local check = CreateCheckbox(content, "Show Envenom duration bar",
+			"Assassination only. Remaining Envenom buff duration above segmented Combo Points, in the same position as Outlaw's Blade Flurry bar. Native aura rendering owns presence and timing; hidden when inactive.", "enableEnvenomBar", y, nil, function()
+			local feature = NS.Features.EnvenomBar
+			if NS.DB.enableEnvenomBar and feature then feature:RequestPrerequisites() end
+			Apply(); panel._buiRefreshEnvenom()
+		end)
+		panel._buiChecks[#panel._buiChecks + 1] = check
+		y = ResourceNote(content, "Uses Segmented Resources width. Height and text controls are independent of Blade Flurry. Edit Mode shows a static preview. Color is configurable under Bar Textures & Resource Colors.", y - 36, 44)
+		local height = CreateResourceSlider(content, "envenomBarHeight", "Bar height", 6, 30, 10, y - 14, Apply, { targeted = true })
+		y = y - 62
+		local font = CreateResourceSlider(content, "envenomBarFontSize", "Countdown font size", 8, 24, 12, y - 14, Apply, { targeted = true })
+		y = y - 62
+		local alignment = CreateFrame("Button", nil, content, "UIPanelButtonTemplate")
+		alignment:SetSize(220, 24); alignment:SetPoint("TOPLEFT", 16, y)
+		alignment:SetScript("OnClick", function(self)
+			if InCombatLockdown() or not MenuUtil or not MenuUtil.CreateContextMenu then return end
+			MenuUtil.CreateContextMenu(self, function(_, menu)
+				if menu.SetTag then menu:SetTag("MENU_BETTERUI_ENVENOM_ALIGNMENT") end
+				for _, option in ipairs({ { "LEFT", "Left" }, { "CENTER", "Center" }, { "RIGHT", "Right" } }) do
+					local value = option[1]
+					menu:CreateRadio(option[2], function() return (NS.DB.envenomBarTextAlignment or "RIGHT") == value end,
+						function()
+							if InCombatLockdown() or not content:IsVisible() then return end
+							NS.DB.envenomBarTextAlignment = value; Apply(); panel._buiRefreshEnvenom()
+						end)
+				end
+			end)
+		end)
+		panel._buiRefreshEnvenom = function()
+			local enabled = NS.DB.enableEnvenomBar == true
+			height:RefreshResourceValue(enabled); font:RefreshResourceValue(enabled); alignment:SetEnabled(enabled)
+			alignment:SetText("Text alignment: " .. (NS.DB.envenomBarTextAlignment or "RIGHT"):lower())
+		end
+		panel._buiRefreshEnvenom(); section:SetContentHeight(-y + 62)
+	end
+
+	if UnitClassBase("player") == "ROGUE" then
+		local section = CreateCollapsibleSection(panel, root, "assassinationCounter", "Assassination: Bleed coverage")
+		local content, y = section.Content, -4
+		local function Apply()
+			local feature = NS.Features.AssassinationEnemyCounter
+			if feature then
+				if NS.DB.enableAssassinationEnemyCounter then feature:Enable() else feature:Disable() end
+			end
+		end
+		local check = CreateCheckbox(content, "Show Garrote / Rupture CDM coverage",
+			"Assassination only, in all locations. Top-centered duration and smaller bottom coverage on tracked CDM bleed icons. Green means all engaged enemies covered for that bleed; red means incomplete. Counts use a prediction model. Own modeled bleed applications also establish engagement on dummies without threat data.",
+			"enableAssassinationEnemyCounter", y, nil, Apply)
+		panel._buiChecks[#panel._buiChecks + 1] = check; y = y - 32
+		y = ResourceNote(content, "This is a bleed predictor/model, not a conventional tracker of every server aura. Works everywhere. Predicted coverage assumes engaged enemies in Crimson Tempest range and up to two spread recipients per bleed. Restricted CP assumes a public maximum. Reloads, immunity, missed casts or lost nameplates can affect accuracy.", y - 8, 100)
+		section:SetContentHeight(-y + 8)
 	end
 
 	if UnitClassBase("player") == "MONK" then
@@ -958,6 +1070,25 @@ local function BuildPanelUI(panel)
 		panel._buiRoguePoisonEnable:HookScript("OnClick", panel._buiRefreshRoguePoisonEnabledState)
 		panel._buiRefreshRoguePoisonEnabledState()
 		section:SetContentHeight(-y + 4)
+	end
+
+	if UnitClassBase("player") == "ROGUE" and NS.Features.EncounterPoisonReminder then
+		local feature = NS.Features.EncounterPoisonReminder
+		local section = CreateCollapsibleSection(panel, root, "encounterPoisons", "Rogue: Encounter poison reminders")
+		local content = section.Content
+		local function Apply()
+			if InCombatLockdown() or not content:IsVisible() then return end
+			if NS.DB.enableEncounterPoisonReminder then feature:Enable() else feature:Disable() end
+		end
+		local enable = CreateCheckbox(content, "Enable encounter poison reminders", "Independent reminders for one specific poison in an instance, before a named boss/enemy or after its confirmed defeat. Does not change the normal poison setup.",
+			"enableEncounterPoisonReminder", -4, nil, Apply)
+		panel._buiChecks[#panel._buiChecks + 1] = enable
+		local lock = CreateCheckbox(content, "Lock encounter reminder position", "Unlock to drag the ENCOUNTER POISON header outside combat.", "encounterPoisonLocked", -36, nil, Apply)
+		panel._buiChecks[#panel._buiChecks + 1] = lock
+		local reset = NS.ReminderStyle.Button(content, "Reset position", 140, 24); reset:SetPoint("TOPLEFT", 350, -36)
+		reset:SetScript("OnClick", function() if not InCombatLockdown() and content:IsVisible() then NS.DB.encounterPoisonPosition = nil; feature:Refresh() end end)
+		local editor = CreateFrame("Frame", nil, content); editor:SetPoint("TOPLEFT", 0, -78); editor:SetPoint("TOPRIGHT", 0, -78)
+		local height = feature:BuildSettings(editor); editor:SetHeight(height); section:SetContentHeight(height + 84)
 	end
 
 	do
@@ -1713,6 +1844,7 @@ local function BuildPanelUI(panel)
 		trackerHost:SetPoint("TOPLEFT", colorHost, "BOTTOMLEFT", -16, -16)
 		trackerHost:SetPoint("TOPRIGHT", colorHost, "BOTTOMRIGHT", 0, -16)
 		local trackerY = ResourceHeading(trackerHost, "Additional trackers", -4)
+		local trackerStartY = trackerY
 		panel._buiCooldownManagerPowerInfusion = CreateCheckbox(trackerHost, "Power Infusion — left of buff icons",
 			"Shows Power Infusion while active, on the left of the Buff Cooldown Manager. Uses Blizzard-managed aura timing and follows the viewer's icon scale.",
 			"cooldownManagerPowerInfusion", trackerY, 32)
@@ -1748,6 +1880,9 @@ local function BuildPanelUI(panel)
 			preview:SetScript("OnClick", function()
 				if NS.RollTheBonesSound then NS.RollTheBonesSound:Preview() end
 			end)
+			preview:HookScript("OnHide", function()
+				if NS.RollTheBonesSound then NS.RollTheBonesSound:StopPreview() end
+			end)
 			panel._buiRTBPreview = preview
 			trackerHost:HookScript("OnHide", function()
 				if NS.RollTheBonesSound then NS.RollTheBonesSound:StopPreview() end
@@ -1757,6 +1892,11 @@ local function BuildPanelUI(panel)
 				"Outlaw only. Steady gold glow at the six-stack cap around Opportunity in Buff CDM, including the icon beside a tracked buff bar. Matches the buff and linked-aura identities; no Pistol Shot entry required. No additional icon or pulses.",
 				"cooldownManagerOpportunityGlow", trackerY, 32)
 			panel._buiChecks[#panel._buiChecks + 1] = panel._buiOpportunityGlow
+			trackerY = trackerY - 32
+			panel._buiAncientArtsGlow = CreateCheckbox(trackerHost, "Ancient Arts — steady proc glow (Subtlety)",
+				"Highlights the existing Ancient Arts buff icon (or tracked-bar icon) while the actual Apex proc is active. Steady shared gold glow, without pulses or an extra icon. Requires Ancient Arts tracked in Buff CDM.",
+				"cooldownManagerAncientArtsGlow", trackerY, 32)
+			panel._buiChecks[#panel._buiChecks + 1] = panel._buiAncientArtsGlow
 			trackerY = trackerY - 32
 		end
 		if monk then
@@ -1771,7 +1911,8 @@ local function BuildPanelUI(panel)
 			panel._buiChecks[#panel._buiChecks + 1] = panel._buiCooldownManagerWindwalker
 			trackerY = trackerY - 32
 		end
-		trackerY = ResourceNote(trackerHost, "Placement guide (illustration, not live auras). Added trackers follow Buff CDM size/scale. Native CDM countdown text is not replaced.", trackerY, 38)
+		local guideNote
+		trackerY, guideNote = ResourceNote(trackerHost, "Buff CDM preview (sample icons, not live auras). Uses the current icon styling; additional trackers follow Buff CDM size/scale.", trackerY, 38)
 		local guide = CreateFrame("Frame", nil, trackerHost)
 		guide:SetPoint("TOPLEFT", 32, trackerY)
 		guide:SetSize(440, 66)
@@ -1786,22 +1927,57 @@ local function BuildPanelUI(panel)
 			mask:SetAllPoints(iconHost)
 			mask:SetAtlas("UI-HUD-CoolDownManager-Mask")
 			icon:AddMaskTexture(mask)
-			local timer = iconHost:CreateFontString(nil, "OVERLAY", "NumberFontNormal")
+			local trim = iconHost:CreateTexture(nil, "OVERLAY")
+			trim:SetAtlas("UI-HUD-CoolDownManager-IconOverlay")
+			trim:SetPoint("TOPLEFT", -8, 7); trim:SetPoint("BOTTOMRIGHT", 8, -7)
+			if NS.CooldownIconStyle then NS.CooldownIconStyle:StyleOwned(iconHost, icon, mask, trim, 2, true) end
+			local timer = iconHost:CreateFontString(nil, "OVERLAY", "GameFontHighlightOutline")
 			timer:SetPoint("CENTER")
 			timer:SetText(text)
-			local label = guide:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+			local label = iconHost:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
 			label:SetPoint("TOP", iconHost, "BOTTOM", 0, -6)
 			label:SetText(labelText)
+			iconHost.Artwork, iconHost.Timer = icon, timer
 			return iconHost
 		end
 		local piGuide = GuideIcon(10060, 24, "Power Infusion", "8.5")
-		local viewerGuide = guide:CreateFontString(nil, "ARTWORK", "GameFontNormal")
-		viewerGuide:SetPoint("CENTER", guide, "TOPLEFT", 185, -18)
-		viewerGuide:SetText("←  Buff CDM icons  →")
+		local buffGuide = {
+			GuideIcon(13750, 120, "", "12"), GuideIcon(13877, 162, "Buff CDM", "8.5"), GuideIcon(1966, 204, "", "5"),
+		}
 		local hitGuide = monk and GuideIcon(196741, 310, "Hit Combo", "5") or nil
 		local rollGuide = UnitClassBase("player") == "ROGUE" and GuideIcon(315508, 310, "Roll the Bones", "22") or nil
 		local trackerHeight = -trackerY + 72
 		trackerHost:SetHeight(trackerHeight)
+		panel._buiBuffCDMPreview = buffGuide
+		panel._buiRefreshCooldownSpec = function()
+			if InCombatLockdown() then return end
+			local spec, cursor = ActiveSettingsSpec(), trackerStartY
+			local function Place(frame, required, height, x, offset)
+				if not frame then return end
+				local relevant = not required or spec == required
+				frame:SetShown(relevant)
+				if relevant then
+					frame:ClearAllPoints(); frame:SetPoint("TOPLEFT", trackerHost, "TOPLEFT", x or 32, cursor + (offset or 0))
+					cursor = cursor - height
+				end
+			end
+			Place(panel._buiCooldownManagerPowerInfusion, nil, 32)
+			Place(panel._buiCooldownManagerRollTheBones, 260, 32)
+			for _, check in ipairs(panel._buiRTBSoundChecks or {}) do Place(check, 260, 32, 48) end
+			Place(panel._buiRTBVolume, 260, 66, 32, -14); Place(panel._buiRTBPreview, 260, 34, 48)
+			Place(panel._buiOpportunityGlow, 260, 32); Place(panel._buiAncientArtsGlow, 261, 32)
+			Place(panel._buiCooldownManagerHitCombo, 269, 32); Place(panel._buiCooldownManagerWindwalker, 269, 32)
+			guideNote:ClearAllPoints(); guideNote:SetPoint("TOPLEFT", 32, cursor)
+			guide:ClearAllPoints(); guide:SetPoint("TOPLEFT", 32, cursor - 38)
+			if hitGuide then hitGuide:SetShown(spec == 269) end
+			if rollGuide then rollGuide:SetShown(spec == 260) end
+			local samples = ({ [259] = { 32645, 185311, 1966 }, [260] = { 13750, 13877, 1966 }, [261] = { 185422, 212283, 1269163 },
+				[268] = { 119582, 115203, 322507 }, [269] = { 443421, 152173, 1249625 }, [270] = { 116680, 197908, 115867 } })[spec] or { 10060, 2825, 32182 }
+			for index, host in ipairs(buffGuide) do host.Artwork:SetTexture(C_Spell.GetSpellTexture(samples[index]) or 134400) end
+			trackerHeight = -cursor + 38 + 72; trackerHost:SetHeight(trackerHeight)
+			section:SetContentHeight(colorBaseHeight + colorHost:GetHeight() + 16 + trackerHeight)
+		end
+		panel._buiRefreshCooldownSpec()
 
 		local function OpenTrackedBarColorPicker(row)
 			local feature = NS.Features and NS.Features.CooldownManager
@@ -1857,7 +2033,8 @@ local function BuildPanelUI(panel)
 			row.Icon = row:CreateTexture(nil, "ARTWORK")
 			row.Icon:SetSize(20, 20)
 			row.Icon:SetPoint("LEFT", 0, 0)
-			row.Icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+			local crop = NS.BarAppearance and NS.BarAppearance:IconCrop() or .08
+			row.Icon:SetTexCoord(crop, 1 - crop, crop, 1 - crop)
 
 			row.Name = row:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
 			row.Name:SetPoint("LEFT", row.Icon, "RIGHT", 7, 0)
@@ -1981,6 +2158,7 @@ local function BuildPanelUI(panel)
 			SetCheckboxEnabled(panel._buiCooldownManagerHitCombo, enabled)
 			SetCheckboxEnabled(panel._buiCooldownManagerRollTheBones, enabled)
 			SetCheckboxEnabled(panel._buiOpportunityGlow, enabled)
+			SetCheckboxEnabled(panel._buiAncientArtsGlow, enabled)
 			local rtbEnabled = enabled and (NS.DB or {}).cooldownManagerOutlawRollTheBones == true
 			for _, check in ipairs(panel._buiRTBSoundChecks or {}) do SetCheckboxEnabled(check, rtbEnabled) end
 			if panel._buiRTBVolume then panel._buiRTBVolume:RefreshResourceValue(rtbEnabled) end
@@ -2950,11 +3128,40 @@ local function BuildPanelUI(panel)
 		section:SetContentHeight(-y + 4)
 	end
 
+	if NS.Features.PullCountdown then
+		local feature = NS.Features.PullCountdown
+		local section = CreateCollapsibleSection(panel, root, "pullCountdown", "Pull countdown")
+		local content = section.Content
+		local function Apply()
+			if not InCombatLockdown() and content:IsVisible() then
+				feature:RefreshSettings()
+				if panel._buiRefreshPullCountdown then panel._buiRefreshPullCountdown() end
+			end
+		end
+		local enable = CreateCheckbox(content, "Minimal final-five countdown", "Small white outlined numbers and native countdown ticks only for the final five seconds. The native finish cue remains. Out of combat only.", "enablePullCountdown", -4, nil, Apply)
+		local timeline = CreateCheckbox(content, "Show pull in Blizzard's Boss Timeline", "Mirrors received native group countdowns as a local Pull event for their full duration. Each recipient needs this bridge and their timeline enabled; other boss mods control their own presentation.", "pullCountdownTimeline", -38, 32, Apply)
+		local lock = CreateCheckbox(content, "Lock countdown position", "Unlock for a static 5 preview and drag it; lock again for gameplay.", "pullCountdownLocked", -72, 32, Apply)
+		for _, check in ipairs({ enable, timeline, lock }) do panel._buiChecks[#panel._buiChecks + 1] = check end
+		local size = CreateResourceSlider(content, "pullCountdownFontSize", "Countdown text size", 16, 64, 32, -122, Apply, { targeted = true })
+		local activate = NS.ReminderStyle.Button(content, "Enable Blizzard Boss Timeline", 260, 24); activate:SetPoint("TOPLEFT", 32, -184)
+		activate:SetScript("OnClick", function() if not InCombatLockdown() and content:IsVisible() then feature:EnableTimeline() end end)
+		local reset = NS.ReminderStyle.Button(content, "Reset position", 140, 24); reset:SetPoint("TOPLEFT", 302, -184)
+		reset:SetScript("OnClick", function() if not InCombatLockdown() and content:IsVisible() then feature:ResetPosition() end end)
+		local _, help = ResourceNote(content, "Quiet until the final five seconds, then native countdown ticks. /buipull 10 starts; /buipull 0 cancels. Other boss mods keep their own sounds. Group members need their own timeline bridge for the Pull bar.", 0, 72)
+		help:ClearAllPoints(); help:SetPoint("TOPLEFT", activate, "BOTTOMLEFT", 0, -12)
+		panel._buiRefreshPullCountdown = function()
+			local enabled = NS.DB.enablePullCountdown == true
+			SetCheckboxEnabled(timeline, enabled); SetCheckboxEnabled(lock, enabled); size:RefreshResourceValue(enabled); reset:SetEnabled(enabled)
+		end
+		panel._buiRefreshPullCountdown(); section:SetContentHeight(310)
+	end
+
 	do
 		local section = CreateCollapsibleSection(panel, root, "performance", "Performance Monitor")
 		local content = section.Content
 		local y = -4
 		local function ApplyPerformance()
+			if InCombatLockdown() or not content:IsVisible() then return end
 			local feature = NS.Features and NS.Features.Performance
 			if feature and feature.RefreshSettings then feature:RefreshSettings() end
 			if panel._buiRefreshPerformanceEnabledState then panel._buiRefreshPerformanceEnabledState() end
@@ -2969,18 +3176,53 @@ local function BuildPanelUI(panel)
 		end
 		panel._buiPerfEnable = AddCheck("enablePerformanceMonitor", "Enable performance monitor", "Movable FPS and latency text. General appearance and position are account-wide.", true)
 		y = ResourceNote(content, "Account-wide settings. FPS and network latency are sampled at your chosen interval; no samples run when disabled or when all metrics are off.", y, 40)
-		y = ResourceHeading(content, "Metrics", y)
-		panel._buiPerfShowFPS = AddCheck("perfShowFPS", "Frames per second (FPS)", "Current rendering frame rate.")
-		panel._buiPerfShowHome = AddCheck("perfShowHomeMS", "Home latency (ms)", "Latency to services such as chat and social features.")
-		panel._buiPerfShowWorld = AddCheck("perfShowWorldMS", "World latency (ms)", "Latency to the game world, relevant to combat and movement.")
+		y = ResourceHeading(content, "Segments - order, visibility and text size", y)
+		local definitions = {
+			{ id = "fps", key = "perfShowFPS", name = "FPS" }, { id = "home", key = "perfShowHomeMS", name = "Home latency" },
+			{ id = "world", key = "perfShowWorldMS", name = "World latency" }, { id = "time", key = "perfShowTime", name = "Local time (24h)" },
+		}
+		local rows = {}; panel._buiPerfSegmentRows = rows
+		local function Order()
+			local feature = NS.Features.Performance
+			if feature and feature.GetOrder then return feature:GetOrder() end
+			return { "fps", "home", "world", "time" }
+		end
+		local rowY = y
+		for _, definition in ipairs(definitions) do
+			local id = definition.id
+			local row = CreateFrame("Frame", nil, content); row:SetHeight(54); row:SetPoint("LEFT"); row:SetPoint("RIGHT")
+			local check = CreateCheckbox(row, definition.name, "Enable this segment. Size and order are saved independently; disabling preserves both.", definition.key, -4, 32, ApplyPerformance)
+			panel._buiChecks[#panel._buiChecks + 1] = check; checks[#checks + 1] = check
+			local slider = CreateFrame("Slider", nil, row, "OptionsSliderTemplate")
+			slider:SetPoint("TOPLEFT", 235, -20); slider:SetWidth(130); slider:SetMinMaxValues(8, 32); slider:SetValueStep(1); slider:SetObeyStepOnDrag(true)
+			slider.Low:SetText("8"); slider.High:SetText("32")
+			slider:SetScript("OnValueChanged", function(self, value)
+				value = math.floor(value + .5); self.Text:SetText("Text size: " .. value)
+				if self.refreshing or InCombatLockdown() or not content:IsVisible() then return end
+				local db = NS.DB; if type(db.perfFontSizes) ~= "table" then db.perfFontSizes = {} end
+				db.perfFontSizes[id] = value; ApplyPerformance()
+			end)
+			local entry = { frame = row, check = check, slider = slider }; rows[id] = entry
+			for _, action in ipairs({ { "Up", -1, 390 }, { "Down", 1, 440 } }) do
+				local button = NS.ReminderStyle.Button(row, action[1], 46, 24); button:SetPoint("TOPLEFT", action[3], -8)
+				button:SetScript("OnClick", function()
+					if InCombatLockdown() or not content:IsVisible() then return end
+					local feature = NS.Features.Performance
+					if feature and feature.MoveSegment then feature:MoveSegment(id, action[2]); panel._buiRefreshPerformanceEnabledState() end
+				end)
+				entry[action[1]] = button
+			end
+		end
+		y = y - #definitions * 54
 		panel._buiPerfIntervalSlider = CreateResourceSlider(content, "perfUpdateInterval", "Refresh interval (seconds)", 0.25, 2, 0.5, y - 14,
 			ApplyPerformance, { targeted = true, step = 0.01, decimals = 2 })
-		y = ResourceNote(content, "A larger interval reduces sampling frequency. Changing appearance does not restart the timer unless the interval changes.", y - 66, 38)
+		y = ResourceNote(content, "Example: 100fps  H 22ms  W 33ms  14:05. H/W appear only when both latencies are enabled. Clock uses local 24-hour time. Appearance changes do not restart sampling.", y - 66, 48)
 		y = ResourceHeading(content, "Appearance", y)
 		panel._buiPerfUseClassColor = AddCheck("perfUseClassColor", "Use class color", "Uncheck for white text.")
 		panel._buiPerfVertical = AddCheck("perfVertical", "Stack metrics vertically", "Uncheck for a single horizontal line.")
-		panel._buiPerfFontSlider = CreateResourceSlider(content, "perfFontSize", "Font size", 8, 24, 12, y - 14,
-			ApplyPerformance, { targeted = true })
+		panel._buiPerfSpacing = CreateResourceSlider(content, "perfSegmentSpacing", "Space between segments", 0, 40, 8, y - 14, ApplyPerformance, { targeted = true })
+		y = y - 66
+		panel._buiPerfPadding = CreateResourceSlider(content, "perfPadding", "Outer padding", 0, 24, 2, y - 14, ApplyPerformance, { targeted = true })
 		y = ResourceHeading(content, "Placement", y - 66)
 		panel._buiPerfLocked = AddCheck("perfLocked", "Lock position", "Unlock and drag the text to reposition it.")
 
@@ -3002,8 +3244,19 @@ local function BuildPanelUI(panel)
 			local db = _G.BetterUIDB or NS.DB or {}
 			local enabled = db.enablePerformanceMonitor == true
 			for _, check in ipairs(checks) do SetCheckboxEnabled(check, enabled) end
-			panel._buiPerfFontSlider:RefreshResourceValue(enabled)
-			panel._buiPerfIntervalSlider:RefreshResourceValue(enabled and (db.perfShowFPS or db.perfShowHomeMS or db.perfShowWorldMS) == true)
+			local order = Order()
+			for index, id in ipairs(order) do
+				local entry = rows[id]; entry.frame:ClearAllPoints(); entry.frame:SetPoint("TOPLEFT", 0, rowY - (index - 1) * 54); entry.frame:SetPoint("TOPRIGHT", 0, rowY - (index - 1) * 54)
+				local sizes = db.perfFontSizes
+				local size = type(sizes) == "table" and tonumber(sizes[id]) or nil
+				size = math.max(8, math.min(32, size or tonumber(db.perfFontSize) or 12))
+				local feature = NS.Features.Performance
+				if feature and feature.GetFontSize then size = feature:GetFontSize(id) end
+				entry.slider.refreshing = true; entry.slider:SetValue(size); entry.slider.Text:SetText("Text size: " .. math.floor(size + .5)); entry.slider.refreshing = nil
+				SetSliderEnabled(entry.slider, enabled); entry.Up:SetEnabled(enabled and index > 1); entry.Down:SetEnabled(enabled and index < #order)
+			end
+			panel._buiPerfSpacing:RefreshResourceValue(enabled); panel._buiPerfPadding:RefreshResourceValue(enabled)
+			panel._buiPerfIntervalSlider:RefreshResourceValue(enabled and (db.perfShowFPS or db.perfShowHomeMS or db.perfShowWorldMS or db.perfShowTime) == true)
 			panel._buiPerfResetButton:SetEnabled(enabled)
 		end
 		panel._buiRefreshPerformanceEnabledState()
@@ -3036,6 +3289,74 @@ local function BuildPanelUI(panel)
 		end
 		panel._buiRefreshTalentReminders()
 	end
+	if NS.Features.MouseoverFrames then
+		local section = CreateCollapsibleSection(panel, root, "mouseoverFrames", "Mouseover visibility")
+		local cb = CreateCheckbox(section.Content, "Enable mouseover visibility",
+			"Fade selected frames individually or in linked groups. Disable Mouseover Action Settings before enabling this replacement.",
+			"enableMouseoverFrames", -4, 16, function()
+				local feature = NS.Features.MouseoverFrames
+				if NS.DB.enableMouseoverFrames then feature:Enable() else feature:Disable() end
+			end)
+		panel._buiChecks[#panel._buiChecks + 1] = cb
+		local open = CreateFrame("Button", nil, section.Content, "UIPanelButtonTemplate")
+		open:SetSize(260, 26); open:SetPoint("TOPLEFT", 16, -42); open:SetText("Configure frames and groups")
+		open:SetScript("OnClick", function() NS.Features.MouseoverFrames:OpenEditor() end)
+		section:SetContentHeight(82)
+	end
+	if NS.Features.TricksOfTheTrade and UnitClassBase("player") == "ROGUE" then
+		local feature = NS.Features.TricksOfTheTrade
+		local section = CreateCollapsibleSection(panel, root, "tricksOfTheTrade", "Rogue: Tricks of the Trade")
+		local content, children, refresh = section.Content, {}
+		local function Apply()
+			if InCombatLockdown() or not content:IsVisible() then return end
+			feature:RefreshSettings(); if refresh then refresh() end
+		end
+		for index, definition in ipairs({
+			{ "enableTricksOfTheTrade", "Show Tricks active duration on tracked icons", "Overlays your actual Tricks buff duration with a gold sweep on Essential/Utility CDM and Custom Utility spell icons. Does not add an extra icon or estimate duration from a cast." },
+			{ "tricksWarningDungeons", "Warn when missing in dungeons", "Requires the So Tricky Trickster hero talent. Shows a red exclamation on the tracked icon while neither of your Tricks auras is present. Includes normal, heroic, mythic and Mythic+." },
+			{ "tricksWarningRaids", "Warn when missing in raids", "Shows the missing-buff warning in raid instances." },
+			{ "tricksWarningArenas", "Warn when missing in arenas", "Optional arena warning; off by default." },
+			{ "tricksWarningBattlegrounds", "Warn when missing in battlegrounds", "Optional battleground warning; off by default." },
+		}) do
+			local cb = CreateCheckbox(content, definition[2], definition[3], definition[1], -4 - (index - 1) * 34, 16, Apply)
+			panel._buiChecks[#panel._buiChecks + 1] = cb
+			if index > 1 then children[#children + 1] = cb end
+		end
+		ResourceNote(content, "Red dim icon + !: missing (So Tricky and enabled locations only). Blue icon with centered timer: armed, waiting for damage. Gold sweep: actively redirecting. Native aura timing, including extended duration. Active/armed displays work everywhere.", -180, 72)
+		refresh = function()
+			for _, cb in ipairs(children) do SetCheckboxEnabled(cb, (NS.DB or BetterUIDB or {}).enableTricksOfTheTrade == true) end
+		end
+		panel._buiRefreshTricksOfTheTrade = refresh; refresh(); section:SetContentHeight(270)
+	end
+	if NS.Features.SkyridingHUD then
+		local feature = NS.Features.SkyridingHUD
+		local section = CreateCollapsibleSection(panel, root, "skyriding", "Skyriding HUD")
+		local content, controls, refresh = section.Content, {}
+		local function Apply()
+			if InCombatLockdown() or not content:IsVisible() then return end
+			feature:RefreshSettings(); if refresh then refresh() end
+		end
+		for index, definition in ipairs({
+			{ "enableSkyridingHUD", "Show Skyriding HUD", "Standalone Vigor, forward speed and Whirling Surge / Lightning Rush cooldown display. Visible on Skyriding mounts, including while grounded; independent of action-bar fading." },
+			{ "skyridingHUDLocked", "Lock position", "Uncheck to show the header/preview and drag the HUD outside combat. Locking hides it when not Skyriding." },
+			{ "skyridingHUDSecondWind", "Show Second Wind", "Shows its separate charge count and native recharge. Lightning Rush also shows Static Charge stacks through Blizzard's aura renderer." },
+		}) do
+			local cb = CreateCheckbox(content, definition[2], definition[3], definition[1], -4 - (index - 1) * 34, 16, Apply)
+			panel._buiChecks[#panel._buiChecks + 1] = cb; controls[#controls + 1] = cb
+		end
+		local y = ResourceNote(content, "Account-wide. Speed is shown relative to normal 7 yd/s running speed. Auto-selects the surge override; Lightning Rush's Static Charge stacks are distinct from its cooldown. No action buttons are replaced or clicked.", -110, 60)
+		local width = CreateResourceSlider(content, "skyridingHUDWidth", "Vigor row width", 120, 400, 200, y - 16, Apply, { targeted = true })
+		local height = CreateResourceSlider(content, "skyridingHUDHeight", "Vigor row height", 8, 24, 12, y - 94, Apply, { targeted = true })
+		local reset = CreateFrame("Button", nil, content, "UIPanelButtonTemplate")
+		reset:SetSize(180, 26); reset:SetPoint("TOPLEFT", 16, y - 166); reset:SetText("Reset position")
+		reset:SetScript("OnClick", function() if not InCombatLockdown() and content:IsVisible() then feature:ResetPosition() end end)
+		refresh = function()
+			local enabled = (NS.DB or BetterUIDB or {}).enableSkyridingHUD == true
+			for index = 2, #controls do SetCheckboxEnabled(controls[index], enabled) end
+			width:RefreshResourceValue(enabled); height:RefreshResourceValue(enabled); reset:SetEnabled(enabled)
+		end
+		panel._buiRefreshSkyridingHUD = refresh; refresh(); section:SetContentHeight(-y + 206)
+	end
 	if NS.ConfigSharing then
 		local section = CreateCollapsibleSection(panel, root, "configSharing", "Copy profile appearance")
 		local note = section.Content:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
@@ -3048,9 +3369,28 @@ local function BuildPanelUI(panel)
 	end
 	BuildSettingsLayout(panel, root)
 	panel._buiRefreshSectionLayout()
+	panel._buiRefreshSpecialization = function()
+		if InCombatLockdown() or not panel:IsShown() then return end
+		if panel._buiRefreshCooldownSpec then panel._buiRefreshCooldownSpec() end
+		panel._buiRefreshSectionLayout()
+	end
+	local specEvents = CreateFrame("Frame")
+	local specQueued = false
+	specEvents:SetScript("OnEvent", function()
+		if specQueued or InCombatLockdown() or not panel:IsShown() then return end
+		specQueued = true
+		C_Timer.After(0, function()
+			specQueued = false
+			if panel:IsShown() and not InCombatLockdown() then panel._buiRefreshSpecialization() end
+		end)
+	end)
+	panel:HookScript("OnHide", function() specEvents:UnregisterAllEvents() end)
 
 	panel:SetScript("OnShow", function(self)
 		_G.BetterUIDB = _G.BetterUIDB or {}
+		specEvents:RegisterEvent("ACTIVE_PLAYER_SPECIALIZATION_CHANGED")
+		specEvents:RegisterEvent("PLAYER_SPECIALIZATION_CHANGED")
+		self._buiRefreshSpecialization()
 		if self._buiRefreshPlayerAuraBlacklist then
 			self._buiRefreshPlayerAuraBlacklist()
 		end
@@ -3065,9 +3405,14 @@ local function BuildPanelUI(panel)
 		if self._buiRefreshStaggerEnabledState then self._buiRefreshStaggerEnabledState() end
 		if self._buiRefreshEditModeStyle then self._buiRefreshEditModeStyle() end
 		if self._buiRefreshBladeFlurry then self._buiRefreshBladeFlurry() end
+		if self._buiRefreshEnvenom then self._buiRefreshEnvenom() end
 		if self._buiRefreshSegmentedEnabledState then self._buiRefreshSegmentedEnabledState() end
 		if self._buiRefreshUnitFramesEnabledState then self._buiRefreshUnitFramesEnabledState() end
 		if self._buiRefreshChatEnabledState then self._buiRefreshChatEnabledState() end
+		if self._buiRefreshWhisperAlerts then self._buiRefreshWhisperAlerts() end
+		if self._buiRefreshSkyridingHUD then self._buiRefreshSkyridingHUD() end
+		if self._buiRefreshPullCountdown then self._buiRefreshPullCountdown() end
+		if self._buiRefreshTricksOfTheTrade then self._buiRefreshTricksOfTheTrade() end
 		if self._buiRefreshCustomUtility then self._buiRefreshCustomUtility() end
 		if self._buiRefreshTalentReminders then self._buiRefreshTalentReminders() end
 		if self._buiRefreshPartyDefensives then self._buiRefreshPartyDefensives() end
@@ -3201,6 +3546,20 @@ end
 
 SLASH_BETTERUI1 = "/bui"
 SlashCmdList.BETTERUI = function(message)
+	if message and message:lower():match("^%s*chatdebug%s*$") then
+		local feature = NS.Features.ChatStyle
+		if feature and feature.PrintTaintDiagnostics then feature:PrintTaintDiagnostics() end
+		return
+	end
+	if message and message:lower():match("^%s*tricksdebug%s*$") then
+		if NS.Features.TricksOfTheTrade then NS.Features.TricksOfTheTrade:PrintDiagnostics() end
+		return
+	end
+	if message and message:lower():match("^%s*procglowdebug%s*$") then
+		local feature = NS.Features.CooldownManager
+		if feature and feature.DebugProcGlow then feature:DebugProcGlow() end
+		return
+	end
 	if message and message:lower():match("^%s*actiondebug%s*$") then
 		if NS.PrintActionBarDiagnostics then NS.PrintActionBarDiagnostics() end
 		return

@@ -342,7 +342,8 @@ local function CreateSlot(host)
 		countOwner:SetAllPoints(frame); countOwner:EnableMouse(false)
 		countOwner:SetFrameLevel(glow:GetFrameLevel() + 1)
 	end
-	local count = countOwner:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmall")
+	local count = countOwner:CreateFontString(nil, "OVERLAY", "GameFontHighlightOutline")
+	count:SetTextColor(0, 1, 1, 1)
 	count:SetPoint("BOTTOMRIGHT", -2, 2)
 	local slot = { frame = frame, icon = icon, overlay = overlay, cooldown = cooldown, count = count, glowHost = glowHost, glow = glow }
 	-- Native ping receiver contract, on our own display frame only. Blizzard's
@@ -418,6 +419,9 @@ end
 
 local function UpdateSlot(slot)
 	local entry = slot.entry; if not entry then return end
+	-- Reset on reuse too: an item/category must not retain a spell's faint
+	-- usable-charge sweep. Active aura overlays own their separate cooldowns.
+	slot.cooldown:SetSwipeColor(0, 0, 0, .7)
 	if entry.kind == "category" then
 		slot.count:SetText(""); slot.icon:SetDesaturated(false)
 		if not C_Spell.GetLastCategoryCooldownSource then
@@ -473,14 +477,26 @@ local function UpdateSlot(slot)
 		local known = C_SpellBook.IsSpellKnownOrInSpellBook(entry.id)
 		local available = not Secret(known) and known and true or false
 		slot.icon:SetDesaturated(not available)
-		local duration = C_Spell.GetSpellCooldownDuration(entry.id, true)
-		local charges = C_Spell.GetSpellCharges(entry.id)
-		local recharge = C_Spell.GetSpellChargeDuration(entry.id)
+		local spellID = entry.id
+		if C_Spell.GetOverrideSpell then
+			local override = C_Spell.GetOverrideSpell(spellID)
+			if Number(override) and override > 0 and override <= 2147483647 and override == math.floor(override) then spellID = override end
+		end
+		local tricks = NS.Features.TricksOfTheTrade
+		if tricks and tricks.ResolveCooldownSpellID then spellID = tricks:ResolveCooldownSpellID(spellID) end
+		local duration = C_Spell.GetSpellCooldownDuration(spellID, true)
+		local charges = C_Spell.GetSpellCharges(spellID)
+		local recharge = C_Spell.GetSpellChargeDuration(spellID)
 		local chargeReady = true
 		local hasCharges = false
 		local chargeUnknown = false
 		local fullyCharged = false
 		local normalActive = not Secret(duration) and duration and duration:IsActive()
+		if NS.CooldownIconStyle and NS.CooldownIconStyle.GetChargeSwipeAlpha then
+			local unavailable
+			if not Secret(duration) and duration then unavailable = normalActive end
+			slot.cooldown:SetSwipeColor(0, 0, 0, NS.CooldownIconStyle:GetChargeSwipeAlpha(charges, .7, unavailable))
+		end
 		local display = duration
 		slot.count:SetText("")
 		if Secret(charges) then chargeReady, chargeUnknown = false, true
@@ -615,20 +631,32 @@ function Feature:Apply()
 					if slot.entry.glow ~= "brief" or slot.flashActive then slot.pulse:Play() end
 				end
 				slot.frame:Show()
+				if NS.CustomUtilityPotionAura then NS.CustomUtilityPotionAura:Apply(slot) end
+				if NS.Features.TricksOfTheTrade then NS.Features.TricksOfTheTrade:ApplySlot(slot) end
 			end
 			for index = total + 1, #group.slots do
 				local slot = group.slots[index]; slot.frame:Hide(); StopPulse(slot); CancelBrief(slot, true); slot.entry = nil; slot.cooldown:SetCooldown(0, 0)
+				if NS.CustomUtilityPotionAura then NS.CustomUtilityPotionAura:Stop(slot) end
+				if NS.Features.TricksOfTheTrade then NS.Features.TricksOfTheTrade:StopSlot(slot) end
 			end
 			group.host:Show()
 		elseif groups[key] then
 			groups[key].host:Hide()
-			for _, slot in ipairs(groups[key].slots) do StopPulse(slot); CancelBrief(slot, true); slot.cooldown:SetCooldown(0, 0) end
+			for _, slot in ipairs(groups[key].slots) do
+				StopPulse(slot); CancelBrief(slot, true); slot.cooldown:SetCooldown(0, 0)
+				if NS.CustomUtilityPotionAura then NS.CustomUtilityPotionAura:Stop(slot) end
+				if NS.Features.TricksOfTheTrade then NS.Features.TricksOfTheTrade:StopSlot(slot) end
+			end
 		end
 	end
 	for key, group in pairs(groups) do
 		if not alive[key] then
 			group.host:Hide()
-			for _, slot in ipairs(group.slots) do StopPulse(slot); CancelBrief(slot, true); slot.cooldown:SetCooldown(0, 0) end
+			for _, slot in ipairs(group.slots) do
+				StopPulse(slot); CancelBrief(slot, true); slot.cooldown:SetCooldown(0, 0)
+				if NS.CustomUtilityPotionAura then NS.CustomUtilityPotionAura:Stop(slot) end
+				if NS.Features.TricksOfTheTrade then NS.Features.TricksOfTheTrade:StopSlot(slot) end
+			end
 		end
 	end
 	updating, applying = false, false
@@ -648,6 +676,8 @@ function Feature:RefreshSpecialization()
 		group.host:StopMovingOrSizing(); group.host:Hide()
 		for _, slot in ipairs(group.slots) do
 			CancelBrief(slot, true); StopPulse(slot); slot.entry, slot.resolvedItemID = nil, nil
+			if NS.CustomUtilityPotionAura then NS.CustomUtilityPotionAura:Stop(slot) end
+			if NS.Features.TricksOfTheTrade then NS.Features.TricksOfTheTrade:StopSlot(slot) end
 			slot.cooldown:SetCooldown(0, 0)
 			if GameTooltip and GameTooltip:IsOwned(slot.frame) then GameTooltip:Hide() end
 		end
@@ -672,6 +702,8 @@ function Feature:Disable()
 		group.host:Hide()
 		for _, slot in ipairs(group.slots) do
 			StopPulse(slot); CancelBrief(slot, true); slot.cooldown:SetCooldown(0, 0)
+			if NS.CustomUtilityPotionAura then NS.CustomUtilityPotionAura:Stop(slot) end
+			if NS.Features.TricksOfTheTrade then NS.Features.TricksOfTheTrade:StopSlot(slot) end
 			if GameTooltip and GameTooltip:IsOwned(slot.frame) then GameTooltip:Hide() end
 		end
 	end
@@ -712,6 +744,10 @@ driver:SetScript("OnEvent", function(_, event, arg1)
 end)
 
 -- Runtime handles are addon-owned, useful for focused diagnostics/tests.
+if NS.RegisterPerformanceProbe then
+	NS.RegisterPerformanceProbe("Custom Utility refresh", function() return Refresh end, function(fn) Refresh = fn end)
+	NS.RegisterPerformanceProbe("Custom Utility slots", function() return UpdateSlot end, function(fn) UpdateSlot = fn end)
+end
 Feature.groups = groups
 
 -- Arrangement is an editor for saved entries, never a native action/spell
@@ -973,7 +1009,8 @@ function Feature:OpenEditor()
 				numberOwner:SetAllPoints(button); numberOwner:EnableMouse(false)
 				numberOwner:SetFrameLevel(button:GetFrameLevel() + 8)
 			end
-			local number = numberOwner:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmall"); number:SetPoint("BOTTOMRIGHT", -2, 2)
+			local number = numberOwner:CreateFontString(nil, "OVERLAY", "GameFontHighlightOutline"); number:SetPoint("BOTTOMRIGHT", -2, 2)
+			number:SetTextColor(0, 1, 1, 1)
 			button.number = number
 			button.add = button:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge"); button.add:SetAllPoints(button); button.add:SetText("+")
 			local selection = CreateFrame("Frame", nil, button)

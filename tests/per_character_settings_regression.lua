@@ -70,7 +70,20 @@ assert(account.playerCastBarFontSize == 18 and rawget(first, 'playerCastBarFontS
 local retiredAccount = { enableManaTeaBar = true, manaTeaBarWidth = 240,
 	characterDefaults = { enableManaTeaBar = true, manaTeaBarFontSize = 18 } }
 local retiredCharacter = { enableManaTeaBar = true, manaTeaBarHeight = 20, manaTeaBarOffsetY = 4 }
+for _, settings in ipairs({ retiredAccount, retiredAccount.characterDefaults, retiredCharacter }) do
+	settings.enableHealthBar = true
+	settings.enableAssassinationWeaponReminder = true
+	settings.assassinationWeaponReminderLocked = false
+	settings.assassinationWeaponReminderPosition = { x = 20, y = 30 }
+end
 local cleanedAccount, cleanedCharacter = Login(retiredAccount, retiredCharacter)
+for _, settings in ipairs({ cleanedAccount, cleanedAccount.characterDefaults, cleanedCharacter }) do
+	assert(rawget(settings, 'enableHealthBar') == nil, 'Retired HP overlay setting survived cleanup')
+	assert(rawget(settings, 'enableAssassinationWeaponReminder') == nil
+		and rawget(settings, 'assassinationWeaponReminderLocked') == nil
+		and rawget(settings, 'assassinationWeaponReminderPosition') == nil,
+		'Removed seasonal weapon preferences survived in account/character/migration seed')
+end
 assert(rawget(cleanedAccount, 'enableManaTeaBar') == nil and rawget(cleanedAccount, 'manaTeaBarWidth') == nil
 	and cleanedCharacter.enableManaTeaBar == nil and cleanedCharacter.manaTeaBarHeight == nil
 	and cleanedAccount.characterDefaults.enableManaTeaBar == nil and cleanedAccount.characterDefaults.manaTeaBarFontSize == nil,

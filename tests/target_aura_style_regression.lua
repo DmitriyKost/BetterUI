@@ -33,6 +33,9 @@ local function Object(parent, kind)
 	function o:SetHideCountdownNumbers(value) Check(self); self.hideNumbers = value end
 	function o:SetTooltipAnchorPoint(value) Check(self); self.tooltip = value end
 	function o:EnableMouse(value) Check(self); self.mouse = value end
+	function o:SetMouseMotionEnabled(value) Check(self); self.motion = value end
+	function o:SetMouseClickEnabled(value) Check(self); self.clicks = value end
+	function o:SetHitRectInsets(...) Check(self); self.hitInsets = { ... } end
 	function o:SetIcon(value) Check(self); self.icon = value end
 	function o:SetDurationCooldown(value) Check(self); self.cooldown = value end
 	function o:SetApplicationCount(value) Check(self); self.count = value end
@@ -70,6 +73,7 @@ local function Unit()
 	return frame
 end
 local target, focus = Unit(), Unit()
+target.native.level, focus.native.level = 20, 20
 local hostile = { target = false, focus = false }
 focus.native.alpha = 0 -- Preserve an intentionally invisible native container.
 local drivers, containers, loaded = {}, {}, false
@@ -128,6 +132,15 @@ feature:Disable(); assert(allocations == before and #hooks == 0 and #timers == 0
 combat = true; feature:Enable(); assert(#timers == 0 and #containers == 0)
 combat = false; drivers[1].callback(drivers[1], 'PLAYER_REGEN_ENABLED'); Drain()
 assert(#containers == 2 and target.native.alpha == 0 and focus.native.alpha == 0)
+local blockers = {}
+for index, owner in ipairs({ target, focus }) do
+	for _, child in ipairs(owner.native.children) do
+		if child.motion == true and child.clicks == false then blockers[index] = child end
+	end
+	assert(blockers[index] and blockers[index].anchor == owner.native
+		and blockers[index].level > owner.native.level and containers[index].parent.level > blockers[index].level,
+		'Invisible native aura buttons can receive motion/tooltip input above the replacement icons')
+end
 for index, token in ipairs({ 'target', 'focus' }) do
 	local container = containers[index]
 	assert(container.enabled and container.unit == token and container.lineWidth == 180)
@@ -146,6 +159,8 @@ for index, token in ipairs({ 'target', 'focus' }) do
 		local expectedSize = (groupKey == 'importantBuffs' or groupKey == 'dispellableBuffs') and 28 or 21
 		assert(button.width == expectedSize and button.height == expectedSize
 			and group.options.layout.elementWidth == expectedSize and group.options.layout.elementHeight == expectedSize)
+		assert(button.hitInsets and button.hitInsets[1] == 0 and button.hitInsets[2] == 0
+			and button.hitInsets[3] == 0 and button.hitInsets[4] == 0, 'Aura hitbox does not match displayed size')
 		assert(button.icon.crop == .08 and button.count.font == 'white-outline' and button.duration == nil)
 		assert(button.cooldown.hideNumbers and button.cooldown.reverse and button.tooltip == 'ANCHOR_BOTTOMLEFT')
 		if groupKey == 'importantBuffs' or groupKey == 'dispellableBuffs' then
@@ -280,8 +295,10 @@ combat = true; target:ConfigureAuraContainer(); assert(target.native.alpha == 0 
 feature:Disable(); assert(containers[1].enabled)
 combat = false; drivers[1].callback(drivers[1], 'PLAYER_REGEN_ENABLED'); Drain()
 assert(not containers[1].enabled and not containers[1].parent.shown and target.native.alpha == 1 and focus.native.alpha == 0)
+assert(not blockers[1].shown and not blockers[2].shown, 'Disabling left native tooltip input blocked')
 before = allocations; target:ConfigureAuraContainer(); assert(#timers == 0)
 feature:Enable(); Drain(); assert(allocations == before)
+assert(blockers[1].shown and blockers[2].shown, 'Re-enabling did not restore input isolation')
 focus.buffsOnTop = true; focus:AnchorAuraContainer(); Drain()
 assert(containers[2].flowAnchor == 'BOTTOMLEFT' and containers[2].growth[2] == 3)
 print('PASS Target/Focus auras: 28px important/dispellable hostile buffs, 21px ordinary/friendly/debuffs, exclusive native filters, combat reaction updates, secure ownership, indicators and native restoration')

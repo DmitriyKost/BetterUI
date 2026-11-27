@@ -600,6 +600,24 @@ local function ApplyTextLayout(frame, width)
 	end
 end
 
+local castTimeHooks = setmetatable({}, { __mode = "k" })
+local function FormatPlayerCastTime(frame)
+	if not Feature._enabled or not Feature._savedState or IsEditModeActive() or not frame.CastTimeText then return end
+	local text = frame.CastTimeText:GetText()
+	if issecretvalue and issecretvalue(text) then
+		-- Live cast text may itself be restricted. Forward the opaque native
+		-- duration to a C formatter instead of trying to strip that string.
+		local duration = UnitCastingDuration and UnitCastingDuration("player")
+		if issecretvalue and issecretvalue(duration) then return end
+		if not duration then duration = UnitChannelDuration and UnitChannelDuration("player") end
+		if issecretvalue and issecretvalue(duration) then return end
+		if duration and duration.GetRemainingDuration then frame.CastTimeText:SetFormattedText("%.1f", duration:GetRemainingDuration()) end
+	elseif type(text) == "string" then
+		local numeric, removed = text:gsub("%s*[sS]$", "")
+		if removed > 0 then frame.CastTimeText:SetText(numeric) end
+	end
+end
+
 local function ApplyRuntimeCosmetics(frame)
 	-- Do not mutate child regions before the first stable native snapshot.
 	-- This matters when the feature is enabled while combat/Edit Mode blocks
@@ -1097,11 +1115,16 @@ function Feature:TryAttach()
 	if not frame then
 		return false
 	end
+	if frame.UpdateCastTimeText and not castTimeHooks[frame] then
+		castTimeHooks[frame] = true
+		hooksecurefunc(frame, "UpdateCastTimeText", FormatPlayerCastTime)
+	end
 
 	if IsStructuralUpdateBlocked(frame) then
 		self._pendingApply = true
 	else
 		self:ApplyStyle()
+		FormatPlayerCastTime(frame)
 	end
 
 	ArmStructuralSettle()

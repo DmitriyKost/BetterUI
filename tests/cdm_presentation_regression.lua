@@ -20,6 +20,10 @@ local function Object(parent)
 	function obj:SetPoint(...) self.point = { ... } end
 	function obj:ClearAllPoints() self.point = nil end
 	function obj:SetSize(w, h) self.width, self.height = w, h end
+	function obj:SetHeight(height) self.height = height end
+	function obj:GetHeight() return self.height or 0 end
+	function obj:SetShown(shown) self.shown = shown end
+	function obj:SetTexture(texture) self.texture = texture end
 	function obj:GetSize() return self.width, self.height end
 	function obj:SetScale(scale) self.scale = scale end
 	function obj:GetScale() return self.scale or 1 end
@@ -69,12 +73,14 @@ local function Object(parent)
 end
 local settings = Read('Settings.lua')
 for _, class in ipairs({ 'ROGUE', 'MONK', 'PRIEST', 'SHAMAN' }) do
+	local activeSpec = class == 'ROGUE' and 260 or class == 'MONK' and 269 or 1
 	local db = { enableCooldownManager = true, cooldownManagerStyleTrackedBars = true,
 		cooldownManagerTrackedBarFontSize = 13, cooldownManagerPowerInfusion = true,
 		cooldownManagerWindwalkerHitCombo = false, cooldownManagerWindwalkerHotJS = true }
 	local changes, scans = 0, 0
 	local previews, previewStops, soundRefreshes = 0, 0, 0
 	local reloads = 0
+	local styledGuides = 0
 	local reads, listChanged, combat, panelShown, registered = 0, nil, false, true, false
 	local ns = { DB = db, Features = { CooldownManager = {
 		GetTrackedBarBuffs = function() reads = reads + 1; return { { spellID = 123, name = 'Test Buff', icon = 456 } } end,
@@ -83,6 +89,10 @@ for _, class in ipairs({ 'ROGUE', 'MONK', 'PRIEST', 'SHAMAN' }) do
 		FireSettingChanged = function() changes = changes + 1 end }
 	ns.RollTheBonesSound = { Preview = function() previews = previews + 1 end,
 		StopPreview = function() previewStops = previewStops + 1 end }
+	ns.CooldownIconStyle = { StyleOwned = function(_, host, icon, mask, trim, inset, buffStyle)
+		assert(host.width == 36 and mask and trim and inset == 2 and buffStyle)
+		styledGuides = styledGuides + 1
+	end }
 	local section
 	local env = setmetatable({ BetterUIDB = db,
 		CreateFrame = function(kind, _, parent)
@@ -92,6 +102,7 @@ for _, class in ipairs({ 'ROGUE', 'MONK', 'PRIEST', 'SHAMAN' }) do
 			return obj
 		end,
 		UnitClassBase = function() return class end,
+		GetSpecialization = function() return 1 end, GetSpecializationInfo = function() return activeSpec end,
 		EventRegistry = {
 			RegisterCallback = function(_, _, callback) listChanged = callback; registered = true end,
 			UnregisterCallback = function() registered = false end,
@@ -106,6 +117,7 @@ for _, class in ipairs({ 'ROGUE', 'MONK', 'PRIEST', 'SHAMAN' }) do
 		end,
 	}, { __index = _G }); env._G = env
 	local loader = assert(loadstring(Section(settings, 'local ADDON_NAME, NS = ...', 'local function ParseActionBarIDs(')
+		.. '\n' .. Section(settings, 'local function ActiveSettingsSpec()', 'local SECTION_SPECS')
 		.. '\nreturn function(panel, root)\n' .. Section(settings,
 		'\tdo\n\t\tlocal section = CreateCollapsibleSection(panel, root, "cooldownManager"',
 		'\tdo\n\t\tlocal section = CreateCollapsibleSection(panel, root, "generalUtility"') .. '\nend'))
@@ -118,6 +130,23 @@ for _, class in ipairs({ 'ROGUE', 'MONK', 'PRIEST', 'SHAMAN' }) do
 	assert((panel._buiCooldownManagerHitCombo ~= nil) == (class == 'MONK'))
 	assert((panel._buiCooldownManagerRollTheBones ~= nil) == (class == 'ROGUE'))
 	assert((panel._buiOpportunityGlow ~= nil) == (class == 'ROGUE'))
+	assert(#panel._buiBuffCDMPreview == 3 and panel._buiBuffCDMPreview[1].Artwork.texture,
+		'Buff CDM preview still contains a text placeholder instead of icon samples')
+	assert(styledGuides == ((class == 'ROGUE' or class == 'MONK') and 5 or 4), 'Preview skips shared CDM styling')
+	if class == 'ROGUE' then
+		assert(not panel._buiAncientArtsGlow.shown and panel._buiCooldownManagerRollTheBones.shown)
+		activeSpec = 261; panel._buiRefreshCooldownSpec()
+		assert(panel._buiAncientArtsGlow.shown and not panel._buiCooldownManagerRollTheBones.shown and not panel._buiRTBVolume.shown,
+			'Subtlety displays Outlaw controls or hides Ancient Arts')
+		activeSpec = 259; panel._buiRefreshCooldownSpec()
+		assert(not panel._buiAncientArtsGlow.shown and not panel._buiOpportunityGlow.shown)
+		activeSpec = 260; panel._buiRefreshCooldownSpec()
+	elseif class == 'MONK' then
+		activeSpec = 268; panel._buiRefreshCooldownSpec()
+		assert(not panel._buiCooldownManagerHitCombo.shown and not panel._buiCooldownManagerWindwalker.shown)
+		activeSpec = 269; panel._buiRefreshCooldownSpec()
+		assert(panel._buiCooldownManagerHitCombo.shown and panel._buiCooldownManagerWindwalker.shown)
+	end
 	assert(#panel._buiCenteredCooldownRows == 3, 'Missing per-viewer centering controls')
 	local height = section.height
 	panel._buiRefreshCooldownManagerEnabledState()

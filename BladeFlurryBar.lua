@@ -1,19 +1,21 @@
 local _, NS = ...
+-- Independent spec bars share native rendering, geometry and safe font updates.
+local function InitializeRogueBuffBar(name, specID, auraID, prefix, colorKey, fallbackColor)
 local Feature = {}
-NS.Features.BladeFlurryBar = Feature
-local AURA_ID = 13877
+NS.Features[name] = Feature
+local AURA_ID = auraID
 local host, container, pending, refreshing, queued
 local countdownFont, fontMembers, fontSize, fontAlignment, durationFormatter
 local preview, editing
 local driver = CreateFrame("Frame")
 local function Secret(value) return issecretvalue and issecretvalue(value) end
 local function DB() return NS.DB or BetterUIDB or {} end
-local function Outlaw()
+local function Eligible()
 	if UnitClassBase("player") ~= "ROGUE" then return false end
 	local index = GetSpecialization and GetSpecialization()
 	if Secret(index) or not index then return false end
 	local id = GetSpecializationInfo(index)
-	return not Secret(id) and id == 260
+	return not Secret(id) and id == specID
 end
 local function Clamp(key, low, high, fallback)
 	local value = tonumber(DB()[key]) or fallback
@@ -25,8 +27,8 @@ local function RendererLoaded()
 	return not Secret(loaded) and loaded == true
 end
 local function RefreshFont()
-	local size = Clamp("bladeFlurryBarFontSize", 8, 24, 12)
-	local alignment = DB().bladeFlurryBarTextAlignment
+	local size = Clamp(prefix .. "FontSize", 8, 24, 12)
+	local alignment = DB()[prefix .. "TextAlignment"]
 	if alignment ~= "LEFT" and alignment ~= "CENTER" then alignment = "RIGHT" end
 	if not countdownFont then
 		local base = SystemFont_NamePlateCastBar or GameFontHighlight
@@ -38,7 +40,7 @@ local function RefreshFont()
 				definitions[#definitions + 1] = { alphabet = alphabet, file = file, height = size, flags = "OUTLINE" }
 			end
 		end
-		countdownFont = CreateFontFamily("BetterUIBladeFlurryCountdownFont", definitions)
+		countdownFont = CreateFontFamily("BetterUI" .. name:gsub("Bar$", "") .. "CountdownFont", definitions)
 		fontMembers = {}
 		for _, definition in ipairs(definitions) do
 			fontMembers[#fontMembers + 1] = {
@@ -62,8 +64,8 @@ local function CreateVisuals(button)
 	local bar = CreateFrame("StatusBar", nil, button)
 	bar:SetAllPoints(button)
 	bar:SetStatusBarTexture(NS.BarAppearance and NS.BarAppearance:Texture("Interface\\Buttons\\WHITE8X8") or "Interface\\Buttons\\WHITE8X8")
-	local color = NS.BarAppearance and NS.BarAppearance:Color("ROGUE_BLADE_FLURRY")
-	if color then bar:SetStatusBarColor(unpack(color)) else bar:SetStatusBarColor(0.90, 0.38, 0.08) end
+	local color = NS.BarAppearance and NS.BarAppearance:Color(colorKey) or fallbackColor
+	bar:SetStatusBarColor(unpack(color))
 	local background = bar:CreateTexture(nil, "BACKGROUND")
 	background:SetAllPoints(bar); background:SetColorTexture(0.12, 0.12, 0.12, 0.9)
 	local border = CreateFrame("Frame", nil, button)
@@ -106,11 +108,11 @@ function Feature:Refresh()
 	if refreshing then return end
 	if InCombatLockdown() then
 		pending = true
-		if host and (not self._enabled or not Outlaw()) then host:SetAlpha(0) end
+		if host and (not self._enabled or not Eligible()) then host:SetAlpha(0) end
 		return
 	end
 	refreshing, pending = true, nil
-	if not self._enabled or not Outlaw() then
+	if not self._enabled or not Eligible() then
 		-- SetUnit requires a string even while disabled. SetEnabled(false)
 		-- unregisters native aura updates; retain the valid player binding.
 		if container then container:SetEnabled(false) end
@@ -131,13 +133,13 @@ function Feature:Refresh()
 		host:EnableMouse(false)
 		container = CreateFrame("AuraContainer", nil, host, "CustomAuraContainerTemplate")
 		container:SetAllPoints(host)
-		container:AddAuraSlot("betterui-blade-flurry", "HELPFUL", {
+		container:AddAuraSlot("betterui-" .. prefix, "HELPFUL", {
 			candidateFilters = { includeSpellIDs = { [AURA_ID] = true } }, initializeFrame = Initialize,
 		})
 		self.host, self.container = host, container
 	end
 	-- Same four-unit anchor gap as the old below-combo placement, now above.
-	host:SetSize(Clamp("segmentedResourceBarWidth", 100, 400, 200), Clamp("bladeFlurryBarHeight", 6, 30, 10))
+	host:SetSize(Clamp("segmentedResourceBarWidth", 100, 400, 200), Clamp(prefix .. "Height", 6, 30, 10))
 	local points = NS.GetSegmentedResourceDisplay and NS.GetSegmentedResourceDisplay()
 	host:ClearAllPoints()
 	if points then host:SetPoint("BOTTOM", points, "TOP", 0, 4)
@@ -210,3 +212,7 @@ end)
 NS.OnSettingChanged(function()
 	if Feature._enabled then Feature:Refresh() end
 end)
+end
+
+InitializeRogueBuffBar("BladeFlurryBar", 260, 13877, "bladeFlurryBar", "ROGUE_BLADE_FLURRY", { .90, .38, .08 })
+InitializeRogueBuffBar("EnvenomBar", 259, 32645, "envenomBar", "ROGUE_ENVENOM", { .22, .65, .12 })

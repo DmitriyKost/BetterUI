@@ -16,10 +16,14 @@ for line in toc:gmatch('[^\r\n]+') do
 end
 for _, pair in ipairs({
 	{ 'Core.lua', 'BarAppearance.lua' }, { 'SquareCooldownIcons.lua', 'CooldownManager.lua' },
+	{ 'Core.lua', 'SharedMedia.lua' }, { 'SharedMedia.lua', 'BarAppearance.lua' },
+	{ 'PlatynatorColors.lua', 'UnitFrames.lua' },
 	{ 'SquareAuraIcons.lua', 'TargetAuraStyle.lua' }, { 'ReminderStyle.lua', 'BarAppearanceSettings.lua' },
 	{ 'MonkResourceCastBar.lua', 'PlayerCastBar.lua' }, { 'RollTheBonesSound.lua', 'CooldownManager.lua' },
 }) do assert(seen[pair[1]] and seen[pair[2]] and seen[pair[1]] < seen[pair[2]], 'Incorrect constructor dependency order') end
 assert(not seen['ManaTeaBar.lua'], 'Retired Mana Tea module remains in package')
+assert(not seen['HealthBar.lua'], 'Retired HP overlay remains in package')
+assert(not seen['BetterBlizzPlatesCompat.lua'], 'Retired BBP cast-color override remains in package')
 for _, path in ipairs({ 'Smooth.tga', 'Soft.tga', 'Dim.tga' }) do
 	local content = Read(path)
 	assert(#content == 18 + 256 * 32 * 4 and content:byte(3) == 2 and content:byte(17) == 32,
@@ -29,4 +33,4 @@ for volume = 10, 100, 10 do
 	assert(Read('Sounds/rtb-cash-register-' .. volume .. '.ogg'):sub(1, 4) == 'OggS', 'Missing/invalid RTB volume asset')
 end
 assert(Read('Sounds/README.md'):find('CC0 1.0', 1, true) and #Read('ASSETS.md') > 0 and #Read('LICENSE') > 0)
-print('PASS release manifest: ' .. count .. ' runtime modules, load order, no retired Mana Tea, three generated textures, ten sound levels and license documentation')
+print('PASS release manifest: ' .. count .. ' runtime modules, load order, three generated textures, ten RTB levels and license documentation')

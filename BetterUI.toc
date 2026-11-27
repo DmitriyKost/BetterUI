@@ -6,12 +6,15 @@
 ## IconTexture: Interface\AddOns\BetterUI\Keg_Icon
 ## SavedVariables: BetterUIDB
 ## SavedVariablesPerCharacter: BetterUICharDB
+## OptionalDeps: LibSharedMedia-3.0
 ## X-BetterUI-Character-Settings: 1
 
 Core.lua
+SharedMedia.lua
 BarAppearance.lua
 EditModeStyle.lua
 SquareCooldownIcons.lua
+ChargeCountText.lua
 CooldownRowAlignment.lua
 ConfigSharing.lua
 ConfigSharingUI.lua
@@ -29,20 +32,31 @@ EnergyResourceLayout.lua
 BladeFlurryBar.lua
 BlackOxStatueRemoval.lua
 ReminderStyle.lua
+BleedPrediction.lua
+BleedCoverageIcons.lua
+AssassinationEnemyCounter.lua
 BarAppearanceSettings.lua
 RoguePoisonReminder.lua
+EncounterPoisonReminder.lua
+EncounterPoisonSettings.lua
 DungeonPreparation.lua
 TalentReminders.lua
 TalentRemindersUI.lua
-HealthBar.lua
+PlatynatorColors.lua
 UnitFrames.lua
 PartyDefensives.lua
 PartyOffensives.lua
 PlayerAuraBlacklist.lua
 PlayerAuraTooltip.lua
 SocialFriends.lua
+ChatCopy.lua
 ChatStyle.lua
+WhisperAlerts.lua
+SkyridingHUD.lua
+MouseoverFrames.lua
+MouseoverFramesUI.lua
 Performance.lua
+PullCountdown.lua
 SpellHistory.lua
 MonkResourceCastBar.lua
 PlayerCastBar.lua
@@ -60,5 +74,6 @@ MythicPlusTweaks.lua
 ObjectiveTracker.lua
 RollTheBonesSound.lua
 CooldownManager.lua
+CustomUtilityPotionAura.lua
+TricksOfTheTrade.lua
 CustomUtility.lua
-BetterBlizzPlatesCompat.lua

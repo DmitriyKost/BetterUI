@@ -1,6 +1,8 @@
 local root = (arg[1] or ".") .. "/"
-local function Case(selected, blackBorders)
+local function Case(selected, blackBorders, cropPercent)
 	local objects, callbacks, combat, reloads, reads, hooks = {}, {}, false, 0, 0, 0
+	local poolScans = 0
+	local secret, secretAlpha, chargeData = {}, {}, {}
 	local function Object(parent)
 		local o = { parent = parent, constructing = parent and parent.constructing, masks = {}, regions = {}, events = {}, shown = true, coords = { 0, 1, 0, 1 } }
 		objects[#objects + 1] = o
@@ -41,6 +43,7 @@ local function Case(selected, blackBorders)
 		function o:SetTexCoord(...) assert(not self.forbidden); self.coords = { ... } end
 		function o:SetAllPoints(target) self.allPoints = target end
 		function o:SetSwipeTexture(value) self.swipe = value end
+		function o:SetSwipeColor(...) self.swipeColor = { ... } end
 		function o:SetDrawSwipe(value) self.drawSwipe = value end
 		function o:SetEdgeTexture(value, r, g, b, a) self.edge, self.edgeAlpha = value, a end
 		function o:GetNumPoints() return #(self.points or {}) end
@@ -78,7 +81,17 @@ local function Case(selected, blackBorders)
 	local env = setmetatable({
 		CreateFrame = function(_, _, parent) assert(not combat or parent and parent.constructing); local frame = Object(parent); frame.createdFrame = true; return frame end,
 		InCombatLockdown = function() return combat end,
-		issecretvalue = function() return false end,
+		issecretvalue = function(value) return value == secret or value == secretAlpha end,
+		C_Spell = { GetSpellCharges = function(id) assert(id == 11); return chargeData end },
+		Enum = { LuaCurveType = { Step = 1 } },
+		C_CurveUtil = { CreateCurve = function()
+			error('Numeric curve evaluation is not secret-safe in addon execution')
+		end,
+		EvaluateColorValueFromBoolean = function(value, yes, no)
+			assert(yes == .7 and no == .5)
+			if value == secret then return secretAlpha end
+			return value and yes or no
+		end },
 		C_Timer = { After = function(_, fn) callbacks[#callbacks + 1] = fn end },
 		ReloadUI = function() reloads = reloads + 1 end,
 		ActionButtonSpellAlertManager = { ShowAlert = function(_, item)
@@ -95,10 +108,14 @@ local function Case(selected, blackBorders)
 		native[index] = { item = item, owner = owner, trim = trim, other = other, inset = index == 4 and 1.5 or 2 }
 		env[name] = { GetAdditionalPaddingOffset = function() return offset end,
 			OnAcquireItemFrame = function() end, itemFramePool = { EnumerateActive = function()
+			poolScans = poolScans + 1
 			local done; return function() if not done then done = true; return item end end
 		end } }
 		item.parent = env[name]
 		if index < 3 then
+			item.spell, item.cooldownID = 11, index
+			function item:GetBaseSpellID() return self.spell end
+			function item:GetCooldownID() return self.cooldownID end
 			item.OutOfRange = other
 			other.alpha, other.shown = .5, index == 2
 			item.Cooldown, item.CooldownFlash = Object(item), Object(item)
@@ -116,9 +133,17 @@ local function Case(selected, blackBorders)
 			item.SpellActivationAlert[key] = Object(item.SpellActivationAlert)
 		end
 	end
-	local ns = { DB = { squareCooldownIcons = selected, squareCooldownIconBorders = blackBorders }, Features = {} }
+	local ns = { DB = { squareCooldownIcons = selected, squareCooldownIconBorders = blackBorders, iconArtworkCrop = cropPercent }, Features = {} }
+	local appearance = assert(loadfile(root .. 'BarAppearance.lua')); setfenv(appearance, env); appearance('BetterUI', ns)
+	local crop = (cropPercent or 8) / 100
 	local chunk = assert(loadfile(root .. 'SquareCooldownIcons.lua')); setfenv(chunk, env); chunk('BetterUI', ns)
 	local feature = ns.CooldownIconStyle; local driver = objects[#objects]
+	assert(feature:GetChargeSwipeAlpha(nil) == .7)
+	assert(feature:GetChargeSwipeAlpha({ maxCharges = 1, currentCharges = 1 }) == .7)
+	assert(feature:GetChargeSwipeAlpha({ maxCharges = 2, currentCharges = 0 }) == .7)
+	assert(feature:GetChargeSwipeAlpha({ maxCharges = 2, currentCharges = 1 }) == .5)
+	assert(feature:GetChargeSwipeAlpha({ maxCharges = 2, currentCharges = secret }) == .7)
+	assert(feature:GetChargeSwipeAlpha({ maxCharges = 2, currentCharges = secret }, .7, secret) == secretAlpha)
 	local function Drain()
 		for _ = 1, 5 do
 			if #callbacks == 0 then return end
@@ -143,6 +168,35 @@ local function Case(selected, blackBorders)
 		return
 	end
 	feature:Enable(); Drain()
+	local beforeScans, beforeReads = poolScans, reads
+	for _ = 1, 20 do native[1].owner.Icon:SetTexCoord(0, 1, 0, 1); Drain() end
+	assert(poolScans == beforeScans, 'One icon cosmetic change rescans all four CDM pools')
+	assert(reads - beforeReads == 20, 'Targeted icon repair restyles unrelated native icons')
+	chargeData.maxCharges, chargeData.currentCharges = 2, 1
+	local chargeCooldown = native[1].item.Cooldown
+	chargeCooldown:SetSwipeColor(0, 0, 0, .7)
+	assert(chargeCooldown.swipeColor[4] == .5, 'Usable charge sweep is not the requested visible 50% shading')
+	chargeData.currentCharges = 0
+	chargeCooldown:SetSwipeColor(0, 0, 0, .7)
+	assert(chargeCooldown.swipeColor[4] == .7, 'Zero charges incorrectly use the faint swipe')
+	chargeData.currentCharges = secret
+	native[1].item.spell = secret
+	chargeCooldown:SetSwipeColor(0, 0, 0, .7)
+	assert(chargeCooldown.swipeColor[4] == .7, 'Private numeric count was used without a safe boolean predicate')
+	chargeCooldown:SetDrawSwipe(false)
+	assert(chargeCooldown.swipeColor[4] == .5, 'Native usable-charge state did not select a visible light swipe')
+	chargeCooldown:SetDrawSwipe(secret)
+	assert(chargeCooldown.swipeColor[4] == secretAlpha, 'Native secret charge-state boolean was not forwarded safely')
+	chargeCooldown:SetDrawSwipe(true)
+	assert(chargeCooldown.swipeColor[4] == .7, 'Native zero-charge state did not restore dark shading')
+	native[1].item.cooldownID = 999
+	chargeCooldown:SetSwipeColor(0, 0, 0, .7)
+	assert(chargeCooldown.swipeColor[4] == .7, 'Recycled private icon reused another spell charge state')
+	native[1].item.spell, native[1].item.cooldownID = 11, 1
+	chargeCooldown:SetSwipeColor(1, .82, .15, .55)
+	chargeCooldown:SetDrawSwipe(true)
+	assert(chargeCooldown.swipeColor[1] == 1 and chargeCooldown.swipeColor[4] == .55, 'Charge shading modified a colored aura sweep')
+	chargeData = {}
 	assert(native[1].item.SpellActivationAlert.ProcStartFlipbook.texture == nil)
 	assert(native[1].item.SpellActivationAlert.ProcAltGlow.texture == nil)
 	env.ActionButtonSpellAlertManager:ShowAlert(native[1].item)
@@ -154,7 +208,7 @@ local function Case(selected, blackBorders)
 	assert(actionButton.SpellActivationAlert.ProcLoopFlipbook.texture == 'native-round-flipbook',
 		'CDM square glows leaked into action bars')
 	for _, state in ipairs(native) do
-		assert(#state.owner.Icon.masks == 0 and state.owner.Icon.coords[1] == .08 and state.owner.Icon.coords[2] == .92)
+		assert(#state.owner.Icon.masks == 0 and state.owner.Icon.coords[1] == crop and state.owner.Icon.coords[2] == 1 - crop)
 		assert(not state.trim.shown and state.other.shown == state.rangeShown, 'Changed native range visibility')
 		if state.item.OutOfRange then
 			assert(state.other.color[1] == 0 and state.other.color[2] == 0 and state.other.color[3] == 0)
@@ -209,17 +263,17 @@ local function Case(selected, blackBorders)
 	-- Native coordinate changes are observed, not methods replaced by addon
 	-- code. Coalesced reapplication restores the crop without recursion.
 	native[1].owner.Icon:SetTexCoord(0, 1, 0, 1); Drain()
-	assert(native[1].owner.Icon.coords[1] == .08)
+	assert(native[1].owner.Icon.coords[1] == crop)
 	combat = true; local priorReads = reads
 	native[1].owner.Icon:SetTexCoord(0, 1, 0, 1)
 	env.EssentialCooldownViewer:OnAcquireItemFrame()
 	assert(#callbacks == 0 and reads == priorReads and #objects == count)
 	combat = false; driver.callback(driver, 'PLAYER_REGEN_ENABLED'); Drain()
-	assert(native[1].owner.Icon.coords[1] == .08)
+	assert(native[1].owner.Icon.coords[1] == crop)
 	local parent, icon, overlay = Object(), Object(), Object()
 	local mask = Object(); icon.masks = { mask }
 	feature:StyleOwned(parent, icon, mask, overlay)
-	assert(#icon.masks == 0 and icon.coords[1] == .08 and not overlay.shown)
+	assert(#icon.masks == 0 and icon.coords[1] == crop and not overlay.shown)
 	assert(icon.points[1][4] == 1.5 and icon.points[2][4] == -1.5, 'Custom Utility/addon trackers use a different artwork footprint')
 	local cooldown = Object(parent)
 	local timer = Object(cooldown)
@@ -235,6 +289,14 @@ local function Case(selected, blackBorders)
 	cooldown.forbidden = true
 	feature:StyleCooldown(cooldown, parent) -- Exported aura cooldowns are untouched.
 	if blackBorders then
+		local potion, potionIcon = Object(), Object()
+		feature:StyleOwned(potion, potionIcon, nil, nil, 2, true, 24)
+		local raised
+		for _, object in ipairs(objects) do
+			if object.createdFrame and object.parent == potion then raised = object end
+		end
+		assert(raised and raised:GetFrameLevel() == potion:GetFrameLevel() + 24,
+			'Owned potion border cannot clear the higher cross-aura duration sweep')
 		for _, scale in ipairs({ .64, .85, 1, 1.7 }) do
 			parent.scale = scale
 			feature:StyleOwned(parent, icon, nil, overlay)
@@ -300,4 +362,5 @@ local function Case(selected, blackBorders)
 	assert(reloads == 1 and not next(driver.events), 'Style change must rebuild UI rather than restore exported art live')
 end
 Case(false, false); Case(true, false); Case(true, true)
+Case(true, true, 0); Case(true, true, 12)
 print('PASS square icons: inset footprint retains visual padding; optional inset black borders; four viewers and owned icons; disabled/pool/combat/ownership and reload restoration')

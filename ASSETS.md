@@ -16,6 +16,9 @@ gradient with a broad upper highlight, darker lower edge, and full opacity.
 `Soft.tga` and `Dim.tga` are original variants from the same generator. Soft
 uses a lower-contrast gradient; Dim uses a darker, low-contrast gradient.
 All three textures and the generator use BetterUI's Beer-Ware license.
+`SharedMedia.lua` registers the original `Smooth.tga` as **BetterUI Smooth**
+with LibSharedMedia-3.0 when that library is available, including a library
+loaded later by another addon. No other addon's texture selection is changed.
 
 Regenerate or verify from the repository root:
 

@@ -4,6 +4,7 @@ NS.Features.CooldownRowAlignment = Feature
 local driver = CreateFrame("Frame")
 local saved = setmetatable({}, { __mode = "k" })
 local hooked = setmetatable({}, { __mode = "k" })
+local hookedItems = setmetatable({}, { __mode = "k" })
 local pending, queued, applying
 local viewers = {
 	{ "EssentialCooldownViewer", "cooldownManagerCenterEssentialRows" },
@@ -42,6 +43,19 @@ end
 local function SetPoint(item, point)
 	item:ClearAllPoints(); item:SetPoint(unpack(point))
 end
+local function ObserveAnchors(item)
+	if hookedItems[item] then return end
+	hookedItems[item] = true
+	local function NativeWrite()
+		-- A fresh native point may equal our previous centered point after
+		-- pool reuse. Coordinate equality alone cannot identify its owner.
+		-- Invalidate only our external snapshot; never write during the hook.
+		if Feature._enabled and not applying then saved[item] = nil end
+	end
+	for _, method in ipairs({ "ClearAllPoints", "SetPoint" }) do
+		if item[method] then hooksecurefunc(item, method, NativeWrite) end
+	end
+end
 local function Restore(viewer)
 	for item, state in pairs(saved) do
 		if not viewer or state.viewer == viewer then
@@ -73,6 +87,7 @@ local function Apply(viewer, key)
 		-- CDM icons are normally unprotected and can follow native relayouts
 		-- in combat. Preflight the whole grid before making any corrections.
 		if not CanMove(item) then pending = true; return end
+		ObserveAnchors(item)
 		local point = Point(item)
 		if not point then return end
 		local state = saved[item]
@@ -156,6 +171,9 @@ function Feature:Enable()
 	self._enabled = true
 	driver:RegisterEvent("ADDON_LOADED"); driver:RegisterEvent("PLAYER_ENTERING_WORLD"); driver:RegisterEvent("PLAYER_REGEN_ENABLED")
 	Queue()
+end
+if NS.RegisterPerformanceProbe then
+	NS.RegisterPerformanceProbe("CDM row alignment", function() return Apply end, function(fn) Apply = fn end)
 end
 function Feature:Disable()
 	if not self._enabled then return end

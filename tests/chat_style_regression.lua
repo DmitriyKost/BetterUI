@@ -7,7 +7,7 @@ local function Object()
 	function object:GetAlpha() return self.alpha end
 	function object:SetAlpha(alpha) self.alpha = alpha end
 	function object:CreateTexture() local texture = Object(); texture.parent = self; objects[#objects + 1] = texture; return texture end
-	function object:CreateFontString() local label = Object(); label.parent = self; objects[#objects + 1] = label; return label end
+	function object:CreateFontString() local label = Object(); label.isFontString = true; label.parent = self; objects[#objects + 1] = label; return label end
 	function object:GetFrameLevel() return self.level or 5 end
 	function object:SetFrameLevel(value) self.level = value end
 	function object:GetFrameStrata() return self.strata or "LOW" end
@@ -54,7 +54,10 @@ local function Object()
 	function object:SetJustifyV(value) self.vertical = value end
 	function object:SetFont(file, height, flags) self.file, self.fontHeight, self.flags = file, height, flags end
 	function object:GetTextColor() return unpack(self.textColor) end
-	function object:SetTextColor(...) self.textColor = { ... } end
+	function object:SetTextColor(...)
+		self.textColor = { ... }
+		if self.isFontString and self.textColor[4] then self.alpha = self.textColor[4] end
+	end
 	function object:IsIgnoringParentAlpha() return self.ignoreAlpha or false end
 	function object:SetIgnoreParentAlpha(value) self.ignoreAlpha = value end
 	return object
@@ -179,6 +182,17 @@ assert(headerLayer.strata == "MEDIUM" and label.parent.strata == "MEDIUM"
 env.GENERAL_CHAT_DOCK:SetAlpha(0.1)
 assert(headerLayer:GetEffectiveAlpha() == 1 and label.parent:GetEffectiveAlpha() == 1,
 	"Native dock attenuation affects independent header layer")
+local headerFont = label.fontHeight
+feature:SetHoverOpacity(0)
+assert(headerLayer.alpha == 0 and label.fontHeight == headerFont, 'Hover fade rebuilt or restyled chat labels')
+assert(label:GetEffectiveAlpha() == 0, 'Ignore-parent-alpha tab label remained visible after hover fade')
+feature:Apply() -- Native startup/docking styling after the fade has settled.
+assert(label:GetEffectiveAlpha() == 0, 'Late startup tab color reset made settled hidden chat visible')
+feature:SetHoverOpacity(.4)
+assert(headerLayer.alpha == .4)
+assert(label:GetEffectiveAlpha() == .4, 'Tab opacity compounded instead of following hover directly')
+feature:SetHoverOpacity(1)
+assert(headerLayer:GetEffectiveAlpha() == 1)
 env.GENERAL_CHAT_DOCK:Hide()
 assert(not headerLayer.shown, "Independent header ignores native container visibility")
 env.GENERAL_CHAT_DOCK:Show()
@@ -432,7 +446,7 @@ local uiEnv = setmetatable({
 			menuChoices[#menuChoices + 1] = { name = name, selected = selected, choose = choose }
 		end })
 	end },
-	SECTION_HEADER_HEIGHT = 24, SECTION_CONTENT_OFFSET = 28, SECTION_SPACING = 8,
+	SECTION_HEADER_HEIGHT = 24, SECTION_CONTENT_OFFSET = 28, SECTION_SPACING = 8, SECTION_SPECS = {},
 	LEGACY_SECTION_KEYS = {}, BetterUIDB = saved, ADDON_NAME = "BetterUI", NS = ns,
 	CreateCheckbox = function(_, _, _, key, _, _, changed)
 		assert(panel._buiSections and panel._buiRefreshSectionLayout, "Section was constructed before panel layout initialization")

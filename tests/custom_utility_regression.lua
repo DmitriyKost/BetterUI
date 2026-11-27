@@ -29,6 +29,7 @@ local function Object(parent)
 		self.alpha = value == secret and secret or (value and (whenTrue or 1) or (whenFalse or 0))
 	end
 	function o:SetDesaturated(value) self.desaturated = value end
+	function o:SetSwipeColor(...) self.swipeColor = { ... } end
 	function o:GetFrameLevel() return self.level end
 	function o:SetFrameLevel(level) self.level = level end
 	function o:EnableMouse(value) self.mouse = value end
@@ -96,6 +97,11 @@ local scrollVisibilityPasses = 0
 local requested, requests = {}, 0
 local ns = { DB = { enableCustomUtility = false, customUtilityLocked = false,
 	customUtilityLeftColumns = 2, customUtilityGroups = {} }, Features = {} }
+local potionLayers, potionApplications = {}, 0
+ns.CustomUtilityPotionAura = {
+	Apply = function(_, slot) potionLayers[slot] = slot.entry ~= nil; potionApplications = potionApplications + 1 end,
+	Stop = function(_, slot) potionLayers[slot] = nil end,
+}
 ns.Features.DungeonPreparation = { GetBagItems = function() bagScans = bagScans + 1; return { { id = 100, name = "Potion", icon = 1000, count = 3 } } end }
 local env = setmetatable({
 	CreateFrame = function(kind, _, parent, template)
@@ -156,8 +162,8 @@ local function Load(name) local chunk = assert(loadfile(root .. name)); setfenv(
 local squareMode = arg[2] == "square"
 if squareMode then
 	ns.DB.squareCooldownIcons, ns.DB.squareCooldownIconBorders = true, true
-	Load("SquareCooldownIcons.lua")
 end
+Load("SquareCooldownIcons.lua")
 Load("ReminderStyle.lua"); Load("CustomUtility.lua")
 local feature = ns.Features.CustomUtility
 local driver = objects[#objects]
@@ -249,6 +255,14 @@ assert(potion.glowHost.alpha == 0, "Combat-locked consumable falsely glows ready
 itemCooldowns[100] = { secret, secret, true }
 driver.scripts.OnEvent(driver, "BAG_UPDATE_COOLDOWN"); Drain()
 assert(potion.glowHost.alpha == 0 and potion.cooldown.duration == 0)
+normal[99999] = Duration(true)
+env.C_Spell.GetOverrideSpell = function(id) return id == 11 and 99999 or id end
+driver.scripts.OnEvent(driver, "SPELL_UPDATE_COOLDOWN"); Drain()
+assert(spell.cooldown.durationObject == normal[99999], 'Spell cooldown used inactive base ID instead of its current override')
+env.C_Spell.GetOverrideSpell = function() return secret end
+driver.scripts.OnEvent(driver, "SPELL_UPDATE_COOLDOWN"); Drain()
+assert(spell.cooldown.durationObject == normal[11], 'Private override was inspected or replaced a usable base query')
+env.C_Spell.GetOverrideSpell = nil
 charges[11] = { currentCharges = secret, maxCharges = 2 }; recharge[11] = Duration(false)
 driver.scripts.OnEvent(driver, "SPELL_UPDATE_CHARGES"); Drain()
 assert(spell.count.text == secret and spell.cooldown.durationObject == recharge[11] and spell.glowHost.alpha == 0)
@@ -256,6 +270,8 @@ charges[11].currentCharges = 1; normal[11] = Duration(false)
 driver.scripts.OnEvent(driver, "SPELL_UPDATE_CHARGES"); Drain()
 assert(spell.glowHost.alpha == 1, "Usable charge did not glow while the next charge recharges")
 assert(spell.count.text == 1, 'One remaining charge out of two was incorrectly hidden')
+assert(spell.cooldown.swipeColor[4] == .5 and not spell.icon.desaturated,
+	'Usable charge still has a dark recharge swipe or gray icon')
 charges[11].maxCharges = 1
 driver.scripts.OnEvent(driver, 'SPELL_UPDATE_CHARGES'); Drain()
 assert(spell.count.text == '', 'Single-use bookkeeping charge leaked as a stack label')
@@ -568,6 +584,8 @@ feature:SetGroupLayout(liveGroup, { enabled = true }); assert(feature.groups[liv
 feature:RemoveEntry(liveGroup, 1); assert(feature:RemoveGroup(liveGroup))
 assert(not feature.groups[liveGroup].host.shown, "Removed dynamic group left a live display")
 ns.DB.enableCustomUtility = false; feature:RefreshSettings()
+assert(potionApplications > 0, 'Custom Utility never bound its native potion layer')
+for _, enabled in pairs(potionLayers) do assert(not enabled, 'Disable left a native potion subscription active') end
 ns.DB.customUtilityGroups = { left = { entries = { { kind = "category", id = 30, glow = "brief", pulse = true } } }, right = { entries = {} } }
 ns.DB.customUtilityGroupOrder = { "left", "right" }; ns.DB.enableCustomUtility = true
 categorySources[30] = 12; feature:RefreshSettings()

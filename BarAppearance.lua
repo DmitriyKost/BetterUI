@@ -2,6 +2,12 @@
 local _, NS = ...
 local Appearance = {}
 NS.BarAppearance = Appearance
+function Appearance:IconCrop(percent)
+	if percent == nil then percent = (NS.DB or BetterUIDB or {}).iconArtworkCrop end
+	if (issecretvalue and issecretvalue(percent)) or type(percent) ~= "number" or percent ~= percent
+		or percent == math.huge or percent == -math.huge then percent = 8 end
+	return math.floor(math.max(0, math.min(12, percent)) + .5) / 100
+end
 local assets = {
 	flat = "Interface\\Buttons\\WHITE8X8",
 	smooth = "Interface\\AddOns\\BetterUI\\Smooth.tga",
@@ -17,6 +23,7 @@ Appearance.Colors = {
 	{ key = "ROGUE_COMBO_POINTS", name = "Rogue: Combo Points", color = { .82, .06, .08 } },
 	{ key = "ROGUE_CHARGED_POINTS", name = "Rogue: Supercharged points", color = { .08, .42, .9 } },
 	{ key = "ROGUE_BLADE_FLURRY", name = "Rogue: Blade Flurry", color = { .90, .38, .08 } },
+	{ key = "ROGUE_ENVENOM", name = "Rogue: Envenom", color = { .22, .65, .12 } },
 	{ key = "DRUID_COMBO_POINTS", name = "Druid: Combo Points", color = { .82, .06, .08 } },
 	{ key = "MONK_CHI", name = "Monk: Chi", color = { .07, .58, .62 } },
 	{ key = "MONK_STAGGER_GREEN", name = "Monk: Light Stagger", color = { .22, .55, .22 } },
@@ -28,6 +35,7 @@ Appearance.Colors = {
 	{ key = "DEATHKNIGHT_RUNES", name = "Death Knight: Runes", color = { .25, .65, .85 } },
 	{ key = "EVOKER_ESSENCE", name = "Evoker: Essence", color = { .2, .7, .55 } },
 	{ key = "SHAMAN_MAELSTROM_WEAPON", name = "Shaman: Maelstrom Weapon", color = { .12, .60, .85 } },
+	{ key = "SKYRIDING_VIGOR", name = "Skyriding: Vigor", color = { .75, .65, .12 } },
 }
 local colorKeys = {}
 for _, definition in ipairs(Appearance.Colors) do colorKeys[definition.key] = true end

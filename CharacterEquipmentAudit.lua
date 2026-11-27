@@ -443,7 +443,8 @@ local function UpdateSlot(slot, buttonName, unit)
 			local icon = button:CreateTexture(nil, "OVERLAY", nil, 7)
 			icon:SetSize(8, 8)
 			icon:SetPoint("CENTER", border)
-			icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+			local crop = NS.BarAppearance and NS.BarAppearance:IconCrop() or .08
+			icon:SetTexCoord(crop, 1 - crop, crop, 1 - crop)
 
 			socket = { border = border, icon = icon }
 			button._buiAuditSockets[index] = socket

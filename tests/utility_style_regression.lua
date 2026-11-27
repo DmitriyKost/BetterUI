@@ -104,7 +104,7 @@ visible, active = true, true
 charges = { currentCharges = 1, maxCharges = 2, cooldownStartTime = 1000, cooldownDuration = 600, chargeModRate = 1 }
 bres(anchor)
 assert(cr.host.shown and cr.count.text == 1 and not cr.icon.desaturated and cr.cooldown.cooldown[2] == 600)
-assert(cr.count.font == chargeFont and cr.count.parent.level > cr.cooldown.level,
+assert(cr.count.font == countdownFont and cr.count.parent.level > cr.cooldown.level,
 	'CR charge text font/layer does not match utility template')
 charges.currentCharges = 0
 bres(anchor)

@@ -67,7 +67,8 @@ function Feature:Style(button, icon, owned, cooldown, countText, durationText)
 	end
 	styling = true
 	for _, mask in ipairs(masks) do icon:RemoveMaskTexture(mask) end
-	icon:SetTexCoord(.08, .92, .08, .92)
+	local crop = NS.BarAppearance and NS.BarAppearance:IconCrop() or .08
+	icon:SetTexCoord(crop, 1 - crop, crop, 1 - crop)
 	local state = states[icon]
 	if not state then
 		state = { edges = {} }; states[icon] = state

@@ -121,6 +121,23 @@ local function Case(normalEnabled)
 			and shared.host.point[3] == 'BOTTOM' and shared.host.point[5] - shared.host.height == (id == 268 and -10.5 or -19),
 			'Brewmaster extra native Stagger row was not compensated, or WW was moved')
 	end
+	-- Mistweaver has no upper class-resource row. Keep Mana exactly where
+	-- it was, but close the unused slot between Mana and the cast bar.
+	spec = 270
+	db.enablePersonalResourceBars, db.personalResourcePower, db.personalResourceEnergyBelowSegments = true, true, true
+	feature:ApplyStyle()
+	assert(frame.point[2] == shared.host and frame.point[3] == 'BOTTOM' and frame.point[5] == shared.powerHeight + 4,
+		'Mistweaver still reserves a Chi/Stagger row between Mana and its cast bar')
+	local mwWrites = count
+	combat = true; feature:ApplyStyle(); assert(count == mwWrites, 'Mistweaver anchor changed during combat')
+	combat = false
+	prd.PowerBar = {}
+	db.personalResourceEnergyBelowSegments = false; feature:ApplyStyle()
+	assert(frame.point[2] == prd.PowerBar and frame.point[3] == 'TOP' and frame.point[5] == 4,
+		'Mistweaver without the bottom mirror does not follow native Mana')
+	spec = 269; feature:ApplyStyle()
+	assert(frame.point[2] == shared.host and frame.point[3] == 'TOP' and frame.point[5] == 4,
+		'Mistweaver compact positioning leaked into Windwalker')
 	-- The actual native height difference is the extra alternate row + padding.
 	-- Check rendered bottoms for each native vertical anchor, not just constant
 	-- mock heights/relative points (the earlier fixture missed this distinction).

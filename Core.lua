@@ -17,7 +17,34 @@ function NS.FireSettingChanged()
 	end
 end
 
+-- Temporary, opt-in diagnostics: registration alone never wraps live callbacks.
+NS.PerformanceProbes = {}
+NS.PerformanceProbeProviders = {}
+function NS.RegisterPerformanceProbe(name, get, set)
+	NS.PerformanceProbes[#NS.PerformanceProbes + 1] = { name = name, get = get, set = set }
+end
+function NS.RegisterPerformanceProbeProvider(provider)
+	NS.PerformanceProbeProviders[#NS.PerformanceProbeProviders + 1] = provider
+end
+
 local defaults = {
+	enableTricksOfTheTrade = false,
+	tricksWarningDungeons = true,
+	tricksWarningRaids = true,
+	tricksWarningArenas = false,
+	tricksWarningBattlegrounds = false,
+	enableMouseoverFrames = false,
+	mouseoverFrameRules = {},
+	mouseoverFrameGroups = {},
+	enableWhisperAlerts = false,
+	whisperAlertPlaySound = true,
+	whisperAlertVisual = true,
+	whisperAlertSoundChoice = 1,
+	enableSkyridingHUD = false,
+	skyridingHUDLocked = true,
+	skyridingHUDSecondWind = true,
+	skyridingHUDWidth = 200,
+	skyridingHUDHeight = 12,
 	enablePartyDefensives = false,
 	partyDefensiveDisabledSpells = {},
 	partyDefensiveExtraSpells = {},
@@ -42,6 +69,11 @@ local defaults = {
 	partyOffensiveOffsetY = 0,
 	enableStaggerBar = false,
 	enableBladeFlurryBar = false,
+	enableEnvenomBar = false,
+	enableAssassinationEnemyCounter = false,
+	envenomBarHeight = 10,
+	envenomBarFontSize = 12,
+	envenomBarTextAlignment = "RIGHT",
 	monkResourceCastBar = false,
 	monkResourceCastBarHeight = 10,
 	monkResourceCastBarFontSize = 12,
@@ -71,9 +103,9 @@ local defaults = {
 	personalResourceHealthShowPercent = false,
 	personalResourcePowerShowValue = true,
 	personalResourcePowerShowPercent = false,
-	enableHealthBar = false,
 	enableUnitFrames = false,
 	barTextureStyle = "default",
+	iconArtworkCrop = 8,
 	barResourceColors = {},
 	hideStanceBar = false,
 	unitFramesPartyTextMode = "name",
@@ -119,6 +151,10 @@ local defaults = {
 	dungeonPrepSlots = {},
 
 	enablePerformanceMonitor = false,
+	enablePullCountdown = false,
+	pullCountdownTimeline = true,
+	pullCountdownFontSize = 32,
+	pullCountdownLocked = true,
 	enablePlayerCastBar = false,
 	editModeHighlightOpacity = 100,
 	playerCastBarWidth = 240,
@@ -147,6 +183,7 @@ local defaults = {
 	cooldownManagerCenterUtilityRows = false,
 	cooldownManagerCenterBuffRows = false,
 	cooldownManagerOpportunityGlow = false,
+	cooldownManagerAncientArtsGlow = false,
 	cooldownManagerRTBTripleSound = false,
 	cooldownManagerRTBJackpotSound = false,
 	cooldownManagerRTBSoundVolume = 100,
@@ -185,6 +222,11 @@ local defaults = {
 	perfShowFPS = true,
 	perfShowHomeMS = true,
 	perfShowWorldMS = false,
+	perfShowTime = false,
+	perfSegmentOrder = { "fps", "home", "world", "time" },
+	perfFontSizes = {},
+	perfSegmentSpacing = 8,
+	perfPadding = 2,
 
 	perfLocked = false,
 	perfFontSize = 12,
@@ -235,8 +277,11 @@ local function InitializeSegmentedResourceAppearance(db)
 end
 
 local CHARACTER_ENABLE_KEYS = {
+	enableTricksOfTheTrade = true,
 	enableStaggerBar = true, enableChiBar = true, enableComboPointBar = true,
 	enableBladeFlurryBar = true,
+	enableEnvenomBar = true,
+	enableAssassinationEnemyCounter = true,
 	monkResourceCastBar = true,
 	enableMaelstromWeaponBar = true,
 	enableClassResourceBar = true, enablePersonalResourceBars = true,
@@ -248,10 +293,13 @@ local CHARACTER_ENABLE_KEYS = {
 	enableTalentReminders = true,
 }
 local CHARACTER_PREFIXES = {
+	"tricksWarning",
 	"staggerBar", "chiBar", "comboPointBar", "classResourceBar", "segmentedResourceBar",
 	"personalResource", "cooldownManager", "generalUtility", "spellHistory", "roguePoison", "totemFrame",
 	"dungeonPrep",
 	"bladeFlurryBar",
+	"envenomBar",
+	"assassinationEnemyCounter",
 	"monkResourceCastBar",
 	"customUtility",
 	"talentReminder",
@@ -435,6 +483,22 @@ f:SetScript("OnEvent", function(_, event, addon)
 	RemoveRetiredTea(_G.BetterUIDB)
 	RemoveRetiredTea(_G.BetterUIDB.characterDefaults)
 	RemoveRetiredTea(_G.BetterUICharDB)
+	for _, settings in ipairs({ _G.BetterUIDB, _G.BetterUIDB.characterDefaults or {}, _G.BetterUICharDB or {} }) do
+		for _, key in ipairs({ "pullCountdownStartSound", "roguePoisonProfiles", "enableAceProcSound", "aceProcSoundVolume", "assassinationEnemyCounterDetails", "assassinationEnemyCounterLocked",
+			"enableHealthBar", "assassinationEnemyCounterPosition", "assassinationEnemyCounterWorldTest",
+			"enableAssassinationWeaponReminder", "assassinationWeaponReminderLocked", "assassinationWeaponReminderPosition" }) do rawset(settings, key, nil) end
+	end
+	-- Discard settings from the retired local Shadow Techniques bar trial.
+	for _, settings in ipairs({ _G.BetterUIDB, _G.BetterUIDB.characterDefaults or {}, _G.BetterUICharDB or {} }) do
+		if type(settings) == "table" then
+			rawset(settings, "enableShadowTechniquesBar", nil)
+			rawset(settings, "shadowTechniquesBarFontSize", nil)
+			local colors = rawget(settings, "barResourceColors")
+			if type(colors) == "table" then
+				colors.ROGUE_SHADOW_TECHNIQUES, colors.ROGUE_SHADOW_TECHNIQUES_OVERFLOW = nil, nil
+			end
+		end
+	end
 	InitializeCharacterSettings(_G.BetterUIDB)
 	_G.BetterUIDB.playerCastBarDisableGlowAnimations = nil
 	-- Retired standalone CDM tracker; leave native aura tracking untouched.
@@ -492,6 +556,10 @@ function NS.ApplySettings()
 
 	ApplyFeature("StaggerBar", db.enableStaggerBar)
 	ApplyFeature("BladeFlurryBar", db.enableBladeFlurryBar)
+	ApplyFeature("EnvenomBar", db.enableEnvenomBar)
+	ApplyFeature("AssassinationEnemyCounter", db.enableAssassinationEnemyCounter)
+	ApplyFeature("EncounterPoisonReminder", db.enableEncounterPoisonReminder)
+	ApplyFeature("TricksOfTheTrade", db.enableTricksOfTheTrade)
 	ApplyFeature("MaelstromWeaponBar", db.enableMaelstromWeaponBar)
 	ApplyFeature("ChiBar", db.enableChiBar)
 	ApplyFeature("ComboPointBar", db.enableComboPointBar)
@@ -499,12 +567,15 @@ function NS.ApplySettings()
 	ApplyFeature("PersonalResourceBars", db.enablePersonalResourceBars)
 	ApplyFeature("EnergyResourceLayout", db.enablePersonalResourceBars and db.personalResourceEnergyBelowSegments)
 	ApplyFeature("StanceBarHider", db.hideStanceBar)
-	ApplyFeature("HealthBar", db.enableHealthBar)
 	ApplyFeature("UnitFrames", db.enableUnitFrames)
 	ApplyFeature("PartyDefensives", db.enablePartyDefensives)
 	ApplyFeature("PartyOffensives", db.enablePartyOffensives)
 	ApplyFeature("PlayerAuraBlacklist", db.enablePlayerAuraBlacklist)
 	ApplyFeature("ChatStyle", db.enableChatStyle)
+	ApplyFeature("ChargeCountText", db.enableCooldownManager or db.squareCooldownIcons)
+	ApplyFeature("WhisperAlerts", db.enableWhisperAlerts)
+	ApplyFeature("SkyridingHUD", db.enableSkyridingHUD)
+	ApplyFeature("MouseoverFrames", db.enableMouseoverFrames)
 	ApplyFeature("PlayerAuraTooltip", db.enablePlayerAuraTooltip)
 	ApplyFeature("DungeonPreparation", db.enableDungeonPreparation)
 	ApplyFeature("TalentReminders", db.enableTalentReminders)
@@ -512,6 +583,7 @@ function NS.ApplySettings()
 	ApplyFeature("StatueKill", db.enableStatueKill)
 	ApplyFeature("RoguePoisonReminder", db.enableRoguePoisonReminder)
 	ApplyFeature("Performance", db.enablePerformanceMonitor)
+	ApplyFeature("PullCountdown", db.enablePullCountdown)
 	ApplyFeature("SpellHistory", db.enableSpellHistory)
 	ApplyFeature("PlayerCastBar", db.enablePlayerCastBar or (NS.IsMonkResourceCastBarEnabled and NS.IsMonkResourceCastBarEnabled()))
 	ApplyFeature("BossAbilities", db.enableBossAbilities)

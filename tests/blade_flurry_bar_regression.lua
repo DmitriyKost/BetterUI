@@ -1,7 +1,12 @@
 local root = (arg[1] or ".") .. "/"
 local customAppearance = arg[2] == 'appearance'
+local envenom = arg[2] == 'envenom' or arg[3] == 'envenom'
+local name, prefix = envenom and 'EnvenomBar' or 'BladeFlurryBar', envenom and 'envenomBar' or 'bladeFlurryBar'
+local activeSpec, otherSpec, aura = envenom and 259 or 260, envenom and 260 or 259, envenom and 32645 or 13877
+local colorKey = envenom and 'ROGUE_ENVENOM' or 'ROGUE_BLADE_FLURRY'
 local function Read(path) local f = assert(io.open(root .. path)); local s = f:read("*a"); f:close(); return s end
 local objects, callbacks, listeners, registry = {}, {}, {}, {}
+local drivers = {}
 local class, spec, combat, loaded = "ROGUE", 260, false, false
 local secret = {}
 local function Object(parent)
@@ -45,11 +50,15 @@ local function Object(parent)
 	end })
 end
 local requests, fontMembers = 0, {}
-local ns = { Features = {}, DB = { segmentedResourceBarWidth = 206, bladeFlurryBarHeight = 10 },
+local ns = { Features = {}, DB = { segmentedResourceBarWidth = 206, [prefix .. 'Height'] = 10 },
 	OnSettingChanged = function(callback) listeners[#listeners + 1] = callback end,
 	EnsurePersonalResourceDisplay = function(components) assert(next(components) == nil); requests = requests + 1; return true end }
 local env = setmetatable({
-	CreateFrame = function(_, _, parent) assert(not combat); return Object(parent) end,
+	CreateFrame = function(_, _, parent)
+		assert(not combat); local object = Object(parent)
+		if not parent then drivers[#drivers + 1] = object end
+		return object
+	end,
 	UnitClassBase = function() return class end,
 	GetSpecialization = function() return 2 end,
 	GetSpecializationInfo = function() return spec end,
@@ -64,7 +73,7 @@ local env = setmetatable({
 		return { GetFont = function() return alphabet .. ".ttf", 12, "" end }
 	end },
 	CreateFontFamily = function(name, definitions)
-		assert(name == "BetterUIBladeFlurryCountdownFont" and #definitions == 5)
+		assert((name == 'BetterUIEnvenomCountdownFont' or name == 'BetterUIBladeFlurryCountdownFont') and #definitions == 5)
 		for _, definition in ipairs(definitions) do assert(definition.height == 12 and definition.flags == "OUTLINE") end
 		return { GetFontObjectForAlphabet = function(_, alphabet)
 			local member = { size = 12 }
@@ -89,28 +98,29 @@ local env = setmetatable({
 local appearanceLoader = assert(loadfile(root .. 'BarAppearance.lua')); setfenv(appearanceLoader, env); appearanceLoader('BetterUI', ns)
 if customAppearance then
 	ns.DB.barTextureStyle = 'dim'
-	ns.DB.barResourceColors = { ROGUE_BLADE_FLURRY = { .25, .5, .75 } }
+	ns.DB.barResourceColors = { [colorKey] = { .25, .5, .75 } }
 end
 local fn = assert(loadstring(Read("BladeFlurryBar.lua"))); setfenv(fn, env); fn("BetterUI", ns)
-local feature, driver = ns.Features.BladeFlurryBar, objects[#objects]
+local feature, driver = ns.Features[name], drivers[envenom and 2 or 1]
+local function Changed() for _, listener in ipairs(listeners) do listener() end end
 local function Drain() local work = callbacks; callbacks = {}; for _, callback in ipairs(work) do callback() end end
 feature:Disable(); assert(not feature.host and not next(driver.events))
 class = "MAGE"; feature:Enable(); assert(not feature.host and not next(driver.events))
-class = "ROGUE"; spec = 259; feature:Enable(); assert(not feature.host)
-spec = 260; feature:RequestPrerequisites(); feature:Enable()
+class = "ROGUE"; spec = otherSpec; feature:Enable(); assert(not feature.host)
+spec = activeSpec; feature:RequestPrerequisites(); feature:Enable()
 local host, container = feature.host, feature.container
 assert(host.parent == env.PersonalResourceDisplayFrame and host.width == 206 and host.height == 10)
 assert(host.point[1] == "BOTTOM" and host.point[3] == "BOTTOM" and host.point[5] == 18,
 	'Blade Flurry fallback is not above the combo-point row')
 assert(container.enabled and container.unit == "player" and requests == 1)
-assert(container.slot.filter == "HELPFUL" and container.slot.options.candidateFilters.includeSpellIDs[13877])
+assert(container.slot.filter == "HELPFUL" and container.slot.options.candidateFilters.includeSpellIDs[aura])
 assert(container.button.barOptions.direction == 1)
 local format = container.button.durationOptions.textFormatter.rule
 assert(format.format == '%d' and format.step == 1 and format.rounding == 1, 'Countdown includes a seconds suffix or inspects duration in Lua')
 assert(container.button.durationText.point[1] == "RIGHT" and container.button.durationText.point[3] == "RIGHT"
 	and container.button.durationText.point[4] == -4, "Countdown is not inset inside the right edge")
-assert(container.button.durationBar.color[1] == (customAppearance and .25 or .90)
-	and container.button.durationBar.color[2] == (customAppearance and .5 or .38))
+assert(container.button.durationBar.color[1] == (customAppearance and .25 or envenom and .22 or .90)
+	and container.button.durationBar.color[2] == (customAppearance and .5 or envenom and .65 or .38))
 assert(container.button.durationBar.asset == (customAppearance and 'Interface\\AddOns\\BetterUI\\Dim.tga' or 'Interface\\Buttons\\WHITE8X8'),
 	'Fill choice was not applied before aura-renderer ownership transfer')
 local textLayer = container.button.durationText.parent
@@ -122,18 +132,18 @@ for _, child in ipairs(container.button.children) do assert(not child:IsVisible(
 container.button.shown = true
 container.button.durationBar.value, container.button.durationText.text = secret, secret
 local allocated = #objects
-ns.DB.segmentedResourceBarWidth, ns.DB.bladeFlurryBarHeight = 240, 14
-listeners[1](); assert(host.width == 240 and host.height == 14 and #objects == allocated)
-ns.DB.bladeFlurryBarFontSize, ns.DB.bladeFlurryBarHeight = 8, 6
-listeners[1](); assert(host.height == 6 and #objects == allocated)
+ns.DB.segmentedResourceBarWidth, ns.DB[prefix .. 'Height'] = 240, 14
+Changed(); assert(host.width == 240 and host.height == 14 and #objects == allocated)
+ns.DB[prefix .. 'FontSize'], ns.DB[prefix .. 'Height'] = 8, 6
+Changed(); assert(host.height == 6 and #objects == allocated)
 for _, member in ipairs(fontMembers) do assert(member.size == 8, 'Live font update missed an alphabet') end
 for _, alignment in ipairs({ 'LEFT', 'CENTER', 'RIGHT' }) do
-	ns.DB.bladeFlurryBarTextAlignment = alignment; listeners[1]()
+	ns.DB[prefix .. 'TextAlignment'] = alignment; Changed()
 	for _, member in ipairs(fontMembers) do assert(member.alignment == alignment, 'Live alignment did not update the addon-owned font') end
 end
 local points = Object()
 ns.GetSegmentedResourceDisplay = function() return points end
-listeners[1]()
+Changed()
 assert(host.point[1] == 'BOTTOM' and host.point[2] == points and host.point[3] == 'TOP' and host.point[5] == 4)
 -- The next size/layout refresh must still reuse existing native renderer art.
 allocated = #objects
@@ -141,8 +151,8 @@ assert(container.button.durationText.point[4] == -4, 'Font sizing moved the righ
 assert(container.button.durationText.text == secret and requests == 1)
 env.PersonalResourceDisplayFrame.shown = false; assert(not host:IsVisible())
 env.PersonalResourceDisplayFrame.shown = true
-combat = true; ns.DB.segmentedResourceBarWidth, ns.DB.bladeFlurryBarFontSize = 260, 18
-listeners[1](); assert(host.width == 240)
+combat = true; ns.DB.segmentedResourceBarWidth, ns.DB[prefix .. 'FontSize'] = 260, 18
+Changed(); assert(host.width == 240)
 for _, member in ipairs(fontMembers) do assert(member.size == 8) end
 combat = false; driver.event(driver, "PLAYER_REGEN_ENABLED"); assert(host.width == 260)
 for _, member in ipairs(fontMembers) do assert(member.size == 18) end
@@ -151,7 +161,7 @@ driver.event(driver, "PLAYER_SPECIALIZATION_CHANGED", "player")
 driver.event(driver, "ACTIVE_PLAYER_SPECIALIZATION_CHANGED")
 assert(host.alpha == 0 and #callbacks == 1)
 spec = 261; Drain(); assert(not host.shown and not container.enabled and container.unit == "player")
-driver.event(driver, "PLAYER_SPECIALIZATION_CHANGED", secret); spec = 260; Drain()
+driver.event(driver, "PLAYER_SPECIALIZATION_CHANGED", secret); spec = activeSpec; Drain()
 assert(host.shown and host.alpha == 1 and container.enabled and #objects == allocated)
 container.button.shown = false -- No Blade Flurry buff is present.
 registry['EditMode.Enter'](); Drain()
@@ -174,10 +184,22 @@ assert(not container.enabled and not host.shown and not next(driver.events))
 assert(registry['EditMode.Enter'] == nil and registry['EditMode.Exit'] == nil)
 feature:Enable(); driver.event(driver, "ACTIVE_PLAYER_SPECIALIZATION_CHANGED"); feature:Disable(); Drain()
 assert(not host.shown and not next(driver.events), "Queued callback revived disabled display")
-assert(Read("Core.lua"):find('ApplyFeature("BladeFlurryBar", db.enableBladeFlurryBar)', 1, true))
+-- Enable both saved options and switch specs: only the matching row survives.
+feature:Enable()
+local other = ns.Features[envenom and 'BladeFlurryBar' or 'EnvenomBar']
+other:Enable(); assert(not other.host, 'Inactive spec allocated its buff display')
+driver.event(driver, 'ACTIVE_PLAYER_SPECIALIZATION_CHANGED')
+local otherDriver = drivers[envenom and 1 or 2]
+otherDriver.event(otherDriver, 'ACTIVE_PLAYER_SPECIALIZATION_CHANGED')
+spec = otherSpec; Drain()
+assert(not host.shown and not container.enabled and other.host.shown and other.container.enabled,
+	'Both Rogue buff bars remained visible after changing specialization')
+assert(other.host.height == 10, 'One spec overwrote the other spec bar appearance')
+feature:Disable(); other:Disable()
+assert(Read("Core.lua"):find('ApplyFeature("' .. name .. '", db.enable' .. name .. ')', 1, true))
 assert(Read("Settings.lua"):find('"bladeFlurry", "Outlaw: Blade Flurry"', 1, true))
-assert(Read("Settings.lua"):find('"brewmaster", "bladeFlurry", "rogue"', 1, true), "Blade Flurry is absent from the category section order")
+assert(Read("Settings.lua"):find('"brewmaster", "bladeFlurry", "envenom", "assassinationCounter", "rogue"', 1, true), "Rogue bars are absent from the category section order")
 local toc = Read('BetterUI.toc')
 assert(toc:find('ClassResourceBars.lua', 1, true) < toc:find('EnergyResourceLayout.lua', 1, true)
 	and toc:find('EnergyResourceLayout.lua', 1, true) < toc:find('BladeFlurryBar.lua', 1, true))
-print("PASS Blade Flurry: native duration/presence, orange fill, combo width/position, forbidden renderer ownership, PRD visibility, spec isolation, combat deferral and cancellation")
+print("PASS " .. name .. ": native duration/presence, independent color/font/height, combo width/position, forbidden renderer ownership, PRD visibility, spec isolation, Edit Mode and combat cancellation")

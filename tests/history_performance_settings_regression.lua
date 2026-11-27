@@ -153,7 +153,7 @@ assert(not panel._buiGeneralUtilitySliders[1].enabled and not checks.generalUtil
 db.perfFontSize, db.spellHistoryIconSize = 18, 44
 panel._buiRefreshPerformanceEnabledState(); panel._buiRefreshSpellHistoryEnabledState()
 assert(calls.SpellHistory == 0 and calls.Performance == 0, 'Read-only control refresh applied runtime changes')
-assert(panel._buiPerfFontSlider.value == 18 and panel._buiSpellHistoryIconSize.value == 44)
+assert(panel._buiPerfSegmentRows.fps.slider.value == 18 and panel._buiSpellHistoryIconSize.value == 44)
 panel._buiPerfIntervalSlider:SetValue(0.83)
 assert(math.abs(db.perfUpdateInterval - 0.83) < 0.000001 and calls.Performance == 1 and calls.SpellHistory == 0)
 panel._buiSpellHistoryQueueSize:SetValue(7)
@@ -194,6 +194,26 @@ perf:RefreshSettings()
 assert(timers[2].cancelled and not perf._ticker)
 db.enablePerformanceMonitor = false; perf:RefreshSettings()
 assert(not perf.frame.shown)
+-- Bind the real segment runtime to the actual settings controls: per-row
+-- size/order edits must stay targeted and late hidden/combat input must stop.
+local originalPerf = ns.Features.Performance
+ns.Features.Performance = perf
+db.enablePerformanceMonitor, db.perfShowFPS = true, true
+panel._buiRefreshPerformanceEnabledState()
+local fpsRow = panel._buiPerfSegmentRows.fps
+fpsRow.slider:SetValue(24)
+assert(db.perfFontSizes.fps == 24 and db.perfFontSize == 20, 'Segment size overwrote legacy/shared font size')
+fpsRow.Down.scripts.OnClick()
+assert(db.perfSegmentOrder[1] == 'home' and db.perfSegmentOrder[2] == 'fps', 'Builder did not reorder actual monitor segments')
+local oldCombat = env.InCombatLockdown
+env.InCombatLockdown = function() return true end
+fpsRow.slider:SetValue(25); fpsRow.Down.scripts.OnClick()
+assert(db.perfFontSizes.fps == 24 and db.perfSegmentOrder[2] == 'fps', 'Late combat editor input changed monitor configuration')
+env.InCombatLockdown = oldCombat
+fpsRow.frame.parent.shown = false; fpsRow.slider:SetValue(26); fpsRow.Up.scripts.OnClick()
+assert(db.perfFontSizes.fps == 24 and db.perfSegmentOrder[2] == 'fps', 'Hidden builder input changed monitor configuration')
+fpsRow.frame.parent.shown = true
+db.enablePerformanceMonitor = false; perf:Disable(); ns.Features.Performance = originalPerf
 
 -- Execute the targeted Spell History refresh method without replacing cast
 -- tracking or expiration code. Content changes clear only ineligible history.

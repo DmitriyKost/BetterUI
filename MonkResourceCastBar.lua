@@ -123,6 +123,20 @@ function NS.GetMonkResourceCastBarLayout()
 	layout.anchor = anchor or PersonalResourceDisplayFrame
 	layout.relativePoint = anchor and "TOP" or "BOTTOM"
 	layout.offset = anchor and 4 or Clamp(db.segmentedResourceBarHeight, 6, 30, 14) + 4
+	local spec = GetSpecialization and GetSpecialization()
+	local id = not Secret(spec) and spec and GetSpecializationInfo and GetSpecializationInfo(spec)
+	if not Secret(id) and id == 270 then
+		-- Mistweaver has no Chi/Stagger row. Reuse the same Mana position,
+		-- anchoring the cast immediately above its top rather than the empty
+		-- upper slot. No native bar or shared resource geometry is changed.
+		local mirrored = db.personalResourceEnergyBelowSegments == true
+			and db.enablePersonalResourceBars == true and db.personalResourcePower ~= false
+		if mirrored and shared then
+			layout.anchor, layout.relativePoint, layout.offset = shared.host, "BOTTOM", shared.powerHeight + 4
+		elseif PersonalResourceDisplayFrame.PowerBar then
+			layout.anchor, layout.relativePoint, layout.offset = PersonalResourceDisplayFrame.PowerBar, "TOP", 4
+		end
+	end
 	return layout
 end
 if NS.OnSettingChanged then NS.OnSettingChanged(function()

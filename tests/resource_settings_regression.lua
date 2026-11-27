@@ -30,6 +30,7 @@ for _, class in ipairs({ 'MONK', 'ROGUE', 'DRUID', 'PALADIN', 'MAGE', 'WARLOCK',
 	local combat = false
 	local radios
 	local bladeEnables, bladeDisables, bladeRequests = 0, 0, 0
+	local envenomEnables, envenomDisables, envenomRequests = 0, 0, 0
 	local current = { width = 206, healthHeight = 14, powerHeight = 18, customLayout = true }
 	local db = {
 		enablePersonalResourceBars = false, personalResourceHealth = true, personalResourcePower = true,
@@ -93,6 +94,10 @@ for _, class in ipairs({ 'MONK', 'ROGUE', 'DRUID', 'PALADIN', 'MAGE', 'WARLOCK',
 			Enable = function() bladeEnables = bladeEnables + 1 end,
 			Disable = function() bladeDisables = bladeDisables + 1 end,
 			RequestPrerequisites = function() bladeRequests = bladeRequests + 1 end,
+		}, EnvenomBar = {
+			Enable = function() envenomEnables = envenomEnables + 1 end,
+			Disable = function() envenomDisables = envenomDisables + 1 end,
+			RequestPrerequisites = function() envenomRequests = envenomRequests + 1 end,
 		} },
 		ApplySettings = function() applies = applies + 1 end,
 		FireSettingChanged = function() writes = writes + 1 end,
@@ -101,7 +106,7 @@ for _, class in ipairs({ 'MONK', 'ROGUE', 'DRUID', 'PALADIN', 'MAGE', 'WARLOCK',
 		Print = function() end,
 	}
 	local env = setmetatable({
-		BetterUIDB = db, CreateFrame = Object,
+		BetterUIDB = db, CreateFrame = function(kind, _, parent, template) return Object(kind, parent, template) end,
 		UnitClassBase = function() return class end,
 		InCombatLockdown = function() return combat end,
 		UnitPower = function() error('Settings queried live resources') end,
@@ -145,6 +150,9 @@ for _, class in ipairs({ 'MONK', 'ROGUE', 'DRUID', 'PALADIN', 'MAGE', 'WARLOCK',
 	assert((sections.brewmaster ~= nil) == (class == 'MONK'), 'Brewmaster controls shown for another class')
 	assert((sections.rogue ~= nil) == (class == 'ROGUE'), 'Poison controls shown for another class')
 	assert((sections.bladeFlurry ~= nil) == (class == 'ROGUE'), 'Blade Flurry controls shown for another class')
+	assert((sections.envenom ~= nil) == (class == 'ROGUE'), 'Envenom controls shown for another class')
+	assert((sections.assassinationCounter ~= nil) == (class == 'ROGUE'), 'Enemy counter controls shown for another class')
+	assert((checks.enableEnvenomBar ~= nil) == (class == 'ROGUE'), 'Envenom opt-in missing or exposed to another class')
 	assert((sections.segmentedResources ~= nil) == (options[class] ~= nil))
 	assert(checks.personalResourceEnergyBelowSegments ~= nil, class .. ': shared primary layout control is missing')
 	assert(not checks.personalResourceHealth.enabled and not checks.personalResourceHealthShowValue.enabled,
@@ -170,7 +178,9 @@ for _, class in ipairs({ 'MONK', 'ROGUE', 'DRUID', 'PALADIN', 'MAGE', 'WARLOCK',
 		sliders.bladeFlurryBarFontSize:SetValue(9)
 		assert(db.bladeFlurryBarFontSize == 9 and bladeEnables == 3)
 		local alignment
-		for _, object in ipairs(objects) do if object.text == 'Text alignment: right' then alignment = object end end
+		for _, object in ipairs(objects) do
+			if object.parent == sections.bladeFlurry.Content and object.text == 'Text alignment: right' then alignment = object end
+		end
 		assert(alignment and alignment.enabled)
 		alignment.scripts.OnClick(alignment)
 		assert(#radios == 3 and radios[3].selected())
@@ -183,6 +193,24 @@ for _, class in ipairs({ 'MONK', 'ROGUE', 'DRUID', 'PALADIN', 'MAGE', 'WARLOCK',
 		assert(db.bladeFlurryBarTextAlignment == 'CENTER')
 		sections.bladeFlurry.Content.visible = true
 		Click(checks.enableBladeFlurryBar, false)
+		assert(not sliders.envenomBarHeight.enabled and not sliders.envenomBarFontSize.enabled)
+		Click(checks.enableEnvenomBar, true)
+		assert(envenomRequests == 1 and envenomEnables == 1 and sliders.envenomBarHeight.enabled)
+		sliders.envenomBarHeight:SetValue(7); sliders.envenomBarFontSize:SetValue(8)
+		assert(db.envenomBarHeight == 7 and db.envenomBarFontSize == 8 and envenomEnables == 3)
+		assert(db.bladeFlurryBarHeight == 16 and db.bladeFlurryBarFontSize == 9,
+			'Envenom sliders overwrote independent Blade Flurry choices')
+		for _, object in ipairs(objects) do
+			if object.parent == sections.envenom.Content and object.text == 'Text alignment: right' then alignment = object end
+		end
+		alignment.scripts.OnClick(alignment); radios[2].callback()
+		assert(db.envenomBarTextAlignment == 'CENTER' and alignment.text == 'Text alignment: center')
+		local beforeEnvenom = envenomEnables
+		combat = true; radios[1].callback(); combat = false
+		sections.envenom.Content.visible = false; radios[1].callback(); sections.envenom.Content.visible = true
+		assert(db.envenomBarTextAlignment == 'CENTER' and envenomEnables == beforeEnvenom)
+		Click(checks.enableEnvenomBar, false)
+		assert(envenomDisables == 1 and not sliders.envenomBarHeight.enabled)
 		assert(bladeDisables == 1 and not sliders.bladeFlurryBarHeight.enabled and db.bladeFlurryBarHeight == 16)
 		assert(not sliders.bladeFlurryBarFontSize.enabled and db.bladeFlurryBarFontSize == 9)
 	end

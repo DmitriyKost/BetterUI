@@ -40,6 +40,7 @@ local function Initialize(button, harmful, size, highlightRemovable)
 	-- aura may arrive during combat; it is a new native-created custom button,
 	-- not an existing protected unit/action button being rearranged.
 	button:SetSize(size, size)
+	button:SetHitRectInsets(0, 0, 0, 0)
 	local icon = button:CreateTexture(nil, "BACKGROUND"); icon:SetAllPoints(button)
 	local cooldown = CreateFrame("Cooldown", nil, button, "CooldownFrameTemplate")
 	cooldown:SetAllPoints(icon); cooldown:SetReverse(true)
@@ -158,6 +159,13 @@ local function Suppress(native)
 	if not state then
 		local alpha = native:GetAlpha()
 		state = { alpha = not Secret(alpha) and type(alpha) == "number" and alpha or 1 }; suppressed[native] = state
+		-- Alpha does not disable native aura-button mouse input. Preserve the
+		-- renderer/layout but intercept motion over its old invisible footprint.
+		-- This frame is outside all renderer-owned aura-button subtrees.
+		local blocker = CreateFrame("Frame", nil, native)
+		blocker:SetAllPoints(native); blocker:SetMouseMotionEnabled(true); blocker:SetMouseClickEnabled(false)
+		blocker:SetScript("OnEnter", function() end)
+		state.blocker = blocker
 		hooksecurefunc(native, "SetAlpha", function(_, alpha)
 			if state.setting or not state.active then return end
 			if not Secret(alpha) and type(alpha) == "number" then state.alpha = alpha end
@@ -166,6 +174,9 @@ local function Suppress(native)
 	end
 	state.active = true
 	state.setting = true; native:SetAlpha(0); state.setting = nil
+	state.blocker:SetFrameLevel(Number(native:GetFrameLevel(), 1) + 100)
+	state.blocker:Show()
+	return state.blocker:GetFrameLevel()
 end
 local function Refresh()
 	if InCombatLockdown() then pending = true; return end
@@ -173,7 +184,7 @@ local function Refresh()
 	if not Feature._enabled then
 		for _, display in pairs(displays) do display.container:SetEnabled(false); display.host:Hide() end
 		for native, state in pairs(suppressed) do
-			if state.active then state.active = false; native:SetAlpha(state.alpha) end
+			if state.active then state.active = false; state.blocker:Hide(); native:SetAlpha(state.alpha) end
 		end
 		driver:UnregisterAllEvents()
 		return
@@ -222,7 +233,11 @@ local function Refresh()
 				display.container:SetFlowLayoutGrowthDirection(AnchorUtil.FlowDirection.Right, top and AnchorUtil.FlowDirection.Up or AnchorUtil.FlowDirection.Down)
 				display.container:ClearAllPoints(); display.container:SetPoint(top and "BOTTOMLEFT" or "TOPLEFT", display.host, top and "BOTTOMLEFT" or "TOPLEFT")
 				display.container:SetEnabled(true); display.host:Show()
-				Suppress(native)
+				local blockerLevel = Suppress(native)
+				-- TargetFrame's native aura container is nested under content
+				-- frames. A default-level sibling under root can render visibly
+				-- yet lose hit-testing to those invisible native aura buttons.
+				display.host:SetFrameLevel(blockerLevel + 10)
 				if not hooked[root] then
 					hooked[root] = true
 					for _, method in ipairs({ "ConfigureAuraContainer", "AnchorAuraContainer" }) do

@@ -74,10 +74,11 @@ local steadyProcGlows = setmetatable({}, {__mode="k"})
 local procTextureVisibility = setmetatable({}, {__mode="k"})
 ]] .. source:sub(first, last - 1)
 	.. source:sub(eventStart)
-	.. "\nreturn InstallProcGlowHook, RestoreReducedGlows, RefreshReducedGlows, ApplyReducedGlow"
+	.. "\nreturn InstallProcGlowHook, RestoreReducedGlows, RefreshReducedGlows, ApplyReducedGlow, DebugProcGlow"
 local loader = assert(loadstring(body)); setfenv(loader, env)
-local ns = { Features = { CooldownManager = feature } }
-local install, restore, refresh, apply = loader("BetterUI", ns)
+local diagnostic = {}
+local ns = { Features = { CooldownManager = feature }, Print = function(message) diagnostic[#diagnostic + 1] = message end }
+local install, restore, refresh, apply, debugGlow = loader("BetterUI", ns)
 assert(not install(), "Missing native manager did not fall back")
 env.ActionButtonSpellAlertManager = Manager()
 local manager = env.ActionButtonSpellAlertManager
@@ -189,4 +190,10 @@ assert(square.squareBorder and square:IsVisible() and square.atlas == nil and sq
 squareItem.SpellActivationAlert.shown = false; assert(not square:IsVisible())
 env.ActionButtonSpellAlertManager:ShowAlert(squareItem)
 assert(squareItem.SpellActivationAlert.steady == square and squareLayouts == 2)
+squareItem.GetBaseSpellID = function() return 119582 end
+squareItem.GetAlpha = function() return secret end
+env.EssentialCooldownViewer.itemFramePool = Pool({ squareItem })
+debugGlow()
+assert(diagnostic[1]:find('spell=119582', 1, true) and diagnostic[1]:find('alpha=secret', 1, true),
+	'Read-only proc report lost the spell identity or tried to format private alpha')
 print("PASS CDM steady proc: synchronous birth suppression, native visibility/loop timing, texture reuse, secret guards, restoration, late-manager fallback and action-bar isolation")

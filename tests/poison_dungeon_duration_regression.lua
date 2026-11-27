@@ -11,6 +11,7 @@ local feature = { GetRecommendedPoisons = function() return { { spellID = 1, cat
 	SetSlotOrder = function(self) self.slotBySpellID = {} end }
 local env = setmetatable({
 	Feature = feature, NS = { DB = db },
+	GetDB = function() return db end, IsSpellKnown = function() return false end,
 	POISONS = { { spellID = 1, category = "lethal" }, { spellID = 2, category = "nonlethal" } },
 	GetPoisonAura = function() return remaining and { remaining = remaining } end,
 	GetRemainingDuration = function(aura) if aura.remaining ~= secret then return aura.remaining end end,

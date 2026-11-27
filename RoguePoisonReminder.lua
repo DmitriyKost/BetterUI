@@ -333,7 +333,7 @@ function Feature:GetRecommendedPoisons()
 		end
 
 		local hasSelectedNonLethal = Add(381637, "nonlethal") or Add(5761, "nonlethal")
-		if dragonTempered or not hasSelectedNonLethal then
+		if not dragonTempered and not hasSelectedNonLethal then
 			Add(3408, "nonlethal")
 		end
 	else
@@ -363,9 +363,12 @@ function Feature:GetWarnings()
 	local active = {}
 	local activeByID = {}
 	local activeCounts = { lethal = 0, nonlethal = 0 }
+	local dragonTempered = IsSpellKnown(381801)
+	local omitCrippling = GetDB().roguePoisonUsePvPSuggestions ~= true
+		and not (issecretvalue and issecretvalue(dragonTempered)) and dragonTempered == true
 	for _, poison in ipairs(POISONS) do
 		local aura = GetPoisonAura(poison.spellID)
-		if aura then
+		if aura and not (omitCrippling and poison.spellID == 3408) then
 			local remaining = GetRemainingDuration(aura)
 			if remaining == nil then
 				return nil

@@ -11,6 +11,25 @@ local art = setmetatable({}, { __mode = "k" })
 local fonts = setmetatable({}, { __mode = "k" })
 local tabs = setmetatable({}, { __mode = "k" })
 local headerLayers = setmetatable({}, { __mode = "k" })
+local securityBefore = setmetatable({}, { __mode = "k" })
+local securityFields = { "OnEvent", "MessageEventHandler", "SystemEventHandler", "RemoveMessagesByPredicate",
+	"historyBuffer", "PackageEntry", "UnpackageEntry", "fontObject", "hasOwnFontObject" }
+local hoverOpacity = 1
+
+-- Only fade our existing mirror layers: never rebuild tabs or restore fonts.
+function Feature:SetHoverOpacity(value)
+	if hoverOpacity == value then return end
+	hoverOpacity = value
+	for _, layer in pairs(headerLayers) do layer:SetAlpha(value) end
+	-- These regions intentionally ignore ancestor alpha to avoid native chat
+	-- dimming. Fade them directly; changing just their clip layer cannot work.
+	for _, state in pairs(tabs) do
+		state.view:SetAlpha(value); state.label:SetAlpha(value); state.underline:SetAlpha(value)
+	end
+end
+function Feature:ForEachHoverFrame(callback)
+	for frame in pairs(frames) do callback(frame) end
+end
 local families, familyCount = {}, 0
 local presentationLevel = 0
 local presentationStrata = "MEDIUM"
@@ -160,6 +179,9 @@ local function TabColor(tab, selected)
 	state.selected = selected and true or false
 	if selected then state.label:SetTextColor(1, 0.82, 0.20, 1)
 	else state.label:SetTextColor(0.85, 0.85, 0.85, 1) end
+	-- Text color's alpha can restore opacity during late startup/selection
+	-- updates, after the hover fade already settled at zero.
+	state.label:SetAlpha(hoverOpacity)
 	state.underline:SetShown(state.selected)
 end
 
@@ -319,7 +341,7 @@ local function HeaderLayer(parent)
 		layer:SetAllPoints(source)
 		layer:SetClipsChildren(true)
 		layer:SetIgnoreParentAlpha(true)
-		layer:SetAlpha(1)
+		layer:SetAlpha(hoverOpacity)
 		layer:EnableMouse(false)
 		headerLayers[source] = layer
 		local function Visibility()
@@ -357,7 +379,7 @@ local function StyleTab(tab, text, frame)
 		local level = tab:GetFrameLevel()
 		if PublicNumber(level) then view:SetFrameLevel(level + 1) end
 		view:SetIgnoreParentAlpha(true)
-		view:SetAlpha(1)
+		view:SetAlpha(hoverOpacity)
 		view:EnableMouse(false)
 		local label = view:CreateFontString(nil, "OVERLAY")
 		label:SetFontObject(family)
@@ -365,14 +387,14 @@ local function StyleTab(tab, text, frame)
 		label:SetJustifyH("CENTER"); label:SetJustifyV("MIDDLE")
 		label:SetWordWrap(false)
 		label:SetIgnoreParentAlpha(true)
-		label:SetAlpha(1)
+		label:SetAlpha(hoverOpacity)
 		local underline = view:CreateTexture(nil, "OVERLAY")
 		underline:SetPoint("BOTTOMLEFT", tab, "BOTTOMLEFT", 6, 1)
 		underline:SetPoint("BOTTOMRIGHT", tab, "BOTTOMRIGHT", -6, 1)
 		underline:SetHeight(2)
 		underline:SetColorTexture(1, 0.82, 0.20, 1)
 		underline:SetIgnoreParentAlpha(true)
-		underline:SetAlpha(1)
+		underline:SetAlpha(hoverOpacity)
 		state = { text = text, label = label, underline = underline, view = view, nativeShown = nativeShown }
 		tabs[tab] = state
 		local function NativeVisibility(shown)
@@ -400,6 +422,7 @@ local function StyleTab(tab, text, frame)
 		end)
 	end
 	state.label:SetFontObject(family)
+	state.label:SetAlpha(hoverOpacity)
 	state.label:SetJustifyH("CENTER"); state.label:SetJustifyV("MIDDLE")
 	if state.view:GetParent() ~= layer then state.view:SetParent(layer) end
 	-- Chat windows are top-level frames: selection can raise them above the
@@ -474,6 +497,14 @@ local function Style(frame, name)
 		return
 	end
 	local temporary = not IsPermanent(frame)
+	if issecurevariable and not securityBefore[frame] then
+		local snapshot = {}
+		for _, key in ipairs(securityFields) do
+			local secure, owner = issecurevariable(frame, key)
+			snapshot[key] = { secure = secure, owner = owner }
+		end
+		securityBefore[frame] = snapshot
+	end
 	local background = _G[name .. "Background"]
 	if not background then return end
 	local state = frames[frame]
@@ -561,6 +592,44 @@ local function Style(frame, name)
 		end
 	end
 	state.body:Show(); state.header:Show()
+end
+
+function Feature:PrintTaintDiagnostics()
+	if not NS.Print then return end
+	if not issecurevariable then NS.Print("Chat security checks are unavailable on this client."); return end
+	local checked, insecure = 0, 0
+	local messages = { "Chat security flags only; no message/sender/history contents are inspected." }
+	local function Check(label, object, key, before)
+		local secure, owner = issecurevariable(object, key)
+		checked = checked + 1
+		if secure == false then
+			insecure = insecure + 1
+			local source = not Secret(owner) and type(owner) == "string" and owner or "unknown"
+			local initial = before and before[key]
+			local baseline = initial and (initial.secure and "; secure before styling" or "; already insecure before styling") or ""
+			messages[#messages + 1] = label .. "." .. key .. ": " .. source .. baseline
+		end
+	end
+	for _, key in ipairs({ "FCF_RemoveAllMessagesFromChanSender", "ChatHistory_GetAllAccessIDsByChanSender", "SELECTED_CHAT_FRAME", "ReportFrame" }) do Check("global", _G, key) end
+	local seen = {}
+	local function Chat(frame, label)
+		if not frame or Secret(frame) or seen[frame] or frame.IsForbidden and frame:IsForbidden() then return end
+		seen[frame] = true
+		for _, key in ipairs(securityFields) do Check(label, frame, key, securityBefore[frame]) end
+	end
+	for index = 1, NUM_CHAT_WINDOWS or 10 do Chat(_G["ChatFrame" .. index], "ChatFrame" .. index) end
+	local temporary = 0
+	for frame in pairs(frames) do
+		if not seen[frame] then temporary = temporary + 1; Chat(frame, "ExtraChat" .. temporary) end
+	end
+	local report = _G.ReportFrame
+	if report and not Secret(report) and not (report.IsForbidden and report:IsForbidden()) then
+		for _, key in ipairs({ "SendReport", "reportInfo" }) do Check("ReportFrame", report, key) end
+	end
+	messages[#messages + 1] = "Chat security: " .. checked .. " fields checked, " .. insecure .. " insecure. These flags are leads, not proof of the first taint source."
+	-- Emit only after collection so printing our own public diagnostic lines
+	-- cannot change the chat state being measured partway through the snapshot.
+	for _, message in ipairs(messages) do NS.Print(message) end
 end
 
 function Feature:RefreshSettings()
