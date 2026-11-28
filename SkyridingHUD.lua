@@ -7,6 +7,8 @@ local host, pips, vigor, speed, major, second, header, staticHost, staticContain
 local elapsed, lastMaximum, needsLayout = 0, 6, true
 local Update
 local function DB() return NS.DB or BetterUIDB or {} end
+local function Editing() return NS.AddonEditMode and NS.AddonEditMode:IsEditing("skyriding") end
+local function Unlocked() return not NS.AddonEditMode and DB().skyridingHUDLocked == false end
 local function Public(value) if not (issecretvalue and issecretvalue(value)) then return value end end
 local function Number(value) value = Public(value); if type(value) == "number" and value == value and math.abs(value) < math.huge then return value end end
 local function Text(parent, point, x, y)
@@ -101,8 +103,8 @@ local function Layout(maximum)
 	local position = DB().skyridingHUDPosition
 	if type(position) == "table" and Number(position.x) and Number(position.y) then host:SetPoint("CENTER", UIParent, "CENTER", position.x, position.y)
 	else host:SetPoint("CENTER", UIParent, "CENTER", 0, -190) end
-	header:SetShown(DB().skyridingHUDLocked == false)
-	host:EnableMouse(DB().skyridingHUDLocked == false)
+	header:SetShown(Unlocked())
+	host:EnableMouse(Unlocked())
 	lastMaximum, needsLayout = maximum, false
 end
 local function MajorSpell()
@@ -133,7 +135,7 @@ local function Tick()
 	if not host then return end
 	local _, canGlide, forward = C_PlayerInfo.GetGlidingInfo()
 	local riding = Public(canGlide) == true
-	if not riding and DB().skyridingHUDLocked ~= false then Update(); return end
+	if not riding and not Unlocked() then Update(); return end
 	local chargeSpell = SURGE
 	local current, maximum, start, duration = Charges(chargeSpell)
 	if not maximum then chargeSpell = ASCENT; current, maximum, start, duration = Charges(chargeSpell) end
@@ -162,8 +164,19 @@ local function Tick()
 end
 Update = function()
 	if not Feature._enabled or not Create() then return end
+	if Editing() and not InCombatLockdown() then
+		Layout(6); driver:SetScript("OnUpdate", nil); Feature._visible = false
+		for index, pip in ipairs(pips) do if index <= 6 then pip:SetValue(index <= 4 and 1 or 0) end end
+		vigor:SetText(""); speed:SetText("830%")
+		major.icon:SetTexture(Public(C_Spell.GetSpellTexture(MajorSpell())) or 134400)
+		second.icon:SetTexture(Public(C_Spell.GetSpellTexture(SECOND)) or 134400)
+		major.cooldown:Clear(); second.cooldown:Clear(); major.count:SetText(""); second.count:SetText("3")
+		if staticContainer then staticContainer:SetEnabled(false) end
+		if staticHost then staticHost:SetAlpha(0) end
+		host:Show(); return
+	end
 	local _, canGlide = C_PlayerInfo.GetGlidingInfo()
-	local visible = Public(canGlide) == true or DB().skyridingHUDLocked == false
+	local visible = Public(canGlide) == true or Unlocked()
 	Feature._visible = visible
 	local spell = MajorSpell()
 	if staticHost then staticHost:SetAlpha(visible and spell == LIGHTNING and 1 or 0) end
@@ -179,6 +192,7 @@ Update = function()
 end
 function Feature:RefreshSettings()
 	if DB().enableSkyridingHUD then self:Enable() else self:Disable() end
+	if NS.AddonEditMode and NS.AddonEditMode.RefreshEntries then NS.AddonEditMode:RefreshEntries() end
 end
 function Feature:Enable()
 	self._enabled = true; needsLayout = true
@@ -197,6 +211,18 @@ function Feature:Disable()
 	end
 end
 function Feature:ResetPosition() DB().skyridingHUDPosition = nil; needsLayout = true; Update() end
+function Feature:GetHoverFrame() return host end
+function Feature:RestorePosition()
+	if not host then return end
+	local p = DB().skyridingHUDPosition
+	host:ClearAllPoints(); host:SetPoint("CENTER", UIParent, "CENTER", type(p) == "table" and Number(p.x) or 0, type(p) == "table" and Number(p.y) or -190)
+end
+function Feature:SavePosition()
+	if not host or InCombatLockdown() then return end
+	local x, y = host:GetCenter(); local px, py = UIParent:GetCenter()
+	if Number(x) and Number(y) and Number(px) and Number(py) then DB().skyridingHUDPosition = { x = x - px, y = y - py } end
+end
+function Feature:ClearEditModePreview() if host then host:Hide() end end
 driver:SetScript("OnEvent", function(_, event)
 	if (event == "SPELL_UPDATE_CHARGES" or event == "SPELL_UPDATE_COOLDOWN") and not Feature._visible then return end
 	if host and event == "PLAYER_REGEN_DISABLED" then host:StopMovingOrSizing() end

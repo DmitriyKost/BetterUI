@@ -267,7 +267,7 @@ local GENERIC_FOOD_SPELLS = { 433, 1232065 }
 local foodAuraNames = {}
 local function EatingAura()
 	local config = Config("food")
-	if not (Feature._active or DB().dungeonPrepLocked == false) or not ValidID(config.itemID) or not CanReadAuras()
+	if not (Feature._active or (not NS.AddonEditMode and DB().dungeonPrepLocked == false)) or not ValidID(config.itemID) or not CanReadAuras()
 		or not C_UnitAuras or not C_UnitAuras.GetPlayerAuraBySpellID then return nil end
 	local accepted = {}
 	for _, buffID in ipairs(Feature:GetAcceptedBuffs("food")) do accepted[buffID] = true end
@@ -320,10 +320,10 @@ local function EnsureRoot()
 	handle:SetPoint("BOTTOMLEFT", root, "TOPLEFT", 0, Style.HEADER_GAP)
 	handle:SetPoint("BOTTOMRIGHT", root, "TOPRIGHT", -24, Style.HEADER_GAP)
 	Style.Header(handle, "PREPARATION", 24)
-	handle:EnableMouse(true)
+	handle:EnableMouse(not NS.AddonEditMode)
 	handle:RegisterForDrag("LeftButton")
 	handle:SetScript("OnDragStart", function()
-		if not InCombatLockdown() and DB().dungeonPrepLocked == false then Feature._dragging = true; root:StartMoving() end
+		if not NS.AddonEditMode and not InCombatLockdown() and DB().dungeonPrepLocked == false then Feature._dragging = true; root:StartMoving() end
 	end)
 	handle:SetScript("OnDragStop", function()
 		if InCombatLockdown() then Feature._pendingDrag = true; return end
@@ -381,6 +381,10 @@ end
 
 local function Refresh()
 	if InCombatLockdown() then Feature._pending = true; return end
+	if NS.AddonEditMode and NS.AddonEditMode:IsEditing("dungeonPreparation") then
+		if root then root:Hide() end
+		NS.AddonEditMode:RefreshPreview("dungeonPreparation"); return
+	end
 	if root and Feature._pendingDrag then root:StopMovingOrSizing(); Feature._pendingDrag, Feature._dragging = nil, false; RestorePosition() end
 	if not Feature._enabled then
 		CancelDurationTimer()
@@ -392,7 +396,7 @@ local function Refresh()
 	if Feature._pendingPosition then Feature._pendingPosition = nil; RestorePosition() end
 	if not Feature._driver then RegisterStateDriver(root, "visibility", "[combat] hide; show"); Feature._driver = true end
 	local db = DB()
-	local preview = db.dungeonPrepLocked == false
+	local preview = not NS.AddonEditMode and db.dungeonPrepLocked == false
 	local size = math.max(24, math.min(64, tonumber(db.dungeonPrepIconSize) or 36))
 	local spacing = math.max(0, math.min(16, tonumber(db.dungeonPrepSpacing) or 6))
 	root:SetSize(#slots * size + (#slots - 1) * spacing, size)
@@ -449,7 +453,7 @@ local function Refresh()
 		Feature._checkResult = "No items configured. Select the item for each slot and click Save item; selecting a buff alone does not activate a reminder."
 	elseif totals.ready == totals.configured then
 		Feature._checkResult = ("All %d configured checks are satisfied. %s"):format(totals.configured,
-			eatingStart and "The remaining Eating duration is still shown." or "No reminder icons are needed. Unlock the row to preview its placement.")
+			eatingStart and "The remaining Eating duration is still shown." or "No reminder icons are needed. Use Edit Mode to preview placement.")
 	else
 		Feature._checkResult = ("%d ready; %d missing; %d too short; %d cannot verify; %d need a matching buff selected. Slots without a saved item are ignored."):format(
 			totals.ready, totals.missing, totals.expiring, totals.unknown, totals.setup)
@@ -487,6 +491,7 @@ function Feature:ResetPosition()
 	if self._enabled then QueueRefresh() end
 end
 function Feature:CheckNow()
+	if NS.AddonEditMode and NS.AddonEditMode:IsEditing("dungeonPreparation") then return "Close Edit Mode to run a gameplay preparation check." end
 	if not self._enabled then return "Enable preparation reminders before checking." end
 	self._active = true
 	if InCombatLockdown() then self._pending = true; return "Check deferred until combat ends. The reminder row is hidden during combat." end
@@ -511,6 +516,7 @@ local function EnterDungeon()
 end
 function Feature:Enable()
 	self._enabled = true
+	if NS.AddonEditMode and NS.AddonEditMode.RefreshEntries then NS.AddonEditMode:RefreshEntries() end
 	for _, event in ipairs({ "PLAYER_ENTERING_WORLD", "ZONE_CHANGED_NEW_AREA", "READY_CHECK", "CHALLENGE_MODE_START",
 		"PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "BAG_UPDATE_DELAYED", "WEAPON_ENCHANT_CHANGED",
 		"PLAYER_EQUIPMENT_CHANGED", "ITEM_DATA_LOAD_RESULT", "ADDON_RESTRICTION_STATE_CHANGED" }) do frame:RegisterEvent(event) end
@@ -523,6 +529,7 @@ function Feature:Disable()
 	CancelDurationTimer()
 	frame:UnregisterAllEvents()
 	if InCombatLockdown() then self._pending = true; frame:RegisterEvent("PLAYER_REGEN_ENABLED") else Refresh() end
+	if NS.AddonEditMode and NS.AddonEditMode.RefreshEntries then NS.AddonEditMode:RefreshEntries() end
 end
 
 function Feature:RefreshSpecialization()
@@ -533,6 +540,8 @@ function Feature:RefreshSpecialization()
 	if not DB().enableDungeonPreparation then self:Disable(); return end
 	if self._enabled then EnterDungeon() else self:Enable() end
 end
+function Feature:RefreshForLayout() Refresh() end
+function Feature:RestorePosition() if root and not InCombatLockdown() then RestorePosition() end end
 frame:SetScript("OnEvent", function(_, event)
 	if event == "PLAYER_REGEN_ENABLED" then
 		if Feature._pendingPosition then Feature._pendingPosition = nil; if root then RestorePosition() end end
@@ -549,5 +558,5 @@ frame:SetScript("OnEvent", function(_, event)
 	if event == "READY_CHECK" then
 		if DB().dungeonPrepOnReadyCheck ~= false then Feature:CheckNow() end
 	elseif event == "CHALLENGE_MODE_START" then Feature._active = false; QueueRefresh()
-	elseif Feature._active or DB().dungeonPrepLocked == false then QueueRefresh() end
+	elseif Feature._active or (not NS.AddonEditMode and DB().dungeonPrepLocked == false) then QueueRefresh() end
 end)

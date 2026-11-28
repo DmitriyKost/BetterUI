@@ -32,6 +32,7 @@ local function Object(parent)
 	function o:SetSwipeColor(...) self.swipeColor = { ... } end
 	function o:GetFrameLevel() return self.level end
 	function o:SetFrameLevel(level) self.level = level end
+	function o:Raise() self.raised = true end
 	function o:EnableMouse(value) self.mouse = value end
 	function o:EnableMouseMotion(value) self.motion = value end
 	function o:SetMouseClickEnabled(value) self.click = value end
@@ -670,5 +671,18 @@ assert(not editor.window.shown and bagScans == beforeBurst, "Combat exit auto-op
 feature:OpenEditor()
 assert(editor.window.shown and bagScans == beforeBurst + 1, "Manual reopen did not load fresh inventory once")
 editor.window:Hide(); assert(not next(editor.window.events))
+local editMode = true
+ns.AddonEditMode = { IsEditing = function(_, id) return editMode and id:match('^customUtility:') end }
+local appearance = feature:CaptureGroupAppearance('left')
+local effectiveSize, entryID = feature:GetGroupLayout('left').size, feature:GetGroup('left').entries[1].id
+feature:SetGroupLayout('left', { size = 60, spacing = 9, columns = 4 })
+feature:GetGroup('left').entries[1].glow = 'off' -- Content edits must not be rolled back with appearance.
+feature:RestoreGroupAppearance('left', appearance); feature:Apply()
+assert(feature:GetGroupLayout('left').size == effectiveSize and feature:GetGroup('left').entries[1].id == entryID
+	and feature:GetGroup('left').entries[1].glow == 'off', 'Appearance rollback changed utility tracking contents')
+local emptyKey = assert(feature:AddGroup()); local empty = feature.groups[emptyKey]
+assert(empty and empty.host.shown and #empty.slots >= 4 and not empty.header.shown, 'Empty group lacks its Edit Mode selection preview')
+editMode = false; feature:Apply()
+assert(not empty.host.shown, 'Empty Edit Mode group remains visible during gameplay')
 ns.DB.enableCustomUtility = false; feature:RefreshSettings()
 print("PASS custom utility: items/spells/categories/equipment slots, combat gear swaps, secret guards, glow lifecycles, group/drag editor, spec cleanup/deferred recovery and picker tracking")

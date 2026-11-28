@@ -53,6 +53,7 @@ local function GetDB()
 	return _G.BetterUIDB or NS.DB or {}
 end
 
+local function Editing() return NS.AddonEditMode and NS.AddonEditMode:IsEditing("roguePoisons") end
 local function GetAppearance()
 	local db = GetDB()
 	return math.max(24, math.min(64, tonumber(db.roguePoisonIconSize) or BUTTON_SIZE)),
@@ -202,7 +203,7 @@ function Feature:ApplyLock()
 	end
 
 	self.pendingLockUpdate = nil
-	local locked = GetDB().roguePoisonReminderLocked == true
+	local locked = NS.AddonEditMode ~= nil or GetDB().roguePoisonReminderLocked == true
 	local size, spacing = GetAppearance()
 	if self.appearanceSize == size and self.appearanceSpacing == spacing and self.appearanceLocked == locked then return end
 	self.appearanceSize, self.appearanceSpacing, self.appearanceLocked = size, spacing, locked
@@ -467,7 +468,7 @@ function Feature:DisplayWarnings(warnings)
 		button:Hide()
 	end
 
-	local locked = GetDB().roguePoisonReminderLocked == true
+	local locked = NS.AddonEditMode ~= nil or GetDB().roguePoisonReminderLocked == true
 	local size, spacing = GetAppearance()
 	for _, preview in ipairs(frame.Preview) do preview:SetShown(not locked) end
 	if #warnings == 0 and locked then
@@ -481,7 +482,7 @@ function Feature:DisplayWarnings(warnings)
 		if button and slot then
 			button:ClearAllPoints()
 			local x = (slot - 1) * (size + spacing)
-			local y = GetDB().roguePoisonReminderLocked == true and 0 or -DRAG_HANDLE_HEIGHT
+			local y = locked and 0 or -DRAG_HANDLE_HEIGHT
 			button:SetPoint("TOPLEFT", frame, "TOPLEFT", x, y)
 			frame.Preview[slot]:Hide()
 			if warning.missing then
@@ -507,6 +508,10 @@ function Feature:Refresh()
 	end
 
 	self.pendingUpdate = nil
+	if Editing() then
+		if self.frame then self.frame:Hide() end
+		NS.AddonEditMode:RefreshPreview("roguePoisons"); return
+	end
 	if not self._enabled or not IsRogue() then
 		if self.frame then
 			self.frame:Hide()
@@ -541,6 +546,7 @@ function Feature:Enable()
 	if not IsRogue() then
 		return
 	end
+	if NS.AddonEditMode and NS.AddonEditMode.RefreshEntries then NS.AddonEditMode:RefreshEntries() end
 	local suggestionMode = GetDB().roguePoisonUsePvPSuggestions == true and "pvp" or "pve"
 	if self.suggestionMode and self.suggestionMode ~= suggestionMode then
 		self.recommendationActive = nil
@@ -564,6 +570,15 @@ function Feature:Disable()
 		self.ticker = nil
 	end
 	self:Refresh()
+	if NS.AddonEditMode and NS.AddonEditMode.RefreshEntries then NS.AddonEditMode:RefreshEntries() end
+end
+function Feature:RefreshForLayout() self:Refresh() end
+function Feature:RestorePosition()
+	if not self.frame or InCombatLockdown() then return end
+	local p = GetDB().roguePoisonReminderPosition
+	self.frame:ClearAllPoints()
+	if type(p) == "table" and p.point and p.relativePoint then self.frame:SetPoint(p.point, UIParent, p.relativePoint, p.x or 0, p.y or 0)
+	else self.frame:SetPoint("TOP", UIParent, "TOP", 0, -180) end
 end
 
 local EventFrame = CreateFrame("Frame")

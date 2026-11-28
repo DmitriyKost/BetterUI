@@ -24,6 +24,10 @@ function Feature:NamedEncounter(value)
 	if name then return { name = name, instance = "Exact encounter name" } end
 end
 local function DB() return NS.DB or BetterUIDB or {} end
+local function Appearance()
+	return math.max(24, math.min(64, tonumber(DB().encounterPoisonIconSize) or 36)),
+		math.max(0, math.min(16, tonumber(DB().encounterPoisonSpacing) or 6))
+end
 function Feature:Spec()
 	local index = GetSpecialization and Public(GetSpecialization())
 	return index and GetSpecializationInfo and ID(GetSpecializationInfo(index))
@@ -207,14 +211,20 @@ function Feature:Refresh()
 		self.pending = true
 		if self.combatVisual then
 			local missing = self._enabled and self:GetMissing() or {}
+			local size, spacing = Appearance()
 			PositionFrame(self.combatVisual)
 			for _, host in pairs(self.visualIcons) do host:Hide() end
-			for index, id in ipairs(missing) do local host = self.visualIcons[id]; host:ClearAllPoints(); host:SetPoint("TOPLEFT", (index - 1) * 42, 0); host:Show() end
-			self.combatVisual:SetSize(math.max(56, #missing * 42 + 18), 36); self.combatVisual:SetShown(#missing > 0)
+			for index, id in ipairs(missing) do local host = self.visualIcons[id]; host:ClearAllPoints(); host:SetSize(size, size); host:SetPoint("TOPLEFT", (index - 1) * (size + spacing), 0); host:Show() end
+			self.combatVisual:SetSize(math.max(56, #missing * (size + spacing) + 18), size); self.combatVisual:SetShown(#missing > 0)
 		end
 		return
 	end
 	self.pending = nil
+	if NS.AddonEditMode and NS.AddonEditMode:IsEditing("encounterPoisons") then
+		if self.frame then self.frame:Hide() end
+		if self.combatVisual then self.combatVisual:Hide() end
+		NS.AddonEditMode:RefreshPreview("encounterPoisons"); return
+	end
 	if self.combatVisual then self.combatVisual:Hide() end
 	if not self._enabled then
 		if self.frame then self.frame:Hide() end
@@ -227,16 +237,19 @@ function Feature:Refresh()
 	PositionFrame(frame)
 	local missing = self:GetMissing()
 	for _, button in pairs(self.buttons) do button:Hide() end
-	local unlocked = DB().encounterPoisonLocked == false
-	for index, id in ipairs(missing) do local button = self.buttons[id]; button:ClearAllPoints(); button:SetPoint("TOPLEFT", (index - 1) * 42, unlocked and -26 or 0); button:Show() end
+	local unlocked = not NS.AddonEditMode and DB().encounterPoisonLocked == false
+	local size, spacing = Appearance()
+	for index, id in ipairs(missing) do local button = self.buttons[id]; button:ClearAllPoints(); button:SetSize(size, size); button:SetPoint("TOPLEFT", (index - 1) * (size + spacing), unlocked and -26 or 0); button:Show() end
 	self.header:EnableMouse(unlocked)
 	self.header:SetShown(unlocked)
-	frame:SetSize(unlocked and math.max(160, #missing * 42 + 18) or math.max(56, #missing * 42 + 18), unlocked and 62 or 36)
+	local width = math.max(56, #missing * (size + spacing) + 18)
+	frame:SetSize(unlocked and math.max(160, width) or width, unlocked and size + 26 or size)
 	frame:SetShown(#missing > 0 or unlocked)
 end
 function Feature:Enable()
 	if UnitClassBase("player") ~= "ROGUE" then return end
 	self._enabled = true
+	if NS.AddonEditMode and NS.AddonEditMode.RefreshEntries then NS.AddonEditMode:RefreshEntries() end
 	for _, event in ipairs({ "PLAYER_ENTERING_WORLD", "ZONE_CHANGED_NEW_AREA", "CHALLENGE_MODE_START", "CHALLENGE_MODE_RESET", "ENCOUNTER_START", "ENCOUNTER_END", "UNIT_DIED", "NAME_PLATE_UNIT_ADDED",
 		"PLAYER_TARGET_CHANGED", "PLAYER_FOCUS_CHANGED", "PLAYER_SPECIALIZATION_CHANGED", "ACTIVE_PLAYER_SPECIALIZATION_CHANGED", "SPELLS_CHANGED", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED" }) do driver:RegisterEvent(event) end
 	driver:RegisterUnitEvent("UNIT_AURA", "player"); CurrentMap(); CaptureEnemy("target"); CaptureEnemy("focus"); self:Refresh()
@@ -246,6 +259,12 @@ function Feature:Disable()
 	self._enabled = false; generation = generation + 1; queued = false; Reset(); driver:UnregisterAllEvents()
 	if InCombatLockdown() then driver:RegisterEvent("PLAYER_REGEN_ENABLED") end
 	self:Refresh()
+	if NS.AddonEditMode and NS.AddonEditMode.RefreshEntries then NS.AddonEditMode:RefreshEntries() end
+end
+function Feature:RefreshForLayout() self:Refresh() end
+function Feature:RestorePosition()
+	if not InCombatLockdown() and self.frame then PositionFrame(self.frame) end
+	if self.combatVisual then PositionFrame(self.combatVisual) end
 end
 driver:SetScript("OnEvent", function(_, event, ...)
 	if not Feature._enabled then if event == "PLAYER_REGEN_ENABLED" then driver:UnregisterAllEvents(); Feature:Refresh() end; return end

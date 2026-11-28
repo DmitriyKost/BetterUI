@@ -25,6 +25,7 @@ local function Object()
 	function o:SetTextColor(...) self.color = { ... } end
 	for _, name in ipairs({ 'SetClampedToScreen', 'SetMovable', 'RegisterForDrag', 'SetWordWrap', 'SetJustifyV', 'EnableMouse',
 		'ClearAllPoints', 'SetShadowOffset', 'SetAlpha', 'StartMoving', 'StopMovingOrSizing' }) do o[name] = function() end end
+	function o:EnableMouse(value) self.mouse = value end
 	return o
 end
 local db = { enablePerformanceMonitor = true, perfShowFPS = true, perfShowHomeMS = true, perfShowWorldMS = true, perfShowTime = true,
@@ -91,5 +92,7 @@ combat = true; perf:SetFontSize('time', 30); perf:MoveSegment('time', 1)
 assert(db.perfFontSizes.time == nil, 'Combat editor calls changed appearance')
 combat = false; db.perfShowTime = false; perf:RefreshSettings()
 assert(not perf._ticker and timers[1].cancelled, 'No-metric state kept sampling')
+ns.AddonEditMode = {}; db.perfLocked = false; perf:RefreshSettings()
+assert(not perf.frame.mouse and db.perfLocked == false, 'Gameplay drag input remains active after adopting Edit Mode')
 db.enablePerformanceMonitor = false; perf:RefreshSettings(); assert(not perf.frame.shown)
 print('PASS performance segments: native right-aligned whole strings, fixed segment bounds across digit changes, 24h clock, compact FPS/HW labels, order/sizes, native face, zero spacing/padding and selective sampling/cleanup')

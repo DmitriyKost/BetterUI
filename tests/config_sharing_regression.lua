@@ -31,7 +31,10 @@ db.talentReminderWidth, db.talentReminderPosition, db.talentReminderLocked = 420
 db.personalResourceEnergyBelowSegments = true
 db.personalResourceHealthFontSize, db.personalResourcePowerFontSize = 14, 10
 db.personalResourceHealthTextAlignment, db.personalResourcePowerTextAlignment = 'LEFT', 'CENTER'
+db.whisperAlertPosition = { point = 'BOTTOMLEFT', relativePoint = 'BOTTOMLEFT', x = 100, y = 260 }
 local source = assert(sharing:Capture())
+assert(source.values.whisperAlertPosition.point == 'BOTTOMLEFT' and source.values.whisperAlertPosition.y == 260,
+	'Whisper badge position is not portable')
 assert(source.values.personalResourceEnergyBelowSegments == true and source.values.personalResourcePowerFontSize == 10
 	and source.values.personalResourceHealthTextAlignment == 'LEFT', 'Shared primary layout/text appearance is missing from profile snapshots')
 assert(source.values.enableTalentReminders == nil and source.values.talentReminderRules == nil,

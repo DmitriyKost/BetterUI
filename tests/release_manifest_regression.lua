@@ -17,6 +17,12 @@ end
 for _, pair in ipairs({
 	{ 'Core.lua', 'BarAppearance.lua' }, { 'SquareCooldownIcons.lua', 'CooldownManager.lua' },
 	{ 'Core.lua', 'SharedMedia.lua' }, { 'SharedMedia.lua', 'BarAppearance.lua' },
+	{ 'Core.lua', 'AddonEditMode.lua' }, { 'AddonEditMode.lua', 'EditModePilots.lua' },
+	{ 'ConfigSharing.lua', 'EditModeProfiles.lua' }, { 'EditModeProfiles.lua', 'EditModePilots.lua' },
+	{ 'Performance.lua', 'EditModePilots.lua' }, { 'SpellHistory.lua', 'EditModePilots.lua' }, { 'CooldownManager.lua', 'EditModePilots.lua' },
+	{ 'TotemFrame.lua', 'EditModePilots.lua' }, { 'WhisperAlerts.lua', 'EditModePilots.lua' },
+	{ 'AddonEditMode.lua', 'EditModeReminders.lua' }, { 'ReminderStyle.lua', 'EditModeReminders.lua' },
+	{ 'TalentReminders.lua', 'EditModeReminders.lua' }, { 'DungeonPreparation.lua', 'EditModeReminders.lua' }, { 'EncounterPoisonReminder.lua', 'EditModeReminders.lua' },
 	{ 'PlatynatorColors.lua', 'UnitFrames.lua' },
 	{ 'SquareAuraIcons.lua', 'TargetAuraStyle.lua' }, { 'ReminderStyle.lua', 'BarAppearanceSettings.lua' },
 	{ 'MonkResourceCastBar.lua', 'PlayerCastBar.lua' }, { 'RollTheBonesSound.lua', 'CooldownManager.lua' },

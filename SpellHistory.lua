@@ -352,7 +352,7 @@ function Feature:ApplyLock()
 	end
 
 	local db = _G.BetterUIDB or NS.DB or {}
-	local locked = db.spellHistoryLocked and true or false
+	local locked = NS.AddonEditMode or (db.spellHistoryLocked and true or false)
 	self.frame.handle:EnableMouse(not locked)
 	self.frame.handle:SetShown(not locked)
 	self:Refresh()
@@ -364,7 +364,8 @@ function Feature:Refresh()
 	end
 
 	local db = _G.BetterUIDB or NS.DB or {}
-	local locked = db.spellHistoryLocked and true or false
+	local locked = NS.AddonEditMode or (db.spellHistoryLocked and true or false)
+	local editing = NS.AddonEditMode and NS.AddonEditMode:IsEditing("spellHistory")
 	local iconSize = self.iconSize or DEFAULT_ICON_SIZE
 	local queueSize = self.queueSize or DEFAULT_QUEUE_SIZE
 
@@ -397,7 +398,7 @@ function Feature:Refresh()
 			end
 
 			slot:Show()
-		elseif i <= queueSize and not locked then
+		elseif i <= queueSize and (editing or not locked) then
 			slot.icon:SetTexture(PREVIEW_ICON)
 			slot.icon:SetAlpha(0.35)
 			slot.timeText:Hide()
@@ -411,7 +412,7 @@ function Feature:Refresh()
 	end
 
 	local count = #self.entries
-	self.frame:SetShown(self._enabled and (not locked or (CanRecordHere() and count > 0)))
+	self.frame:SetShown(self._enabled and (editing or not locked or (CanRecordHere() and count > 0)))
 end
 
 function Feature:StopExpirationTimer()
@@ -602,7 +603,7 @@ function Feature:RefreshSettings()
 	local db = _G.BetterUIDB or NS.DB or {}
 	if not db.enableSpellHistory then self:Disable(); return end
 	if not self._enabled then self:Enable(); return end
-	if not CanRecordHere() then self:Clear() end
+	if not CanRecordHere() and not (NS.AddonEditMode and NS.AddonEditMode:IsEditing("spellHistory")) then self:Clear() end
 	self:ApplyLayout()
 	self:ApplyLock()
 end

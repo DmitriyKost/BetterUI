@@ -3,7 +3,8 @@ local Sharing = {}
 NS.ConfigSharing = Sharing
 
 -- Only class/spec-independent appearance is eligible. No feature enables,
--- tracked spells/items, consumable selections, or account-wide settings.
+-- tracked spells/items or consumable selections. Portable presentation may
+-- include account-wide widgets, but never renderer-owned global style toggles.
 local ranges = {
 	segmentedResourceBarWidth = { 100, 400 }, segmentedResourceBarHeight = { 6, 30 }, segmentedResourceBarSpacing = { 0, 16 },
 	personalResourceWidth = { 100, 300 }, personalResourceHealthHeight = { 10, 30 }, personalResourcePowerHeight = { 10, 30 },
@@ -13,6 +14,14 @@ local ranges = {
 	dungeonPrepIconSize = { 24, 64 }, dungeonPrepSpacing = { 0, 16 }, customUtilityReadyGlowSeconds = { 1, 10 },
 	totemFrameFontSize = { 8, 18 },
 	talentReminderWidth = { 220, 600 },
+	roguePoisonIconSize = { 24, 64 }, roguePoisonSpacing = { 0, 16 },
+	encounterPoisonIconSize = { 24, 64 }, encounterPoisonSpacing = { 0, 16 },
+	skyridingHUDWidth = { 120, 400 }, skyridingHUDHeight = { 8, 24 }, pullCountdownFontSize = { 16, 64 },
+	perfSegmentSpacing = { 0, 40 }, perfPadding = { 0, 24 },
+	bladeFlurryBarHeight = { 6, 30 }, bladeFlurryBarFontSize = { 8, 24 },
+	envenomBarHeight = { 6, 30 }, envenomBarFontSize = { 8, 24 },
+	monkResourceCastBarHeight = { 6, 30 }, monkResourceCastBarFontSize = { 8, 24 },
+	playerCastBarWidth = { 150, 500 }, playerCastBarHeight = { 10, 40 }, playerCastBarFontSize = { 8, 24 },
 }
 local booleans = {
 	personalResourceEnergyBelowSegments = true,
@@ -23,15 +32,24 @@ local booleans = {
 	cooldownManagerShowTenths = true, cooldownManagerReduceGlowAnimation = true, cooldownManagerStyleTrackedBars = true,
 	totemFrameUnlocked = true, totemFrameStyleIcons = true,
 	talentReminderLocked = true,
+	perfShowFPS = true, perfShowHomeMS = true, perfShowWorldMS = true, perfShowTime = true,
+	perfUseClassColor = true, perfVertical = true, skyridingHUDSecondWind = true,
+	cooldownManagerCenterEssentialRows = true, cooldownManagerCenterUtilityRows = true, cooldownManagerCenterBuffRows = true,
 }
 local anchors = { TOPLEFT = true, TOP = true, TOPRIGHT = true, LEFT = true, CENTER = true, RIGHT = true,
 	BOTTOMLEFT = true, BOTTOM = true, BOTTOMRIGHT = true }
-local textAlignments = { personalResourceHealthTextAlignment = true, personalResourcePowerTextAlignment = true }
-local points, positions = {}, { generalUtilityPosition = true, dungeonPrepPosition = true, talentReminderPosition = true }
+local textAlignments = { personalResourceHealthTextAlignment = true, personalResourcePowerTextAlignment = true,
+	bladeFlurryBarTextAlignment = true, envenomBarTextAlignment = true }
+local anchored = { roguePoisonReminderPosition = true, encounterPoisonPosition = true, pullCountdownPosition = true, whisperAlertPosition = true }
+local points, positions = {}, { generalUtilityPosition = true, dungeonPrepPosition = true, talentReminderPosition = true, skyridingHUDPosition = true }
+for key in pairs(anchored) do positions[key] = true end
 for _, prefix in ipairs({ "spellHistory", "totemFrame" }) do
 	points[prefix .. "Point"], points[prefix .. "RelativePoint"] = true, true
 	ranges[prefix .. "X"], ranges[prefix .. "Y"] = { -20000, 20000 }, { -20000, 20000 }
 end
+points.perfPoint, points.perfRelPoint = true, true
+ranges.perfX, ranges.perfY = { -20000, 20000 }, { -20000, 20000 }
+local segments = { fps = true, home = true, world = true, time = true }
 local function Secret(value) return issecretvalue and issecretvalue(value) end
 local function Number(value) return not Secret(value) and type(value) == "number" and value == value and math.abs(value) < math.huge end
 local function Text(value) return not Secret(value) and type(value) == "string" and #value > 0 and #value <= 256 end
@@ -46,6 +64,7 @@ local function Position(value)
 end
 local function Keys()
 	local keys = {}; for _, set in ipairs({ ranges, booleans, points, positions, textAlignments }) do for key in pairs(set) do keys[key] = true end end
+	keys.perfFontSizes, keys.perfSegmentOrder = true, true
 	return keys
 end
 local keys = Keys()
@@ -55,7 +74,23 @@ local function Value(key, value)
 		if Number(value) and value >= ranges[key][1] and value <= ranges[key][2] then return value end
 	elseif booleans[key] then if type(value) == "boolean" then return value end
 	elseif points[key] then if type(value) == "string" and anchors[value] then return value end
-	elseif positions[key] then return Position(value) end
+	elseif positions[key] then
+		local out = Position(value); if not out then return end
+		if anchored[key] then
+			if Secret(value.point) or Secret(value.relativePoint) or type(value.point) ~= "string" or not anchors[value.point] or type(value.relativePoint) ~= "string" or not anchors[value.relativePoint] then return end
+			out.point, out.relativePoint = value.point, value.relativePoint
+		end
+		return out
+	elseif key == "perfFontSizes" and type(value) == "table" then
+		local out = {}; for id, size in pairs(value) do if Secret(id) or not segments[id] or not Number(size) or size < 8 or size > 32 then return end; out[id] = size end; return out
+	elseif key == "perfSegmentOrder" and type(value) == "table" then
+		local out, seen, count = {}, {}, 0
+		for index, id in pairs(value) do
+			if not Number(index) or index < 1 or index > 4 or index % 1 ~= 0 or Secret(id) or not segments[id] or seen[id] then return end
+			seen[id], out[index], count = true, id, count + 1
+		end
+		if count == #out and count > 0 then return out end
+	end
 	if textAlignments[key] and (value == "LEFT" or value == "CENTER" or value == "RIGHT") then return value end
 end
 local function GroupLayouts(groups, order, values)
@@ -144,6 +179,23 @@ function Sharing:Capture()
 	end
 	return Normalize(data)
 end
+-- Same allowlist/normalization, without needing a selected specialization or
+-- player identity. Layout profiles contain presentation, not character records.
+function Sharing:CaptureLayout()
+	if not NS.DB or NS.CharacterSettingsPendingRestart then return end
+	local data = { name = "Layout", realm = "Account", class = "ANY", spec = 1, specName = "Appearance", time = 0, values = {}, unset = {} }
+	for key in pairs(keys) do
+		local value = NS.DB[key]
+		if value == nil then data.unset[key] = true else
+			local valid = Value(key, value); if valid == nil then return end; data.values[key] = valid
+		end
+	end
+	data.values.customUtilityGroups, data.values.customUtilityGroupOrder = NS.DB.customUtilityGroups, NS.DB.customUtilityGroupOrder
+	for _, side in ipairs({ "Left", "Right" }) do for _, suffix in ipairs({ "Size", "Spacing", "Columns" }) do
+		local key = "customUtility" .. side .. suffix; data.values[key] = NS.DB[key]
+	end end
+	return Normalize(data)
+end
 local normalizedRegistry
 local function Registry()
 	local account = BetterUIDB or NS.DB
@@ -201,7 +253,9 @@ end
 function Sharing:Apply(source)
 	local plan, message = self:Plan(source); if not plan then return nil, message end
 	if #plan == 0 then return nil, "No portable appearance settings found." end
+	if NS.AddonEditMode and NS.AddonEditMode.active and not NS.AddonEditMode.advanced then NS.AddonEditMode:Save(); NS.AddonEditMode:Leave() end
 	for _, change in ipairs(plan) do NS.DB[change.key] = Copy(change.value) end
+	if NS.EditModeProfiles then NS.EditModeProfiles:SaveCurrent() end
 	self:SaveSnapshot(); return true
 end
 local STRING_PREFIX, MAX_STRING = "BUIA1:", 131072

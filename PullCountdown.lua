@@ -4,12 +4,15 @@ NS.Features.PullCountdown = Feature
 local driver = CreateFrame("Frame")
 local nativeTimers = setmetatable({}, { __mode = "k" })
 local deadline, wake, finish, timelineID, serial = nil, nil, nil, nil, 0
+local timerKind
 local PULL_ICON_SPELL = 193358 -- Grand Melee: fixed artwork, independent of equipped weapon.
 local nativeTracker, subscriptions, settingSubscriptions
 local subscriptionHooks = setmetatable({}, { __mode = "k" })
 local countdownEvents = { START_PLAYER_COUNTDOWN = true, CANCEL_PLAYER_COUNTDOWN = true }
 local soundHandles = {}
 local function DB() return NS.DB or BetterUIDB or {} end
+local function Editing() return NS.AddonEditMode and NS.AddonEditMode:IsEditing("pullCountdown") end
+local function Unlocked() return not NS.AddonEditMode and DB().pullCountdownLocked == false end
 local function Public(value) if not (issecretvalue and issecretvalue(value)) then return value end end
 local function Number(value)
 	value = Public(value)
@@ -95,12 +98,14 @@ end
 local function MaskNative(tracker, readable)
 	if not tracker or type(Public(tracker.timerList)) ~= "table" then return end
 	local countdownType = Enum and Enum.StartTimerType and Enum.StartTimerType.PlayerCountdown
+	local challengeType = Enum and Enum.StartTimerType and Enum.StartTimerType.ChallengeModeCountdown
 	if not countdownType then return end
 	for _, timer in ipairs(tracker.timerList) do
 		if timer and not (timer.IsForbidden and timer:IsForbidden()) then
 			local kind = Public(timer.type)
 			local state = nativeTimers[timer]
-			if kind == countdownType and Feature._enabled and readable and not InCombatLockdown() and not MessagingLocked() then
+			local managed = kind == countdownType or (challengeType and kind == challengeType and DB().pullCountdownMythicPlus ~= false)
+			if managed and Feature._enabled and readable and not InCombatLockdown() and (kind == challengeType or not MessagingLocked()) then
 				if not state then
 					state = { alpha = Number(timer:GetAlpha()) or 1 }; nativeTimers[timer] = state
 					hooksecurefunc(timer, "SetAlpha", function(_, value)
@@ -130,10 +135,11 @@ function Feature:EnsureFrame()
 	end)
 	frame:SetScript("OnUpdate", function()
 		if not self._enabled or InCombatLockdown() then frame:Hide(); return end
-		if not deadline then if DB().pullCountdownLocked ~= false then frame:Hide() end; return end
+		if Editing() then return end
+		if not deadline then if not Unlocked() then frame:Hide() end; return end
 		local remaining = deadline - GetTime()
 		if remaining <= 0 then self:Complete(); return end
-		if remaining > 5 then frame:Hide(); return end
+		if timerKind ~= "challenge" and remaining > 5 then frame:Hide(); return end
 		local value = math.ceil(remaining)
 		if self.lastNumber ~= value then text:SetText(tostring(value)); self.lastNumber = value end
 		self:TickSound(value)
@@ -146,7 +152,7 @@ function Feature:ApplyAppearance()
 	local file = font:GetFont()
 	local size = math.floor(math.max(16, math.min(64, Number(tonumber(DB().pullCountdownFontSize)) or 32)) + .5)
 	self.text:SetFont(file, size, "OUTLINE")
-	self.frame:EnableMouse(DB().pullCountdownLocked == false)
+	self.frame:EnableMouse(Unlocked())
 	self.frame:ClearAllPoints()
 	local p = DB().pullCountdownPosition
 	if type(p) == "table" and p.point and p.relativePoint then self.frame:SetPoint(p.point, UIParent, p.relativePoint, p.x or 0, p.y or 0)
@@ -154,37 +160,43 @@ function Feature:ApplyAppearance()
 end
 function Feature:Clear()
 	serial = serial + 1; deadline = nil; self.lastNumber = nil
+	timerKind = nil
 	self.tickSounds = nil
 	if StopSound then for _, handle in ipairs(soundHandles) do StopSound(handle) end end
 	wipe(soundHandles)
 	if wake then wake:Cancel(); wake = nil end
 	if finish then finish:Cancel(); finish = nil end
 	CancelTimeline()
-	if self.frame then self.frame:Hide() end
+	if self.frame then
+		if self._enabled and Editing() then self.text:SetText("5"); self.frame:Show() else self.frame:Hide() end
+	end
 end
 function Feature:Complete()
-	local wasRunning = deadline ~= nil
+	local wasRunning = deadline ~= nil and timerKind ~= "challenge"
 	self:Clear()
 	if wasRunning and self._enabled and not InCombatLockdown() then PlayKit("UI_COUNTDOWN_FINISHED", 158566) end
 end
-function Feature:StartDisplay(remaining)
+function Feature:StartDisplay(remaining, kind)
+	if timerKind == "challenge" and deadline and deadline > GetTime() then return end
 	self:Clear()
 	remaining = Number(remaining)
-	if not self._enabled or InCombatLockdown() or MessagingLocked() or not remaining or remaining <= 0 or remaining > Maximum() then return end
+	if not self._enabled or InCombatLockdown() or (kind ~= "challenge" and MessagingLocked()) or not remaining or remaining <= 0 or remaining > Maximum() then return end
 	self:EnsureFrame(); self:ApplyAppearance()
 	deadline = GetTime() + remaining
-	self.tickSounds = {}
+	timerKind = kind or "pull"
+	self.tickSounds = timerKind == "pull" and {} or nil
 	MaskNative(_G.TimerTracker, true)
-	AddTimeline(remaining)
+	if timerKind == "pull" then AddTimeline(remaining) end
 	local generation = serial
 	local function ShowFinalFive()
-		if generation ~= serial or not self._enabled or InCombatLockdown() or not deadline then return end
+		if generation ~= serial or not self._enabled or InCombatLockdown() or not deadline or Editing() then return end
 		local value = deadline - GetTime()
 		if value <= 0 then self:Complete(); return end
 		self.lastNumber = math.ceil(value); self.text:SetText(tostring(self.lastNumber)); self.frame:Show()
 		self:TickSound(self.lastNumber)
 	end
-	if remaining <= 5 then ShowFinalFive()
+	if Editing() then self.text:SetText("5"); self.frame:Show() end
+	if remaining <= 5 or timerKind == "challenge" then ShowFinalFive()
 	else wake = C_Timer.NewTimer(remaining - 5, function()
 		if generation ~= serial then return end
 		wake = nil; ShowFinalFive()
@@ -193,11 +205,19 @@ function Feature:StartDisplay(remaining)
 end
 function Feature:RefreshSettings()
 	if DB().enablePullCountdown then self:Enable() else self:Disable() end
+	if NS.AddonEditMode and NS.AddonEditMode.RefreshEntries then NS.AddonEditMode:RefreshEntries() end
 end
 function Feature:ResetPosition()
 	if InCombatLockdown() then return end
 	DB().pullCountdownPosition = nil; self:ApplyAppearance()
 end
+function Feature:RestorePosition() self:ApplyAppearance() end
+function Feature:SavePosition()
+	if not self.frame or InCombatLockdown() then return end
+	local point, _, relativePoint, x, y = self.frame:GetPoint(1)
+	if Number(x) and Number(y) then DB().pullCountdownPosition = { point = point, relativePoint = relativePoint, x = x, y = y } end
+end
+function Feature:ClearEditModePreview() if self.frame then self.frame:Hide() end end
 function Feature:EnableTimeline()
 	if InCombatLockdown() then return end
 	if C_EncounterTimeline and C_EncounterTimeline.IsFeatureAvailable and not C_EncounterTimeline.IsFeatureAvailable() then
@@ -214,11 +234,13 @@ function Feature:Enable()
 			if self._enabled then MaskNative(tracker, Number(remaining) ~= nil) end
 		end)
 	end
-	for _, event in ipairs({ "START_PLAYER_COUNTDOWN", "CANCEL_PLAYER_COUNTDOWN", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "ADDON_RESTRICTION_STATE_CHANGED", "PLAYER_ENTERING_WORLD" }) do driver:RegisterEvent(event) end
+	for _, event in ipairs({ "START_PLAYER_COUNTDOWN", "CANCEL_PLAYER_COUNTDOWN", "START_TIMER", "STOP_TIMER_OF_TYPE", "CHALLENGE_MODE_RESET", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "ADDON_RESTRICTION_STATE_CHANGED", "PLAYER_ENTERING_WORLD" }) do driver:RegisterEvent(event) end
+	if timerKind == "challenge" and DB().pullCountdownMythicPlus == false then self:Clear(); RestoreNative(); remaining = nil end
 	if remaining and remaining > 0 then
-		if DB().pullCountdownTimeline == false then CancelTimeline() else AddTimeline(remaining) end
-		if remaining <= 5 and not InCombatLockdown() then self.lastNumber = math.ceil(remaining); self.text:SetText(tostring(self.lastNumber)); self.frame:Show() end
-	elseif not InCombatLockdown() and DB().pullCountdownLocked == false then self.text:SetText("5"); self.frame:Show()
+		if timerKind == "pull" then if DB().pullCountdownTimeline == false then CancelTimeline() else AddTimeline(remaining) end end
+		if Editing() then self.text:SetText("5"); self.frame:Show()
+		elseif (remaining <= 5 or timerKind == "challenge") and not InCombatLockdown() then self.lastNumber = math.ceil(remaining); self.text:SetText(tostring(self.lastNumber)); self.frame:Show() end
+	elseif not InCombatLockdown() and (Editing() or Unlocked()) then self.text:SetText("5"); self.frame:Show()
 	else self.frame:Hide() end
 end
 function Feature:Disable()
@@ -235,7 +257,7 @@ function Feature:Command(message)
 	if InCombatLockdown() then NS.Print("Start pull countdowns outside combat."); return end
 	if C_PartyInfo.DoCountdown(seconds) == false then NS.Print("Blizzard declined the countdown. Check your group permissions and current state.") end
 end
-driver:SetScript("OnEvent", function(_, event, _, remaining)
+driver:SetScript("OnEvent", function(_, event, arg1, remaining)
 	if event == "PLAYER_LOGIN" then
 		driver:UnregisterEvent("PLAYER_LOGIN")
 		-- Prefer an existing boss mod's /pull. Our explicit command always works.
@@ -253,7 +275,24 @@ driver:SetScript("OnEvent", function(_, event, _, remaining)
 	if not Feature._enabled then return end
 	if event == "PLAYER_REGEN_DISABLED" or event == "PLAYER_REGEN_ENABLED" or event == "ADDON_RESTRICTION_STATE_CHANGED" then
 		TakeSubscriptions()
-		if InCombatLockdown() or MessagingLocked() then Feature:Clear() end
+		if InCombatLockdown() or (timerKind ~= "challenge" and MessagingLocked()) then Feature:Clear() end
+		return
+	end
+	local challenge = Enum and Enum.StartTimerType and Enum.StartTimerType.ChallengeModeCountdown
+	if event == "START_TIMER" then
+		if challenge and Public(arg1) == challenge and DB().pullCountdownMythicPlus ~= false then
+			local seconds = Number(remaining)
+			if seconds and seconds > 0 and seconds <= 60 then Feature:StartDisplay(seconds, "challenge") end
+		end
+		return
+	elseif event == "STOP_TIMER_OF_TYPE" then
+		if challenge and Public(arg1) == challenge and timerKind == "challenge" then Feature:Clear() end
+		return
+	elseif event == "CHALLENGE_MODE_RESET" then
+		if timerKind == "challenge" then Feature:Clear() end
+		return
+	elseif event == "CANCEL_PLAYER_COUNTDOWN" then
+		if timerKind ~= "challenge" then Feature:Clear() end
 		return
 	end
 	if event == "START_PLAYER_COUNTDOWN" then Feature:StartDisplay(remaining) else Feature:Clear() end

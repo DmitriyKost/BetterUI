@@ -32,7 +32,7 @@ assert(#feature:GetRules() == 0 and next(ns.DB) == nil)
 feature.EnsureFrame = function() end
 feature.frame = { Hide = function() changes = changes + 1 end, ClearAllPoints = function() end, SetPoint = function() end, SetWidth = function() end, SetSize = function() end, SetShown = function(_, shown) feature.visible = shown end }
 feature.header = { EnableMouse = function() end, SetShown = function() end }; feature.buttons = {}
-for _, poison in ipairs(feature.Poisons) do feature.buttons[poison.id] = { Hide = function() end, ClearAllPoints = function() end, SetPoint = function() end, Show = function() end } end
+for _, poison in ipairs(feature.Poisons) do feature.buttons[poison.id] = { Hide = function() end, ClearAllPoints = function() end, SetPoint = function() end, SetSize = function() end, Show = function() end } end
 local boss = { id = 1234, journalID = 2026, map = 1762, name = 'Second boss', instance = "King's Rest" }
 assert(feature:Add(boss, 8679, 'before'))
 assert(not feature:Add(boss, 8679, 'before'), 'Duplicate reminder accepted')
@@ -153,15 +153,28 @@ feature:Remove(1)
 assert(feature:Add({ name = 'Test regular add', instanceName = "King's Rest" }, 8679, 'after'))
 Event('CHALLENGE_MODE_RESET')
 assert(not feature.frame.shown and not feature.combatVisual.shown)
+ns.DB.encounterPoisonIconSize, ns.DB.encounterPoisonSpacing = 48, 8
 combat = true; feature.gate.shown = false -- native secure state-driver transition
 Event('PLAYER_REGEN_DISABLED'); Event('UNIT_DIED', npcGUID)
 assert(feature.combatVisual.shown and feature.visualIcons[8679].shown and not feature.gate.shown,
 	'Chain-pull combat kill did not show a non-secure visual reminder')
+assert(feature.combatVisual.height == 48 and feature.combatVisual.width == 74 and feature.visualIcons[8679].width == 48,
+	'Encounter poison appearance controls did not reach the combat-safe mirror')
 local combatClose
 for _, object in ipairs(visualObjects) do if object.parent == feature.combatVisual and object.scripts.OnClick then combatClose = object end end
 assert(combatClose); combatClose.scripts.OnClick()
 assert(not feature.combatVisual.shown, 'Combat notice cannot be dismissed safely')
 combat = false; feature.gate.shown = true; Event('PLAYER_REGEN_ENABLED')
 assert(not feature.frame.shown and not feature.combatVisual.shown, 'Combat dismissal replayed after combat ended')
+feature:Disable()
+local rules = feature:GetRules(true); for index = #rules, 1, -1 do table.remove(rules, index) end
+assert(feature:Add({ instanceName = "King's Rest" }, 381637, 'before'))
+local editing, previews = true, 0
+ns.AddonEditMode = { IsEditing = function(_, id) return editing and id == 'encounterPoisons' end,
+	RefreshPreview = function() previews = previews + 1 end }
+auras[381637] = {}; feature:Enable(); feature:RefreshForLayout()
+assert(previews > 0 and not feature.frame.shown)
+auras[381637], editing = nil, false
+assert(feature:GetMissing()[1] == 381637, 'Preview consumed a once-per-visit poison reminder')
 feature:Disable()
 print('PASS encounter poison: independent per-spec exact poison, target/private identity, after-kill not wipe, native non-key completion, resets, secure deferral and disabled cleanup')

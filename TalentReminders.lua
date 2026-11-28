@@ -299,7 +299,8 @@ local function CreateReminder()
 	root = CreateFrame("Frame", nil, UIParent); root:SetFrameStrata("MEDIUM"); root:SetClampedToScreen(true); root:SetMovable(true)
 	header = CreateFrame("Button", nil, root); header:SetPoint("TOPLEFT"); header:SetPoint("TOPRIGHT"); NS.ReminderStyle.Header(header, "TALENTS")
 	header:RegisterForDrag("LeftButton")
-	header:SetScript("OnDragStart", function() if not InCombatLockdown() and not DB().talentReminderLocked then root:StartMoving() end end)
+	header:EnableMouse(not NS.AddonEditMode)
+	header:SetScript("OnDragStart", function() if not NS.AddonEditMode and not InCombatLockdown() and not DB().talentReminderLocked then root:StartMoving() end end)
 	header:SetScript("OnDragStop", function()
 		root:StopMovingOrSizing(); if InCombatLockdown() then return end
 		local x, y = root:GetCenter(); local px, py = UIParent:GetCenter()
@@ -346,6 +347,11 @@ local function ShowCards(warnings, preview)
 end
 function Feature:Check(force)
 	if InCombatLockdown() then if root then root:Hide() end; return nil, "Talent checks resume after combat." end
+	if NS.AddonEditMode and NS.AddonEditMode:IsEditing("talentReminders") then
+		if root then root:Hide() end
+		NS.AddonEditMode:RefreshPreview("talentReminders")
+		return {}, "Edit Mode preview active; gameplay talent checks resume after editing."
+	end
 	if ActiveKey() then
 		if root then root:Hide(); root:StopMovingOrSizing() end
 		return nil, "Talent reminders stay hidden after the Mythic+ key starts. Reset or leave the instance to check again."
@@ -394,7 +400,7 @@ function Feature:Check(force)
 	end
 	self.lastMessages, self.lastWarnings = messages, warnings
 	if not self._enabled then return messages, context and (#messages .. " unmet rule(s). Enable Talent Reminders to show the reminder.") or "Not inside a supported dungeon/raid." end
-	local preview = #messages == 0 and unmet == 0 and DB().talentReminderLocked == false and not previewDismissed
+	local preview = not NS.AddonEditMode and #messages == 0 and unmet == 0 and DB().talentReminderLocked == false and not previewDismissed
 	if #messages == 0 and not preview then if root then root:Hide() end; return messages, context and "Talents match applicable rules (or none configured for this context)." or "Not inside a supported dungeon/raid." end
 	if not root then CreateReminder() end
 	root:SetWidth(math.max(220, math.min(600, tonumber(DB().talentReminderWidth) or 340)))
@@ -414,6 +420,7 @@ end
 function Feature:Enable()
 	if not self._enabled then keyStarted, keyMap = nil, nil end
 	self._enabled = true
+	if NS.AddonEditMode and NS.AddonEditMode.RefreshEntries then NS.AddonEditMode:RefreshEntries() end
 	for _, event in ipairs({ "PLAYER_ENTERING_WORLD", "ZONE_CHANGED_NEW_AREA", "READY_CHECK", "CHALLENGE_MODE_START", "CHALLENGE_MODE_RESET", "ENCOUNTER_END", "PLAYER_TARGET_CHANGED", "PLAYER_FOCUS_CHANGED", "TRAIT_CONFIG_UPDATED", "TRAIT_CONFIG_LIST_UPDATED", "TRAIT_NODE_CHANGED", "ACTIVE_COMBAT_CONFIG_CHANGED", "SELECTED_LOADOUT_CHANGED", "PLAYER_REGEN_ENABLED", "PLAYER_REGEN_DISABLED" }) do driver:RegisterEvent(event) end
 	Queue()
 end
@@ -423,6 +430,7 @@ function Feature:Disable()
 	talentCache = {}
 	keyStarted, keyMap = nil, nil
 	self:ResetDismissals()
+	if NS.AddonEditMode and NS.AddonEditMode.RefreshEntries then NS.AddonEditMode:RefreshEntries() end
 end
 function Feature:RefreshSpecialization()
 	manualBoss, manualInstance = nil, nil
@@ -431,6 +439,12 @@ function Feature:RefreshSpecialization()
 	if root then root:Hide() end
 	if DB().enableTalentReminders then self:Enable() else self:Disable() end
 	if NS.RefreshTalentReminderSettings then NS.RefreshTalentReminderSettings() end
+end
+function Feature:RefreshForLayout() if self._enabled then self:Check() elseif root then root:Hide() end end
+function Feature:RestorePosition()
+	if not root or InCombatLockdown() then return end
+	local p = DB().talentReminderPosition
+	root:ClearAllPoints(); root:SetPoint("CENTER", UIParent, "CENTER", p and p.x or 0, p and p.y or 180)
 end
 driver:SetScript("OnEvent", function(_, event)
 	if event == "CHALLENGE_MODE_START" then

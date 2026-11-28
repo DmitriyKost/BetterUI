@@ -28,6 +28,7 @@ function NS.RegisterPerformanceProbeProvider(provider)
 end
 
 local defaults = {
+	editModeAppearanceEnabled = true,
 	enableTricksOfTheTrade = false,
 	tricksWarningDungeons = true,
 	tricksWarningRaids = true,
@@ -153,6 +154,7 @@ local defaults = {
 	enablePerformanceMonitor = false,
 	enablePullCountdown = false,
 	pullCountdownTimeline = true,
+	pullCountdownMythicPlus = true,
 	pullCountdownFontSize = 32,
 	pullCountdownLocked = true,
 	enablePlayerCastBar = false,
@@ -445,6 +447,11 @@ f:SetScript("OnEvent", function(_, event, addon)
 		preparationRefreshQueued = true
 		C_Timer.After(0, function()
 			preparationRefreshQueued = false
+			local current = CurrentSpecialization()
+			local previous = NS.GetCustomUtilitySpecialization and NS.GetCustomUtilitySpecialization()
+			if current and current ~= previous and EventRegistry and EventRegistry.TriggerEvent then
+				EventRegistry:TriggerEvent("BetterUI.BeforeSpecProfileChange")
+			end
 			if NS.SaveConfigSnapshot then NS.SaveConfigSnapshot() end
 			local preparationChanged = NS.RefreshDungeonPreparationProfile()
 			local utilityChanged = NS.RefreshCustomUtilityProfile and NS.RefreshCustomUtilityProfile()
@@ -461,6 +468,9 @@ f:SetScript("OnEvent", function(_, event, addon)
 			if utilityChanged then
 				local feature = NS.Features.CustomUtility
 				if feature and feature.RefreshSpecialization then feature:RefreshSpecialization() end
+			end
+			if (utilityChanged or preparationChanged or talentsChanged) and EventRegistry and EventRegistry.TriggerEvent then
+				EventRegistry:TriggerEvent("BetterUI.SpecProfilesChanged")
 			end
 			if (preparationChanged or utilityChanged) and NS.SaveConfigSnapshot then NS.SaveConfigSnapshot() end
 			if (preparationChanged or utilityChanged) and NS.RefreshConfigSharingWindow then NS.RefreshConfigSharingWindow() end

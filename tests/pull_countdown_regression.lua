@@ -32,7 +32,7 @@ tracker.events.START_PLAYER_COUNTDOWN, tracker.events.CANCEL_PLAYER_COUNTDOWN, t
 tracker.timerList[1] = nativeTimer
 local env = setmetatable({
 	CreateFrame = function() local o = Object(); objects[#objects + 1] = o; return o end,
-	UIParent = {}, SlashCmdList = {}, Enum = { StartTimerType = { PlayerCountdown = 3 } },
+	UIParent = {}, SlashCmdList = {}, Enum = { StartTimerType = { PlayerCountdown = 3, ChallengeModeCountdown = 2 } },
 	Constants = { PartyCountdownConstants = { MaxCountdownSeconds = 3600 } },
 	SystemFont_NamePlateCastBar = { GetFont = function() return 'native-font', 12 end },
 	GetTime = function() return now end, InCombatLockdown = function() return combat end,
@@ -150,6 +150,38 @@ local removed = #cancelled; Event('CANCEL_PLAYER_COUNTDOWN')
 assert(#cancelled == removed, 'Finished event awaiting native removal was canceled again')
 feature:Disable()
 -- A separately registered boss mod retains its command.
+feature:Enable()
+local soundsBefore, timelineBefore = #sounds, #added
+local start = now
+env.TimerTracker_StartTimerOfType(tracker, 2, 10, 10); Event('START_TIMER', 2, 10, 10)
+assert(nativeTimer.alpha == 0 and tracker.events.START_TIMER and feature.text.text == '10' and feature.frame.shown,
+	'Mythic+ classic artwork was not replaced without removing its native handler')
+Advance(start + 4); assert(feature.text.text == '6')
+Event('CANCEL_PLAYER_COUNTDOWN'); Event('START_TIMER', 1, 40, 40)
+assert(feature.frame.shown and feature.text.text == '6', 'Unrelated player/PvP timer cancels M+ preparation')
+Advance(start + 5); Event('START_TIMER', 2, 10, 10)
+assert(feature.text.text == '5', 'Repeated native start restarted the M+ preparation countdown')
+Advance(start + 10)
+assert(not feature.frame.shown and #sounds == soundsBefore and #added == timelineBefore,
+	'M+ preparation duplicated native audio or created a second boss timeline event')
+env.TimerTracker_StartTimerOfType(tracker, 2, 10, 10); Event('START_TIMER', 2, 10, 10)
+ns.DB.pullCountdownMythicPlus = false; feature:RefreshSettings()
+assert(not feature.frame.shown and nativeTimer.alpha == .8, 'Opting out did not restore native M+ artwork')
+ns.DB.pullCountdownMythicPlus = true; messagingLocked = true
+env.TimerTracker_StartTimerOfType(tracker, 2, 10, 10); Event('START_TIMER', 2, 10, 10)
+Event('ADDON_RESTRICTION_STATE_CHANGED')
+assert(feature.frame.shown and nativeTimer.alpha == 0, 'Chat lockdown incorrectly blocks local public M+ countdown rendering')
+Event('STOP_TIMER_OF_TYPE', 1); assert(feature.frame.shown)
+Event('STOP_TIMER_OF_TYPE', 2); assert(not feature.frame.shown)
+messagingLocked = false
+local editing = true
+ns.AddonEditMode = { IsEditing = function(_, id) return editing and id == 'pullCountdown' end }
+feature:RefreshSettings(); local previewTimers = #timers
+Advance(now + 1)
+assert(feature.text.text == '5' and feature.frame.shown and #timers == previewTimers and #sounds == soundsBefore,
+	'Edit Mode preview scheduled countdowns or played sounds')
+editing = false; feature:RefreshSettings(); assert(not feature.frame.shown)
+feature:Disable()
 env.SLASH_OTHER1 = '/pull'; env.SLASH_BETTERUIPULL2 = nil; Event('PLAYER_LOGIN')
 assert(env.SLASH_BETTERUIPULL2 == nil and env.SLASH_BETTERUIPULL1 == '/buipull')
 print('PASS pull countdown: native group transport, command conflicts/validation, final-five white outlined display, full timeline/cancel/expiry, combat/private isolation, native timer reuse, stable refresh and owned cleanup')

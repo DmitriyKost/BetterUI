@@ -442,4 +442,11 @@ assert(buttons[5].attributes.item1 == 'item:888' and buttons[5].attributes['targ
 assert(buttons[4].attributes.item1 == 'item:103' and buttons[4].attributes['target-slot1'] == 16)
 assert(#Buttons() == 5, 'Hand migration allocated new secure buttons')
 assert(not source:find('NewTicker', 1, true) and not source:find('"OnUpdate"', 1, true), 'Preparation introduced polling')
+local previewCalls, beforePreviewQueries, activeBeforePreview = 0, auraQueries, feature._active
+ns.AddonEditMode = { IsEditing = function(_, id) return id == 'dungeonPreparation' end,
+	RefreshPreview = function() previewCalls = previewCalls + 1 end }
+for _, button in ipairs(buttons) do button.SetAttribute = function() error('Layout preview rewrote a secure consumable action') end end
+feature:RefreshForLayout()
+assert(previewCalls == 1 and auraQueries == beforePreviewQueries and not hud.shown and feature._active == activeBeforePreview)
+assert(feature:CheckNow():find('Close Edit Mode', 1, true) and feature._active == activeBeforePreview)
 print('PASS dungeon preparation: independent MH/OH items/matches/durations, legacy hand preservation, empty/shield/restricted hands, secure targets/combat deferral, one-shot timing and preparation lifecycle')

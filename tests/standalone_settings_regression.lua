@@ -2,7 +2,7 @@ local root = (arg[1] or ".") .. "/"
 local f = assert(io.open(root .. "Settings.lua")); local source = f:read("*a"); f:close()
 local first = assert(source:find("local standaloneWindow", 1, true))
 local objects, builds, launcher, editorPanel = {}, 0
-local combat = false
+local combat, jobs, closeEvents = false, {}, 0
 local function Object(parent)
 	local o = { parent = parent, shown = true, scripts = {}, events = {} }; objects[#objects + 1] = o
 	function o:RegisterEvent(event) self.events[event] = true end
@@ -20,6 +20,7 @@ local function Object(parent)
 	function o:SetText(text) self.text = text end
 	function o:StartMoving() self.moving = true end
 	function o:StopMovingOrSizing() self.moving = false end
+	function o:Raise() self.raised = true end
 	return setmetatable(o, { __index = function(_, key)
 		if key:match("^Set") or key:match("^Register") or key:match("^Enable") then return function() end end
 	end })
@@ -28,6 +29,8 @@ local ns = { Features = { ChatStyle = { PrintDiagnostics = function() end, Toggl
 local env = setmetatable({
 	ADDON_NAME = "BetterUI", NS = ns, UISpecialFrames = {}, SlashCmdList = {},
 	InCombatLockdown = function() return combat end,
+	C_Timer = { After = function(_, callback) jobs[#jobs + 1] = callback end },
+	EventRegistry = { TriggerEvent = function(_, event) assert(event == 'BetterUI.SettingsClosed'); closeEvents = closeEvents + 1 end },
 	UIParent = Object(), SettingsPanel = Object(),
 	Settings = {
 		RegisterCanvasLayoutCategory = function(panel, name)
@@ -38,6 +41,7 @@ local env = setmetatable({
 	},
 	BuildPanelUI = function(panel)
 		builds = builds + 1; editorPanel = panel
+		panel._buiFocusSection = function(key) panel.focused = key; panel.focusCalls = (panel.focusCalls or 0) + 1 end
 		panel:SetScript("OnShow", function(self) self.refreshed = true end)
 	end,
 	hooksecurefunc = function() error("Hooked native UIPanel lifecycle") end,
@@ -72,6 +76,7 @@ env.SlashCmdList.BETTERUI("")
 assert(#objects == allocated and builds == 1 and #env.UISpecialFrames == 1, "Repeated /bui leaks editor/escape entries")
 window:Hide()
 assert(not editorPanel.shown, "Hidden standalone editor leaves runtime UI refresh callbacks active")
+assert(closeEvents == 1, 'Settings close did not notify the suspended Edit Mode session')
 ns.OpenSettings(); assert(window.shown and editorPanel.shown and editorPanel.refreshed)
 combat = true; window.scripts.OnEvent(window, "PLAYER_REGEN_DISABLED")
 assert(not window.shown and not editorPanel.shown and not next(window.events), "Combat entry retained settings or its combat listener")
@@ -91,4 +96,25 @@ window:Hide(); env.UIParent:SetSize(1920, 1080); ns.OpenSettings()
 assert(window.width == 760 and window.height == 760 and window.scale == 1,
 	"Returning to a larger screen retains the old reduced size/scale")
 assert(not source:sub(first):find("UIPanelWindows", 1, true), "Standalone window registered as exclusive UIPanel")
+ns.OpenSettingsSection('spellHistory')
+assert(editorPanel.focused == 'spellHistory' and window.raised and #jobs == 1)
+local focused = editorPanel.focusCalls; window:Hide(); ns.OpenSettings()
+jobs[1](); assert(editorPanel.focusCalls == focused, 'Late focus request overrode a different reopen')
+jobs = {}; combat = true; local count = #objects; ns.OpenSettingsSection('performance')
+assert(#objects == count and #jobs == 0, 'Combat section open allocated UI or queued focus')
+combat = false
+local a = assert(source:find('panel._buiFocusSection = function(key)', 1, true))
+local b = assert(source:find('panel._buiRefreshSectionLayout = function()', a, true))
+local install = assert(loadstring('return function(panel, ActiveSettingsSpec, SECTION_SPACING)\n' .. source:sub(a, b - 1) .. '\nend'))
+setfenv(install, env)
+local p, header, section = Object(), Object(), Object()
+header.height, section.height, section.key, section._buiSpacingBefore = 18, 24, 'spellHistory', 4
+function section:SetCollapsed(value, persist) self.collapsed, self.persisted, self.height = value, persist, 200 end
+p._buiSections, p._buiLayoutEntries = { section }, { header, section }
+p._buiRefreshSectionLayout = function() end
+p._buiScrollFrame = { UpdateScrollChildRect = function() end, GetVerticalScrollRange = function() return 500 end,
+	SetVerticalScroll = function(self, value) self.offset = value end }
+install()(p, function() return 260 end, 8); p._buiFocusSection('spellHistory')
+assert(section.collapsed == false and section.persisted and p._buiScrollFrame.offset == 74,
+	'Advanced jump did not expand the target or account for category/header spacing')
 print("PASS standalone settings: lazy single editor, Blizzard launcher, independent parent, display bounds, Escape registration and panel visibility lifecycle")

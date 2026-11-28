@@ -234,9 +234,9 @@ raid's boss list; **Back** returns to raids. Adventure Guide artwork and spell
 tooltips provide context. Talent-list refreshes are coalesced and listen only
 while the section is visible, with combat/hidden callbacks skipped.
 
-Gold-underlined context/requirement tabs switch each list. **Position & size**
-expands the optional placement controls, leaving them out of the main selection
-flow. Saved cards show their enabled state and a separate Remove action.
+Gold-underlined context/requirement tabs switch each list. Position and width
+are edited in Edit Mode, outside the rule-selection workflow. Saved cards show
+their enabled state and a separate Remove action.
 
 Warnings are compact clickable icon/text rows with outlined/shadowed text,
 without an opaque card, colored stripe, or hover background.
@@ -244,7 +244,8 @@ They show the current encounter's artwork/name even for a multi-instance rule.
 The compact shared **TALENTS** header remains visible, with a dismiss-all X.
 The header's single dismiss-all button shares Preparation's native close-button
 style and size through the reminder presentation helper.
-Unlocking enables dragging the header. Dungeon/raid art uses Blizzard's square journal
+Esc → Edit Mode provides a plain Talent Reminder preview for position and width.
+Dungeon/raid art uses Blizzard's square journal
 search portrait with Blizzard's own UV crop, so its padding does not squash
 the image or make it appear small. Encounter artwork is a larger 36-unit
 square; the 28-unit talent icon shares its vertical center. Rows anchor
@@ -258,22 +259,59 @@ all reminders for this context; there are no individual close buttons.
 Dismissal survives ready checks, ordinary refreshes and combat
 until the context or committed talent/config changes. **Check now** explicitly
 clears dismissal and checks again. It is session-only, not a deleted/disabled
-rule. After a Mythic+ key starts, reminders and placement previews stay hidden
+rule. After a Mythic+ key starts, gameplay reminders stay hidden
 between pulls, after boss kills and across combat exits. The active-key API
 also covers loading/reloading during a run; resetting or leaving the instance
 allows checks again. **Check now** cannot bypass active-key suppression.
-Unlocking shows a dim placement
-preview even while solo; drag the header, then lock it. Width and Reset Position
-are available in settings. Talents are never
+Edit Mode's independent dim preview works even while solo and does not evaluate
+rules or clear dismissal. Width, coordinates and Reset Position are available in
+its popup; Advanced opens the rule editor. Gameplay checks resume after editing,
+including normal active-key suppression. Talents are never
 changed automatically. Pending/staged or unavailable talent data prompts a
 recheck rather than claiming a match. Warnings hide and checks pause in combat.
 Talent snapshots are cached until native trait changes, and event bursts are
 coalesced. No polling, ticker, or per-frame work is added. Profile appearance
 copying can transfer the generic reminder layout, but never talent rules.
 
-## Copy Profile Appearance
+## Edit Mode Appearance Profiles
 
-Open **`/bui → Configuration → Copy profile appearance`**. Select a saved
+Blizzard Edit Mode layouts now select shared BetterUI appearance automatically.
+Use the **same account-wide native layout** on your characters: positions, sizes,
+fonts and portable presentation follow it, without creating a BetterUI profile
+for each character. The first use of an unbound layout seeds its appearance from
+the current setup. Apply BetterUI, a native layout save with pending BetterUI
+edits, or closing normal advanced settings updates that shared appearance.
+
+Profiles also retain a positive list of selected compatible display features.
+Class-independent features (including the Custom Utility framework) can enable
+on other classes; class-specific features apply only to the matching class, with
+separate class buckets retained in the same layout. Unselected local features
+are not disabled. Tracked spells/items, group visibility, acceptable buffs,
+poison/encounter choices, reminder rules and per-spell colors stay private.
+Custom Utility uses the destination's own entries, not another class's spells.
+Custom Utility geometry matches by display order;
+destination entries remain intact. Layout switches apply outside combat and
+cancel/rebase open placement drafts before changing the appearance. Rename
+bindings follow the native rename workflow. Character-specific native layouts
+are isolated by character identity even when their names match; built-in presets
+have stable preset bindings.
+
+**`/bui → Configuration → Appearance profiles`** shows the active binding. Sharing
+is enabled by default and can be paused there. Before the first shared-profile
+application on a character/spec, a local appearance-only backup is retained.
+For a profile created before feature-selection support, update it once on the
+configured character using **Update layout look & selected features**. Normal
+settings changes also refresh this selection; automatic geometry saves/logouts
+do not replace it with a different character's private choices. Old BUIA1 strings
+remain appearance-only.
+**Use pre-sync look for this layout** reuses that backup as the current layout's
+shared appearance. It does not restore tracked definitions or enable switches.
+Blizzard layout export strings still do not contain BetterUI's separate data;
+use the appearance export below for another installation.
+
+### Optional copy/import workflow
+
+In the same section, select a saved
 character/spec from the compact list, then choose **Copy appearance & reload**.
 The destination and copied settings are summarized in the same window.
 
@@ -374,13 +412,13 @@ BetterUI can replace Personal Resource Display's Combo Points with rectangular s
 
 ### Poison Reminder
 
-Shows compact clickable poison icons when an applied poison falls below Dungeon Preparation's minimum duration during dungeon preparation (**34 minutes by default**), below **five minutes during an active Mythic+ run or encounter** (including between pulls in a running key), below five minutes outside dungeons, or a poison from the established setup is removed. Exactly the threshold passes. Dungeon entry/exit, key start/reset and encounter transitions refresh the policy; existing combat deferral and restricted-aura handling remain in effect. The reminder has a lockable drag handle, remembers its position, and keeps poison icons in stable slots while applying them. PvE suggestions use Instant plus Atrophic Poison for Outlaw and Subtlety; PvP mode uses Wound plus Crippling Poison. Assassination suggestions account for Dragon-Tempered Blades and can guide a two-lethal, two-non-lethal setup. Applying one suggestion leaves the remaining setup icons visible, while alternate poison choices still satisfy their matching slots.
+Shows compact clickable poison icons when an applied poison falls below Dungeon Preparation's minimum duration during dungeon preparation (**34 minutes by default**), below **five minutes during an active Mythic+ run or encounter** (including between pulls in a running key), below five minutes outside dungeons, or a poison from the established setup is removed. Exactly the threshold passes. Dungeon entry/exit, key start/reset and encounter transitions refresh the policy; existing combat deferral and restricted-aura handling remain in effect. Placement uses Edit Mode, and poison icons keep stable slots while applying them. PvE suggestions use Instant plus Atrophic Poison for Outlaw and Subtlety; PvP mode uses Wound plus Crippling Poison. Assassination suggestions account for Dragon-Tempered Blades and can guide a two-lethal, two-non-lethal setup. Applying one suggestion leaves the remaining setup icons visible, while alternate poison choices still satisfy their matching slots.
 
-Under **Personal Resources & Class Tools → Rogue**, configure icon size and gap,
-lock/unlock placement, or reset the saved position. Icons use black borders,
-centered white duration text and amber missing-poison markers. Short-duration
-warnings show remaining time without an overlapping warning glyph. Unlocked
-mode shows dim preview slots even with no warnings.
+Under **Personal Resources & Class Tools → Rogue**, configure poison behavior.
+Esc → Edit Mode provides position, icon size and gap controls using plain dim
+preview slots, even with no warnings. Icons use black borders, centered white
+duration text and amber missing-poison markers. Short-duration warnings show
+remaining time without an overlapping warning glyph.
 Secure click behavior is preserved; appearance and positioning changes wait
 until combat ends. Preferences remain per-character.
 
@@ -390,7 +428,7 @@ the normal reminder accepts a three-poison setup. PvP suggestions are unchanged.
 #### Separate encounter poison reminders
 
 **Personal Resources & Class Tools → Rogue: Encounter poison reminders** is a
-separate opt-in display, saved per character and specialization. Search and
+separate opt-in display with specialization-keyed rules. Search and
 select a dungeon or raid using the **same instance catalog as Talent Reminders**.
 By default the reminder applies to the **whole instance**. Optionally choose a
 boss inside that instance and **Before encounter / After its defeat**. A boss
@@ -407,7 +445,8 @@ a header. Apply the poison or dismiss it and that reminder stays quiet for the
 rest of the instance visit/run, even if the poison is later removed. Retargeting,
 ordinary refreshes and same-instance loading do not replay it. Leaving/re-entering
 the instance, starting/resetting a key, or reloading the UI starts a fresh session.
-Unlock its position to expose the drag handle; locking hides that handle.
+Use Edit Mode for a non-clickable position/size/spacing preview; the gameplay
+casting row and its plain combat notice retain their existing behavior.
 
 Before-encounter reminders use a readable target/focus boss name or the current
 encounter name. Names match exactly, ignoring case and surrounding whitespace;
@@ -1090,7 +1129,7 @@ Below the segments, the surge icon is left-aligned, speed is centered, and
 Second Wind is right-aligned. Speed stays centered when Second Wind is hidden.
 
 Shows on Skyriding mounts even while grounded; hides on dismount/steady flight.
-Unlock for an on-foot placement preview and drag outside combat. Width 120–400
+Use Esc → Edit Mode for a static on-foot placement preview. Width 120–400
 and pip height 8–24; position/appearance are account-wide. Locked display is
 click-through. Does not hide Blizzard's Vigor widget, change flight controls,
 cast spells or alter action bars. Speed/progress update at 10 Hz only while the
@@ -1116,6 +1155,13 @@ independent of ChatStyle and mouseover visibility. Enable either or both:
 - **Three-second badge:** an independent **NEW WHISPER** button above main chat
   remains visible even when chat is faded. It hides three seconds after the
   latest whisper, or earlier on click. This does not mark native conversations read.
+
+When notifications **and** the visual badge are enabled, Esc → Edit Mode shows
+a persistent placement preview. Drag it or set X/Y; Reset position restores its
+default chat-relative anchor. The saved position participates in shared native
+layout appearance. Sound-only configurations create no selection. Editing does
+not generate notifications/sounds, consume a live notice, or let its timer hide
+the preview. On exit, a real notification retains its original expiry.
 
 Uses incoming character and Battle.net whisper events without inspecting their
 message or sender arguments. It never opens chat, changes message routing, reads
@@ -1418,8 +1464,10 @@ per-character. Optional square-icon styling uses black borders and centered,
 outlined white duration text. Uncheck **Style icons** to retain Blizzard's
 circular visuals. Native timers, tooltips, and right-click dismissal remain
 Blizzard-owned; BetterUI does not query totem durations or replace their update
-logic. Unlock mode previews the selected style; duration font size and Reset
-Position are available under **Frames & Visuals → Totem Frame**. Moving the root
+logic. Esc → Edit Mode provides a static preview, position/reset controls,
+square/circular style and duration font size. It uses the shared editor rather
+than a separate unlock handle. Native icons are temporarily alpha-suppressed
+behind the preview and restored on exit/combat. Moving the root
 frame and protected appearance changes wait until combat ends. Newly acquired
 unprotected Totem icons receive cosmetic styling immediately, including in
 combat, without changing native timers, layout or dismissal. Pooled buttons restore their native
@@ -1646,11 +1694,14 @@ extra gap outside its inset artwork. In square mode, Custom Utility icons have
 the same two-unit artwork inset as native CDM icons, so spacing zero touches
 and spacing one leaves a one-unit gap. Group bounds and row/column positions
 use the same pitch. Existing saved spacing values are preserved.
-one column is vertical; enough columns creates a single row. Unlocked groups
-have draggable charcoal headers and empty preview slots. They initially anchor
-beside Essential CDM when available; dragging saves independent UIParent offsets.
-**Reset position** restores the default placement. Locking hides movers and
-empty previews. Configure entries with the feature disabled if preferred.
+One column is vertical; enough columns creates a single row. Esc → Edit Mode
+provides a separate selection for each enabled group, including empty placement
+slots. Position, size, spacing and columns can be changed there. Groups initially
+anchor beside Essential CDM when available; dragging saves independent UIParent
+offsets. Reset position restores that placement. The content manager still edits
+entries, order and glow rules; appearance Discard never undoes those definitions.
+Changing specialization ends an active group-editing draft before switching
+profiles, preventing old-spec appearance from leaking into the new profile.
 
 There is no separate Left/Right switch or duplicate list editor. Group boards,
 search, appearance and selected-icon glow controls live together in one manager.
@@ -1733,12 +1784,65 @@ mutations are performed. Fully restart WoW when first installing this module.
 
 ## General Utility
 
+### Shared Edit Mode pilot
+
+**Performance Monitor, General Utility, Spell History, Custom Utility groups,
+Skyriding HUD, Pull Countdown, Talent Reminders, Dungeon Preparation, Rogue
+Poisons, Encounter Poisons, Totem Frame and the enabled visual Whisper Badge**
+use **Esc → Edit Mode** for placement.
+Enable the feature in `/bui` first, then select its labeled
+outline to drag it or open appearance and numeric X/Y controls. The old unlock
+checkboxes and gameplay drag handles are hidden for these three elements.
+
+Edits preview live. **Apply BetterUI** saves the current pilot edits; **Discard
+edits**, closing Edit Mode without applying, or logging out/reloading without
+applying restores the last applied state. A native layout save also commits the
+pilot edits. Addon-only changes do not enable Blizzard's Save button, so use
+Apply BetterUI when only changing our elements. Existing position/settings scopes
+are preserved for private tracking, with portable appearance selected by the
+shared Edit Mode profiles above. Grid snapping and BetterUI data inside native
+layout export strings are not supplied. Combat pauses editing, rolls back
+unapplied drafts and defers protected module restoration until safe. A one-time
+chat/on-screen warning explains the interruption. On combat exit, selection
+handles return if native Edit Mode remains active; settings popups stay closed
+and no drag resumes. Closing native Edit Mode prevents automatic resumption.
+Apply and Discard are gray/inactive until saved settings actually differ from
+the draft. Reverting all values disables them again; selecting a segment or
+moving a popup does not count as an edit.
+Each popup also offers **Advanced options...** (or **Apply & advanced options...**
+when edits are pending). It saves pending drafts and opens/expands the matching
+`/bui` section. Previews and selection outlines stay visible; outlines are
+temporarily non-interactive beneath the settings window, and the popup is hidden.
+Closing advanced settings restores dragging and the same selected popup.
+Advanced edits are normal immediate settings and remain saved, including if
+combat or native Edit Mode exit interrupts the handoff. Custom Utility groups
+route to Custom Utility's settings/manager entry.
+
+The adapter reuses native selection/dialog artwork on addon-owned widgets and
+does not insert fake systems into Blizzard's protected layout registries. It has
+no gameplay update loop. Other BetterUI features retain their existing editors.
+The reminder family uses independent non-secure preview proxies: no spell/item
+actions, aura queries or once-only reminder evaluation are needed for preview.
+Placement/size previews do not reset dismissal or change chosen consumables,
+poisons or talent rules. Gameplay rows hide while editing and restore afterward;
+the existing encounter-poison combat notice remains independent. Talent and
+Preparation editing drafts end before their specialization profiles switch.
+The pilot panels also expose Spell History's World/dungeon/raid/arena/battleground
+recording choices, Performance's refresh interval and General Utility's tracker
+toggles. These behavior settings participate in the same Apply/Discard snapshot.
+Combat interruption prints one closure message, noting discarded drafts when
+applicable; blocked addon entry is rate-limited to one warning per combat.
+
 Independent, movable utility row for shared group cooldowns:
 
 * **Combat resurrection:** available shared charges and recharge time in raids and active Mythic+ runs.
 * **Bloodlust:** active buff duration, then the lockout cooldown, then a ready icon.
 
-Configure it under **Combat & Tracking → General Utility**. Unlock the row to show its drag handle and dim previews, then lock it after positioning. Icon size and spacing are adjustable, with a saved position and reset button. Enabled trackers keep stable slots as their visibility changes. The row works independently of the Cooldown Manager tweaks and Blizzard's Utility viewer position, visibility, and scale.
+Configure tracker choices under **Combat & Tracking → General Utility**. Use
+**Esc → Edit Mode**, then select **BetterUI General Utility** to drag the row or
+edit icon size, spacing and coordinates. Missing tracker slots preview there.
+Enabled trackers keep stable slots as their visibility changes. The row works
+independently of the Cooldown Manager tweaks and Blizzard's Utility viewer.
 
 Controls are grouped into **Trackers**, **Appearance**, and **Placement**.
 Preferences are per-character. Opening or refreshing these controls does not
@@ -1828,7 +1932,7 @@ input from the old spec is discarded. Protected changes still defer in combat.
    The previous single coating setup stays on its previously selected hand;
    the other hand starts unconfigured. Simply opening settings does not rewrite
    existing saved profiles.
-4. Unlock to preview all five slots and drag **PREPARATION**, then lock it.
+4. Open Edit Mode to preview all five slots and adjust placement/size; Apply to save.
    Icon size, spacing and Reset position are available. Setup remains editable
    while the feature is disabled.
 
@@ -1886,13 +1990,18 @@ items/buffs, target hand and position are saved per specialization on this chara
 **Combat & Tracking → Pull countdown → Minimal final-five countdown** is an
 account-wide opt-in style for native player pull timers. It uses small white
 outlined numbers (`5`, `4`, `3`, `2`, `1`), default size 32 (16–64 adjustable),
-with a lockable position. Unlock for a static `5` placement preview; locking
-removes the preview. Timers stay silent until the final five seconds, then use the native countdown tick for
+with position/font controls in Esc → Edit Mode and a static `5` preview there.
+Timers stay silent until the final five seconds, then use the native countdown tick for
 `5 → 1` and the normal completion cue. Short timers start directly with ticks.
 BetterUI handles the native player-countdown presentation locally while enabled,
 restoring prior event subscriptions on disable (including other addons' explicit
 ownership changes). No global sound muting, sound-kit edits or volume changes are
-used. Battleground and Mythic+ preparation timer handlers remain unaffected.
+used. Battleground timer presentation is unchanged. The optional **Style Mythic+
+preparation** control replaces the bubble's classic gold 10-to-1 numbers with
+the same white outlined text. It listens to the separate native challenge timer;
+Blizzard's START_TIMER handler, animation timing and audio remain running.
+Preparation creates no extra Boss Timeline event or countdown sounds. Stop,
+reset, zoning, disable and reuse restore/clear only our presentation.
 
 - `/buipull` starts a native ten-second group countdown.
 - `/buipull 5` starts five seconds; `/buipull 0` or `/buipull cancel` cancels it.
@@ -1931,6 +2040,11 @@ or chat-messaging lockdown; BetterUI's pull display/audio stay out of combat.
 
 ## Performance Monitor
 
+Placement is now edited through **Esc → Edit Mode → BetterUI Performance Monitor**.
+Its contextual panel includes segment selection, Earlier/Later ordering,
+visibility, individual font size, class color, vertical layout, spacing and
+padding. Settings retain the advanced builder and refresh-interval control.
+
 Optional movable on-screen performance text showing:
 
 * FPS as `100fps`
@@ -1967,7 +2081,7 @@ Appearance/order/visibility changes rebuild the overall geometry.
 
 ## Spell History
 
-Optional movable row showing icons for the player's recent successful player-initiated spell casts and item-use spells. Actions are added only after `UNIT_SPELLCAST_SUCCEEDED`, so failed attempts that never succeed are omitted. Each visible action (except the oldest one) shows the elapsed time since the previous action in `0.0` format. Passive proc and damage-tick events are ignored. Entries remain visible for ten seconds; queue length and icon size are configurable. Recording can be toggled independently for the world, dungeons, raids, arenas, and battlegrounds. Unlocked mode previews empty icon slots for positioning.
+Optional movable row showing icons for the player's recent successful player-initiated spell casts and item-use spells. Actions are added only after `UNIT_SPELLCAST_SUCCEEDED`, so failed attempts that never succeed are omitted. Each visible action (except the oldest one) shows the elapsed time since the previous action in `0.0` format. Passive proc and damage-tick events are ignored. Entries remain visible for ten seconds; queue length and icon size are configurable. Recording can be toggled independently for the world, dungeons, raids, arenas, and battlegrounds. **Esc → Edit Mode → BetterUI Spell History** shows empty-slot previews, placement, icon size and history length controls, even outside selected recording content.
 
 Elapsed time is centered at the **top** of each icon; combo-point information
 is centered at the **bottom**. Rogue finishers snapshot available player combo

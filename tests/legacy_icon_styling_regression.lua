@@ -22,6 +22,8 @@ local function Object(kind, parent)
 	function o:SetAtlas(atlas) self.atlas = atlas end
 	function o:SetTexCoord(...) self.coords = { ... } end
 	function o:SetAlpha(alpha) self.alpha = alpha end
+	function o:EnableMouse(value) self.mouse = value end
+	function o:SetFrameStrata(value) self.strata = value end
 	function o:GetAlpha() return self.alpha end
 	function o:Show() self.shown = true end
 	function o:Hide() self.shown = false end
@@ -209,4 +211,16 @@ combat = false
 Fire('PLAYER_REGEN_ENABLED')
 assert(second.Icon.width == 22 and second.Border.alpha == 1 and not feature.mover.shown)
 assert(first.motion == true and second.motion == true and protected.motion == true, 'Disable failed to restore native hover behavior')
+local editing = true
+ns.AddonEditMode = { IsEditing = function(_, id) return editing and id == 'totemFrame' end, RefreshEntries = function() end }
+feature.mover = nil -- Simulate creating the shared-editor preview, not the legacy mover.
+env.CooldownFrame_Set = function() error('Edit Mode created ticking fake Totem cooldowns') end
+totem.alpha = .6; db.totemFrameUnlocked = true; feature:Enable()
+assert(feature.mover.shown and not feature.mover.mouse and feature.mover.strata == 'MEDIUM' and totem.alpha == 0)
+feature.mover.GetCenter = function() return 540, 480 end
+feature:SavePosition(); assert(db.totemFrameX == 40 and db.totemFrameY == -20 and totem.points[1][4] == 40)
+combat = true; editing = false; feature:ClearEditModePreview()
+assert(not feature.mover.shown and totem.alpha == .6, 'Combat cleanup left native Totems transparent')
+combat = false; feature:Apply(); assert(not feature.mover.shown, 'Legacy unlock flag reintroduced the old mover')
+feature:Disable()
 print('PASS legacy icons: secure poison clicks, combat appearance deferral, stable previews, native Totem tracking, pooled restoration and circular opt-out')

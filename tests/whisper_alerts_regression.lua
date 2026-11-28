@@ -14,6 +14,9 @@ local function Object(parent)
 	function o:Show() self.shown = true end
 	function o:CreateFontString() local text = Object(self); self.textRegion = text; return text end
 	function o:SetText(text) self.text = text end
+	function o:ClearAllPoints() self.point = nil end
+	function o:SetPoint(...) self.point = { ... } end
+	function o:GetPoint() return unpack(self.point or {}, 1, 5) end
 	return setmetatable(o, { __index = function(_, method)
 		if method:match('^Set') then return function() end end
 	end })
@@ -59,6 +62,25 @@ now = 5; driver.scripts.OnEvent(driver, 'CHAT_MSG_WHISPER', private)
 assert(not feature.notice.shown and #played == 3)
 feature:Disable(); assert(next(driver.events) == nil)
 driver.scripts.OnEvent(driver, 'CHAT_MSG_WHISPER', private); assert(#played == 3)
+combat = false
+local editing = true
+ns.AddonEditMode = { IsEditing = function(_, id) return editing and id == 'whisperAlerts' end, RefreshEntries = function() end }
+ns.DB.enableWhisperAlerts, ns.DB.whisperAlertVisual = true, true
+local timerCount = #timers
+feature:RefreshSettings(); assert(feature.notice.shown and #timers == timerCount, 'Edit Mode preview started a fake whisper expiry')
+feature.notice.scripts.OnClick(); assert(feature.notice.shown, 'Clicking preview dismissed the placement badge')
+ns.DB.whisperAlertPosition = { point = 'CENTER', relativePoint = 'CENTER', x = 25, y = 70 }
+feature:RestorePosition(); assert(feature.notice.point[4] == 25 and feature.notice.point[5] == 70)
+feature:SavePosition(); assert(ns.DB.whisperAlertPosition.x == 25)
+driver.scripts.OnEvent(driver, 'CHAT_MSG_WHISPER', private)
+now = now + 3; timers[#timers].callback(); assert(feature.notice.shown, 'Live whisper expiry hid an active placement preview')
+editing = false; feature:ClearEditModePreview(); assert(not feature.notice.shown)
+editing = true; feature:RefreshSettings(); driver.scripts.OnEvent(driver, 'CHAT_MSG_WHISPER', private)
+now = now + 1; editing = false; feature:ClearEditModePreview()
+assert(feature.notice.shown, 'Leaving Edit Mode discarded a still-active real whisper')
+now = now + 2; timers[#timers].callback(); assert(not feature.notice.shown)
+feature:ResetPosition(); assert(ns.DB.whisperAlertPosition == nil and feature.notice.point[1] == 'BOTTOMLEFT')
+feature:Disable(); ns.AddonEditMode = nil
 -- Execute the actual settings section, including closed/combat late callbacks.
 local file = assert(io.open(root .. 'Settings.lua')); local settings = file:read('*a'); file:close()
 local first = assert(settings:find('\tif NS.Features.WhisperAlerts then', 1, true))

@@ -59,6 +59,7 @@ local ns = { DB = db, Features = {},
 	FireSettingChanged = function() error('Settings dispatched unrelated feature listeners') end,
 }
 ns.EditModeStyle = { RefreshSettings = function() calls.EditModeStyle = calls.EditModeStyle + 1 end }
+ns.AddonEditMode = {}
 for _, name in ipairs({ 'SpellHistory', 'Performance', 'GeneralUtility', 'PlayerCastBar' }) do
 	ns.Features[name] = { RefreshSettings = function() calls[name] = calls[name] + 1 end }
 end
@@ -97,6 +98,8 @@ local loader = assert(loadstring(helper .. '\nreturn function(panel, root)\n' ..
 setfenv(loader, env)
 local panel = { _buiChecks = {} }
 loader('BetterUI', ns)(panel, Object('Frame'))
+assert(not panel._buiSpellHistoryLocked.shown and not panel._buiPerfLocked.shown and not panel._buiGeneralUtilityLocked.shown,
+	'Edit Mode pilots still expose legacy unlock controls')
 assert(calls.SpellHistory == 0 and calls.Performance == 0, 'Settings construction refreshed features')
 assert(calls.GeneralUtility == 0 and db.generalUtilityIconSize == nil and db.generalUtilitySpacing == nil,
 	'Utility initialization saved an override or refreshed trackers')

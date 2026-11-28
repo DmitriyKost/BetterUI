@@ -48,7 +48,7 @@ local function Scroll(parent, x, y, width, bottom)
 end
 local function Create()
 	window = CreateFrame("Frame", "BetterUIHoverEditor", UIParent, "BackdropTemplate")
-	window:Hide(); window:SetSize(900, 680); window:SetFrameStrata("DIALOG")
+	window:Hide(); window:SetSize(900, 680); window:SetFrameStrata("FULLSCREEN_DIALOG"); window:SetFrameLevel(700)
 	window:SetMovable(true); window:SetClampedToScreen(true); window:EnableMouse(true)
 	window:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 2 })
 	window:SetBackdropColor(.07, .07, .07, 1); window:SetBackdropBorderColor(0, 0, 0, 1)
@@ -191,5 +191,5 @@ function Feature:OpenEditor()
 	if NS.CloseSettings then NS.CloseSettings() end
 	if not window then Create() end
 	window:SetScale(math.min(1, math.max(1, UIParent:GetWidth() - 40) / 900, math.max(1, UIParent:GetHeight() - 40) / 680))
-	window:ClearAllPoints(); window:SetPoint("CENTER"); window:Show(); Refresh()
+	window:ClearAllPoints(); window:SetPoint("CENTER"); window:Show(); window:Raise(); Refresh()
 end

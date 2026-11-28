@@ -15,7 +15,9 @@ NS.Features[FEATURE_NAME] = Feature
 local eventFrame = CreateFrame("Frame")
 local buttonStyles = setmetatable({}, { __mode = "k" })
 local tooltipStates = setmetatable({}, { __mode = "k" })
+local previewAlphas = setmetatable({}, { __mode = "k" })
 local QueueApply
+local function Editing() return NS.AddonEditMode and NS.AddonEditMode:IsEditing("totemFrame") end
 
 local function Public(value)
 	if issecretvalue and issecretvalue(value) then return nil end
@@ -165,7 +167,8 @@ local function SaveMoverPosition()
 
 	local centerX, centerY = mover:GetCenter()
 	local uiCenterX, uiCenterY = UIParent:GetCenter()
-	if not centerX or not centerY or not uiCenterX or not uiCenterY then
+	centerX, centerY, uiCenterX, uiCenterY = Public(centerX), Public(centerY), Public(uiCenterX), Public(uiCenterY)
+	if type(centerX) ~= "number" or type(centerY) ~= "number" or type(uiCenterX) ~= "number" or type(uiCenterY) ~= "number" then
 		return
 	end
 	local db = _G.BetterUIDB or NS.DB or {}
@@ -207,18 +210,18 @@ local function EnsureMover()
 
 	local mover = CreateFrame("Frame", nil, UIParent, "BackdropTemplate")
 	mover:SetSize(MOVER_WIDTH, MOVER_HEIGHT)
-	mover:SetFrameStrata("DIALOG")
+	mover:SetFrameStrata(NS.AddonEditMode and "MEDIUM" or "DIALOG")
 	mover:SetClampedToScreen(true)
 	mover:SetMovable(true)
-	mover:EnableMouse(true)
+	mover:EnableMouse(not NS.AddonEditMode)
 	mover:RegisterForDrag("LeftButton")
 	mover:SetBackdrop({
 		bgFile = "Interface\\Buttons\\WHITE8X8",
 		edgeFile = "Interface\\Buttons\\WHITE8X8",
 		edgeSize = 1,
 	})
-	mover:SetBackdropColor(0.12, 0.12, 0.12, 0.7)
-	mover:SetBackdropBorderColor(1, 0.82, 0, 1)
+	mover:SetBackdropColor(0.12, 0.12, 0.12, NS.AddonEditMode and 0 or 0.7)
+	mover:SetBackdropBorderColor(1, 0.82, 0, NS.AddonEditMode and 0 or 1)
 
 	local previewIndexes = {}
 	for i = 1, #PREVIEW_TOTEMS do
@@ -260,7 +263,7 @@ local function EnsureMover()
 		cooldown:SetDrawEdge(false)
 		cooldown:SetHideCountdownNumbers(true)
 		cooldown:SetReverse(true)
-		CooldownFrame_Set(cooldown, GetTime() - (i * 2), 18 + (i * 5), true)
+		if not NS.AddonEditMode then CooldownFrame_Set(cooldown, GetTime() - (i * 2), 18 + (i * 5), true) end
 
 		local border = slot:CreateTexture(nil, "OVERLAY")
 		border:SetAtlas("UI-HUD-UnitFrame-TotemFrame")
@@ -281,7 +284,7 @@ local function EnsureMover()
 	end
 
 	mover:SetScript("OnDragStart", function(self)
-		if not InCombatLockdown() then
+		if not NS.AddonEditMode and not InCombatLockdown() then
 			self:StartMoving()
 		end
 	end)
@@ -321,7 +324,7 @@ end
 
 function Feature:Apply()
 	local frame = TotemFrame
-	if not self._enabled or not frame then
+	if not self._enabled then
 		return
 	end
 	if InCombatLockdown() then
@@ -329,12 +332,12 @@ function Feature:Apply()
 		return
 	end
 
-	if self._originalIgnoreFramePositionManager == nil then
+	if frame and self._originalIgnoreFramePositionManager == nil then
 		self._originalIgnoreFramePositionManager = frame.ignoreFramePositionManager and true or false
 	end
 
-	local mover = EnsureMover()
-	if not self._buttonStyleHooked and type(frame.Update) == "function" then
+	local mover = (Editing() or not NS.AddonEditMode) and EnsureMover() or self.mover
+	if frame and not self._buttonStyleHooked and type(frame.Update) == "function" then
 		self._buttonStyleHooked = true
 		hooksecurefunc(frame, "Update", function()
 			if not Feature._enabled then return end
@@ -347,7 +350,7 @@ function Feature:Apply()
 	ApplyButtonStyles()
 	local db = _G.BetterUIDB or NS.DB or {}
 	local square = db.totemFrameStyleIcons ~= false
-	for _, preview in ipairs(mover.Previews) do
+	for _, preview in ipairs(mover and mover.Previews or {}) do
 		SetSquareIcon(preview.Icon, square)
 		preview.Border:SetShown(not square)
 		preview.Chrome:SetShown(square)
@@ -362,16 +365,25 @@ function Feature:Apply()
 			preview.Duration:SetTextColor(1, 0.82, 0, 1)
 		end
 	end
-	if frame.layoutParent and frame.layoutParent.RemoveManagedFrame then
-		frame.layoutParent:RemoveManagedFrame(frame)
+	if mover then mover:SetShown(Editing() or (not NS.AddonEditMode and db.totemFrameUnlocked == true)) end
+	if frame then
+		if Editing() then
+			if previewAlphas[frame] == nil then previewAlphas[frame] = Public(frame:GetAlpha()) or 1 end
+			frame:SetAlpha(0)
+		else
+			for original, alpha in pairs(previewAlphas) do original:SetAlpha(alpha); previewAlphas[original] = nil end
+		end
+		if frame.layoutParent and frame.layoutParent.RemoveManagedFrame then
+			frame.layoutParent:RemoveManagedFrame(frame)
+		end
+		frame.ignoreFramePositionManager = true
+		self:ApplyFramePosition()
 	end
-	frame.ignoreFramePositionManager = true
-	self:ApplyFramePosition()
-	mover:SetShown((_G.BetterUIDB or {}).totemFrameUnlocked == true)
 	self._pendingRefresh = false
 end
 
 function Feature:Restore()
+	self:ClearEditModePreview()
 	local frame = TotemFrame
 	if not frame then
 		if self.mover then
@@ -404,6 +416,7 @@ end
 function Feature:Enable()
 	self._enabled = true
 	self._pendingDisable = false
+	if NS.AddonEditMode and NS.AddonEditMode.RefreshEntries then NS.AddonEditMode:RefreshEntries() end
 	self:Apply()
 end
 
@@ -417,6 +430,21 @@ function Feature:Disable()
 	end
 	self._enabled = false
 	self:Restore()
+	if NS.AddonEditMode and NS.AddonEditMode.RefreshEntries then NS.AddonEditMode:RefreshEntries() end
+end
+function Feature:GetEditModeFrame() return self.mover end
+function Feature:SavePosition() if not InCombatLockdown() then SaveMoverPosition(); self:ApplyFramePosition() end end
+function Feature:RestorePosition()
+	if InCombatLockdown() then self._pendingRefresh = true; return end
+	if self.mover then RestoreMoverPosition(self.mover) end
+	self:ApplyFramePosition()
+end
+function Feature:RefreshSettings()
+	if (NS.DB or BetterUIDB or {}).enableTotemFrame then self:Enable() else self:Disable() end
+end
+function Feature:ClearEditModePreview()
+	if self.mover then self.mover:Hide() end
+	for frame, alpha in pairs(previewAlphas) do frame:SetAlpha(alpha); previewAlphas[frame] = nil end
 end
 
 QueueApply = function()

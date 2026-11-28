@@ -501,6 +501,25 @@ local function BuildPanelUI(panel)
 	panel._buiChecks = {}
 	panel._buiActionBarChecks = {}
 	panel._buiSections = {}
+	panel._buiFocusSection = function(key)
+		if InCombatLockdown() or not panel:IsShown() then return end
+		local section
+		for _, candidate in ipairs(panel._buiSections) do if candidate.key == key then section = candidate; break end end
+		if not section or (section.requiredSpec and section.requiredSpec ~= ActiveSettingsSpec()) then return end
+		section:SetCollapsed(false, true); panel._buiRefreshSectionLayout()
+		local offset, previous = 60, false
+		for _, entry in ipairs(panel._buiLayoutEntries or panel._buiSections) do
+			if not entry.requiredSpec or entry.requiredSpec == ActiveSettingsSpec() then
+				if previous then offset = offset + (entry._buiSpacingBefore or SECTION_SPACING) end
+				if entry == section then
+					local scroll = panel._buiScrollFrame
+					if scroll then scroll:UpdateScrollChildRect(); scroll:SetVerticalScroll(math.min(math.max(0, offset - 8), scroll:GetVerticalScrollRange())) end
+					return
+				end
+				offset, previous = offset + entry:GetHeight(), true
+			end
+		end
+	end
 	panel._buiRefreshSectionLayout = function()
 		local height = 76
 		local entries = panel._buiLayoutEntries or panel._buiSections
@@ -609,7 +628,7 @@ local function BuildPanelUI(panel)
 			"Plays the selected sound on Master, at most once every two seconds during message bursts. Existing game whisper sounds remain unchanged; Master volume and mute still apply.",
 			"whisperAlertPlaySound", -38, 32, Apply)
 		local visual = CreateCheckbox(content, "Show three-second whisper badge",
-			"Shows NEW WHISPER above the main chat window even while chat is faded. Hides three seconds after the latest whisper; click to dismiss early. Does not mark a native conversation read or open a whisper window.",
+			"Starts above main chat even while chat is faded. Use Esc > Edit Mode to preview and move it. Hides three seconds after the latest whisper; click to dismiss early. Does not mark conversations read or open whisper windows.",
 			"whisperAlertVisual", -72, 32, Apply)
 		for _, check in ipairs({ enabled, sound, visual }) do panel._buiChecks[#panel._buiChecks + 1] = check end
 		local choice = CreateFrame("Button", nil, content, "UIPanelButtonTemplate")
@@ -1040,8 +1059,9 @@ local function BuildPanelUI(panel)
 			32
 		)
 		panel._buiChecks[#panel._buiChecks + 1] = panel._buiRoguePoisonLocked
+		if NS.AddonEditMode then panel._buiRoguePoisonLocked:Hide() end
 		y = y - 30
-		y = ResourceNote(content, ResourceScopeNote() .. " Missing/expiring poisons stay clickable. Unlock to drag using the POISONS handle; dim slots preview the row. Changes wait for combat to end.", y, 44)
+		y = ResourceNote(content, ResourceScopeNote() .. " Missing/expiring poisons stay clickable. Esc > Edit Mode provides a non-clickable placement preview and icon controls. Changes wait for combat to end.", y, 44)
 		local poisonSliders = {}
 		for _, spec in ipairs({
 			{ "roguePoisonIconSize", "Icon size", 24, 64, 36 },
@@ -1084,6 +1104,7 @@ local function BuildPanelUI(panel)
 			"enableEncounterPoisonReminder", -4, nil, Apply)
 		panel._buiChecks[#panel._buiChecks + 1] = enable
 		local lock = CreateCheckbox(content, "Lock encounter reminder position", "Unlock to drag the ENCOUNTER POISON header outside combat.", "encounterPoisonLocked", -36, nil, Apply)
+		if NS.AddonEditMode then lock:Hide() end
 		panel._buiChecks[#panel._buiChecks + 1] = lock
 		local reset = NS.ReminderStyle.Button(content, "Reset position", 140, 24); reset:SetPoint("TOPLEFT", 350, -36)
 		reset:SetScript("OnClick", function() if not InCombatLockdown() and content:IsVisible() then NS.DB.encounterPoisonPosition = nil; feature:Refresh() end end)
@@ -1701,7 +1722,7 @@ local function BuildPanelUI(panel)
 		panel._buiTotemFrameEnable = CreateCheckbox(
 			content,
 			"Enable movable totem frame",
-			"Gives Blizzard's Totem Frame an independent saved position with optional square styling. Timers, tooltips and right-click dismissal remain native.",
+			"Use Esc > Edit Mode to move a static preview and configure its icons. Native timers and right-click dismissal are preserved; hover tooltips stay hidden while the feature is enabled.",
 			"enableTotemFrame",
 			y
 		)
@@ -1717,10 +1738,11 @@ local function BuildPanelUI(panel)
 			32
 		)
 		panel._buiChecks[#panel._buiChecks + 1] = panel._buiTotemFrameUnlocked
-		y = y - 30
+		if NS.AddonEditMode then panel._buiTotemFrameUnlocked:Hide() end
+		if not NS.AddonEditMode then y = y - 30 end
 		local styleTotems = CreateCheckbox(content, "Style icons: square with black borders", "Square icons with two-unit black borders and centered white duration text. Uncheck to retain Blizzard's circular icons. Appearance changes wait until combat ends.", "totemFrameStyleIcons", y, 32)
 		panel._buiChecks[#panel._buiChecks + 1] = styleTotems
-		y = ResourceNote(content, ResourceScopeNote() .. " Native timers and click behavior are preserved. Unlock to preview and move the row.", y - 34)
+		y = ResourceNote(content, ResourceScopeNote() .. " Native timers and click behavior are preserved. Esc > Edit Mode provides the placement preview and appearance controls.", y - 34)
 		local totemFont = CreateResourceSlider(content, "totemFrameFontSize", "Duration font size", 8, 18, 12, y)
 		y = y - 50
 		local resetTotems = CreateFrame("Button", nil, content, "UIPanelButtonTemplate")
@@ -2229,14 +2251,14 @@ local function BuildPanelUI(panel)
 		checkNow:SetSize(130, 24); checkNow:SetPoint("TOPLEFT", 32, y); checkNow:SetText("Check now")
 		y = y - 36
 		local checkResult
-		y, checkResult = ResourceNote(content, "Only missing or unverifiable effects show reminders. If your chosen buffs are already active, no icons are expected. Unlock below for a placement preview.", y, 56)
+		y, checkResult = ResourceNote(content, "Only missing or unverifiable effects show reminders. If your chosen buffs are active, no icons are expected. Esc > Edit Mode provides a non-clickable placement preview.", y, 56)
 		checkNow:SetScript("OnClick", function() checkResult:SetText(feature:CheckNow() or "") end)
 		y = ResourceHeading(content, "Appearance & placement", y)
 		for _, spec in ipairs({ { "dungeonPrepIconSize", "Icon size", 24, 64, 36 }, { "dungeonPrepSpacing", "Icon spacing", 0, 16, 6 } }) do
 			sliders[#sliders + 1] = CreateResourceSlider(content, spec[1], spec[2], spec[3], spec[4], spec[5], y - 14,
 				RefreshRuntime, { targeted = true }); y = y - 64
 		end
-		Check("dungeonPrepLocked", "Lock reminder position", "Unlock for five stable preview slots (Food, Flask, Rune, MH and OH) and drag the PREPARATION header. Lock when positioned. Click the X to dismiss a check; combat automatically hides the row.", true)
+		if not NS.AddonEditMode then Check("dungeonPrepLocked", "Lock reminder position", "Unlock for five stable preview slots (Food, Flask, Rune, MH and OH) and drag the PREPARATION header. Lock when positioned. Click the X to dismiss a check; combat automatically hides the row.", true) end
 		local reset = CreateFrame("Button", nil, content, "UIPanelButtonTemplate")
 		reset:SetSize(130, 24); reset:SetPoint("TOPLEFT", 32, y); reset:SetText("Reset position")
 		reset:SetScript("OnClick", function() feature:ResetPosition() end)
@@ -2509,7 +2531,8 @@ local function BuildPanelUI(panel)
 		panel._buiGeneralUtilityLocked = CreateCheckbox(content, "Lock position",
 			"Unlock to show the drag handle and dim previews. Lock after dragging the row into place.", "generalUtilityLocked", y, 32, ApplyUtility)
 		panel._buiChecks[#panel._buiChecks + 1] = panel._buiGeneralUtilityLocked
-		y = ResourceNote(content, "Unlocked: selected trackers have dim placement previews when unavailable. Locked: combat resurrection follows native group-content eligibility; Bloodlust retains its ready icon.", y - 32, 40)
+		if NS.AddonEditMode then panel._buiGeneralUtilityLocked:Hide() end
+		y = ResourceNote(content, NS.AddonEditMode and "Placement and live appearance: Esc > Edit Mode > select BetterUI General Utility. Use Apply BetterUI to save; closing without applying discards edits." or "Unlocked: selected trackers have dim placement previews when unavailable. Locked: combat resurrection follows native group-content eligibility; Bloodlust retains its ready icon.", y - 32, 54)
 		local reset = CreateFrame("Button", nil, content, "UIPanelButtonTemplate")
 		reset:SetPoint("TOPLEFT", 32, y)
 		reset:SetSize(140, 22)
@@ -2683,8 +2706,9 @@ local function BuildPanelUI(panel)
 		end
 		Check("Enable custom utility displays", "Independent display-only spell/item trackers. Your existing action bars and keybinds are unchanged.", "enableCustomUtility")
 		local scope
-		y, scope = ResourceNote(content, feature:GetScopeText() .. " Manage groups, entries, appearance and glow settings in one editor. Unlock to move displays in-game.", y, 52)
-		Check("Lock group positions", "Hides drag headers and empty preview slots. Existing entries still show cooldowns and glows.", "customUtilityLocked", true)
+		local placement = NS.AddonEditMode and " Move/resize each group in Esc > Edit Mode. The manager edits contents and glows." or " Manage groups, entries, appearance and glow settings in one editor. Unlock to move displays in-game."
+		y, scope = ResourceNote(content, feature:GetScopeText() .. placement, y, 52)
+		if not NS.AddonEditMode then Check("Lock group positions", "Hides drag headers and empty preview slots. Existing entries still show cooldowns and glows.", "customUtilityLocked", true) end
 		Check("Show icon tooltips", "Allows hover tooltips on custom utility icons. Native contextual pings work independently of this option. Normal clicks pass through and never cast/use anything.", "customUtilityShowTooltips", true)
 		Check("Use Midnight potion icons", "Uses Silvermoon Health Potion and Light's Potential artwork for generic Health/Combat potion categories. Uncheck to restore Blizzard's generic icons. Cooldown tracking is unchanged.", "customUtilityModernPotionIcons", true)
 		local briefDuration = CreateResourceSlider(content, "customUtilityReadyGlowSeconds", "Brief ready glow (seconds)", 1, 10, 3, y - 10, Changed, { targeted = true })
@@ -2694,7 +2718,7 @@ local function BuildPanelUI(panel)
 		manage:SetScript("OnClick", function() feature:OpenEditor() end)
 		y = ResourceNote(content, "One editor contains Group 1, Group 2 and any groups you add. Select a group to change its layout; select an icon to change its glow. Search and add entries in the same window.", y - 38, 60)
 		RefreshControls = function()
-			scope:SetText(feature:GetScopeText() .. " Manage groups, entries, appearance and glow settings in one editor. Unlock to move displays in-game.")
+			scope:SetText(feature:GetScopeText() .. placement)
 			local enabled = (NS.DB or BetterUIDB or {}).enableCustomUtility and true or false
 			briefDuration:RefreshResourceValue(enabled)
 			for _, check in ipairs(dependents) do SetCheckboxEnabled(check, enabled) end
@@ -2760,7 +2784,8 @@ local function BuildPanelUI(panel)
 		panel._buiSpellHistoryLocked = CreateCheckbox(content, "Lock position", "Unlock to drag the row and show dim empty slots for positioning.",
 			"spellHistoryLocked", y, 32, ApplySpellHistory)
 		panel._buiChecks[#panel._buiChecks + 1] = panel._buiSpellHistoryLocked
-		y = ResourceNote(content, "Unlocked: dim preview slots remain visible for placement. Locked: the row hides when empty or outside selected content.", y - 32, 38)
+		if NS.AddonEditMode then panel._buiSpellHistoryLocked:Hide() end
+		y = ResourceNote(content, NS.AddonEditMode and "Placement and live appearance: Esc > Edit Mode > select BetterUI Spell History. Empty slots preview there; outside editing the row follows recording visibility. Apply BetterUI saves your edits." or "Unlocked: dim preview slots remain visible for placement. Locked: the row hides when empty or outside selected content.", y - 32, 54)
 
 		local reset = CreateFrame("Button", nil, content, "UIPanelButtonTemplate")
 		reset:SetSize(140, 22)
@@ -3141,13 +3166,14 @@ local function BuildPanelUI(panel)
 		local enable = CreateCheckbox(content, "Minimal final-five countdown", "Small white outlined numbers and native countdown ticks only for the final five seconds. The native finish cue remains. Out of combat only.", "enablePullCountdown", -4, nil, Apply)
 		local timeline = CreateCheckbox(content, "Show pull in Blizzard's Boss Timeline", "Mirrors received native group countdowns as a local Pull event for their full duration. Each recipient needs this bridge and their timeline enabled; other boss mods control their own presentation.", "pullCountdownTimeline", -38, 32, Apply)
 		local lock = CreateCheckbox(content, "Lock countdown position", "Unlock for a static 5 preview and drag it; lock again for gameplay.", "pullCountdownLocked", -72, 32, Apply)
+		if NS.AddonEditMode then lock:Hide() end
 		for _, check in ipairs({ enable, timeline, lock }) do panel._buiChecks[#panel._buiChecks + 1] = check end
 		local size = CreateResourceSlider(content, "pullCountdownFontSize", "Countdown text size", 16, 64, 32, -122, Apply, { targeted = true })
 		local activate = NS.ReminderStyle.Button(content, "Enable Blizzard Boss Timeline", 260, 24); activate:SetPoint("TOPLEFT", 32, -184)
 		activate:SetScript("OnClick", function() if not InCombatLockdown() and content:IsVisible() then feature:EnableTimeline() end end)
 		local reset = NS.ReminderStyle.Button(content, "Reset position", 140, 24); reset:SetPoint("TOPLEFT", 302, -184)
 		reset:SetScript("OnClick", function() if not InCombatLockdown() and content:IsVisible() then feature:ResetPosition() end end)
-		local _, help = ResourceNote(content, "Quiet until the final five seconds, then native countdown ticks. /buipull 10 starts; /buipull 0 cancels. Other boss mods keep their own sounds. Group members need their own timeline bridge for the Pull bar.", 0, 72)
+		local _, help = ResourceNote(content, "Esc > Edit Mode edits placement, font and the Mythic+ preparation style. Pull timers: final-five ticks. M+ preparation: white 10-to-1 with native audio. /buipull 10 starts; /buipull 0 cancels. Recipients need their own bridge for the timeline bar.", 0, 72)
 		help:ClearAllPoints(); help:SetPoint("TOPLEFT", activate, "BOTTOMLEFT", 0, -12)
 		panel._buiRefreshPullCountdown = function()
 			local enabled = NS.DB.enablePullCountdown == true
@@ -3225,6 +3251,10 @@ local function BuildPanelUI(panel)
 		panel._buiPerfPadding = CreateResourceSlider(content, "perfPadding", "Outer padding", 0, 24, 2, y - 14, ApplyPerformance, { targeted = true })
 		y = ResourceHeading(content, "Placement", y - 66)
 		panel._buiPerfLocked = AddCheck("perfLocked", "Lock position", "Unlock and drag the text to reposition it.")
+		if NS.AddonEditMode then
+			panel._buiPerfLocked:Hide()
+			y = ResourceNote(content, "Placement and segment appearance: Esc > Edit Mode > select BetterUI Performance Monitor. Apply BetterUI saves; closing without applying discards edits.", y, 54)
+		end
 
 	do
 		local button = CreateFrame("Button", nil, content, "UIPanelButtonTemplate")
@@ -3343,8 +3373,9 @@ local function BuildPanelUI(panel)
 		}) do
 			local cb = CreateCheckbox(content, definition[2], definition[3], definition[1], -4 - (index - 1) * 34, 16, Apply)
 			panel._buiChecks[#panel._buiChecks + 1] = cb; controls[#controls + 1] = cb
+			if NS.AddonEditMode and definition[1] == "skyridingHUDLocked" then cb:Hide() end
 		end
-		local y = ResourceNote(content, "Account-wide. Speed is shown relative to normal 7 yd/s running speed. Auto-selects the surge override; Lightning Rush's Static Charge stacks are distinct from its cooldown. No action buttons are replaced or clicked.", -110, 60)
+		local y = ResourceNote(content, "Account-wide. Esc > Edit Mode provides a static placement preview. Speed is relative to 7 yd/s running. Auto-selects the surge override; Lightning Rush stacks are distinct from its cooldown. No action buttons are replaced or clicked.", -110, 60)
 		local width = CreateResourceSlider(content, "skyridingHUDWidth", "Vigor row width", 120, 400, 200, y - 16, Apply, { targeted = true })
 		local height = CreateResourceSlider(content, "skyridingHUDHeight", "Vigor row height", 8, 24, 12, y - 94, Apply, { targeted = true })
 		local reset = CreateFrame("Button", nil, content, "UIPanelButtonTemplate")
@@ -3358,7 +3389,7 @@ local function BuildPanelUI(panel)
 		panel._buiRefreshSkyridingHUD = refresh; refresh(); section:SetContentHeight(-y + 206)
 	end
 	if NS.ConfigSharing then
-		local section = CreateCollapsibleSection(panel, root, "configSharing", "Copy profile appearance")
+		local section = CreateCollapsibleSection(panel, root, "configSharing", "Appearance profiles")
 		local note = section.Content:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
 		note:SetPoint("TOPLEFT", 16, -4); note:SetPoint("RIGHT", -16, 0); note:SetHeight(54); note:SetJustifyH("LEFT")
 		note:SetText("Copy portable layouts and visuals from a saved character/spec, or use Import / Export strings to share them. Abilities, items, buffs and enable switches are preserved. Account-wide styling is already shared locally.")
@@ -3366,6 +3397,38 @@ local function BuildPanelUI(panel)
 		open:SetSize(280, 28); open:SetPoint("TOPLEFT", 16, -66); open:SetText("Copy appearance from another profile")
 		open:SetScript("OnClick", function() NS.ConfigSharing:OpenWindow() end)
 		section:SetContentHeight(104)
+		if NS.EditModeProfiles then
+			local content = section.Content
+			note:ClearAllPoints(); note:SetPoint("TOPLEFT", 16, -164); note:SetPoint("RIGHT", -16, 0)
+			note:SetText("Native layouts share portable appearance and compatible display enables. Update once on a configured character to record selections for older profiles. Copy/import supplies appearance only; tracking remains private.")
+			open:ClearAllPoints(); open:SetPoint("TOPLEFT", 16, -226)
+			local status = content:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+			status:SetPoint("TOPLEFT", 16, -44); status:SetPoint("RIGHT", -16, 0); status:SetHeight(36); status:SetJustifyH("LEFT")
+			local refresh
+			local shared = CreateCheckbox(content, "Use Blizzard Edit Mode layouts as shared appearance profiles",
+				"Account layouts reuse appearance and enable selected compatible display features. Class-specific selections apply to matching classes; spells/items and reminder rules stay private. Character layouts stay isolated; original appearance is backed up before first sync.",
+				"editModeAppearanceEnabled", -4, 16, function()
+					if InCombatLockdown() or not content:IsVisible() then return end
+					NS.EditModeProfiles:Refresh(true); if refresh then refresh() end
+				end)
+			panel._buiChecks[#panel._buiChecks + 1] = shared
+			local save = NS.ReminderStyle.Button(content, "Update layout look & selected features", 270, 24); save:SetPoint("TOPLEFT", 16, -88)
+			save:SetScript("OnClick", function()
+				if InCombatLockdown() or not content:IsVisible() then return end
+				NS.EditModeProfiles:SaveCurrent(true); refresh()
+			end)
+			local original = NS.ReminderStyle.Button(content, "Use pre-sync look for this layout", 270, 24); original:SetPoint("TOPLEFT", 16, -122)
+			original:SetScript("OnClick", function()
+				if InCombatLockdown() or not content:IsVisible() then return end
+				NS.EditModeProfiles:UseOriginalAppearance(); refresh()
+			end)
+			refresh = function()
+				status:SetText(NS.EditModeProfiles:GetStatus())
+				save:SetEnabled((NS.DB or {}).editModeAppearanceEnabled ~= false)
+				original:SetEnabled((NS.DB or {}).editModeAppearanceEnabled ~= false and NS.EditModeProfiles:HasOriginalAppearance() and true or false)
+			end
+			panel._buiRefreshEditModeProfiles = refresh; refresh(); section:SetContentHeight(268)
+		end
 	end
 	BuildSettingsLayout(panel, root)
 	panel._buiRefreshSectionLayout()
@@ -3388,6 +3451,7 @@ local function BuildPanelUI(panel)
 
 	panel:SetScript("OnShow", function(self)
 		_G.BetterUIDB = _G.BetterUIDB or {}
+		if self._buiRefreshEditModeProfiles then self._buiRefreshEditModeProfiles() end
 		specEvents:RegisterEvent("ACTIVE_PLAYER_SPECIALIZATION_CHANGED")
 		specEvents:RegisterEvent("PLAYER_SPECIALIZATION_CHANGED")
 		self._buiRefreshSpecialization()
@@ -3498,13 +3562,17 @@ local function OpenStandaloneSettings()
 		panel:SetPoint("TOPLEFT", 8, -36); panel:SetPoint("BOTTOMRIGHT", -8, 8)
 		panel:Hide()
 		BuildPanelUI(panel)
+		window._buiPanel = panel
 		window:SetScript("OnShow", function(self)
 			if InCombatLockdown() then self:Hide(); return end
 			self:RegisterEvent("PLAYER_REGEN_DISABLED"); panel:Show()
 		end)
 		window:SetScript("OnHide", function(self)
 			self:UnregisterEvent("PLAYER_REGEN_DISABLED"); self:StopMovingOrSizing(); panel:Hide()
+			self._buiFocusRequest = (self._buiFocusRequest or 0) + 1
+			self:SetFrameStrata("HIGH")
 			if NS.SaveConfigSnapshot then NS.SaveConfigSnapshot() end
+			if EventRegistry and EventRegistry.TriggerEvent then EventRegistry:TriggerEvent("BetterUI.SettingsClosed") end
 		end)
 		window:SetScript("OnEvent", function(self) self:Hide() end)
 		UISpecialFrames[#UISpecialFrames + 1] = "BetterUIOptionsFrame"
@@ -3514,10 +3582,27 @@ local function OpenStandaloneSettings()
 	-- coexist with it. The Blizzard category below is only a launcher.
 	if SettingsPanel and SettingsPanel:IsShown() then SettingsPanel:Hide() end
 	FitStandaloneSettings(standaloneWindow)
+	standaloneWindow._buiFocusRequest = (standaloneWindow._buiFocusRequest or 0) + 1
 	standaloneWindow:Show()
 	return standaloneWindow
 end
 NS.OpenSettings = OpenStandaloneSettings
+NS.OpenSettingsSection = function(key)
+	if InCombatLockdown() then
+		if NS.Print then NS.Print("Settings are unavailable during combat.") end
+		return
+	end
+	local window = OpenStandaloneSettings()
+	if not window or type(key) ~= "string" then return window end
+	window:SetFrameStrata("FULLSCREEN_DIALOG"); window:Raise()
+	window._buiFocusRequest = (window._buiFocusRequest or 0) + 1
+	local request = window._buiFocusRequest
+	window._buiPanel._buiFocusSection(key)
+	C_Timer.After(0, function()
+		if not InCombatLockdown() and window:IsShown() and window._buiFocusRequest == request then window._buiPanel._buiFocusSection(key) end
+	end)
+	return window
+end
 NS.IsSettingsOpen = function() return standaloneWindow and standaloneWindow:IsShown() or false end
 NS.CloseSettings = function() if standaloneWindow then standaloneWindow:Hide() end end
 

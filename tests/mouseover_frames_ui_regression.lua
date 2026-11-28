@@ -23,6 +23,7 @@ local function Object(kind, name, parent, template)
 	function o:SetValue(value) self.value = value; if self.scripts.OnValueChanged then self.scripts.OnValueChanged(self, value) end end
 	function o:GetFontString() self.font = self.font or Object(); return self.font end
 	function o:ClearFocus() self.focused = false end
+	function o:Raise() self.raised = true end
 	return setmetatable(o, { __index = function(_, method)
 		if method:match('^Set') or method:match('^Enable') or method:match('^Register')
 			or method == 'ClearAllPoints' or method == 'StopMovingOrSizing' then return function() end end

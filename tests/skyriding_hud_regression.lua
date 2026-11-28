@@ -139,6 +139,17 @@ ns.DB.skyridingHUDSecondWind = false; feature:Enable(); assert(not second.parent
 assert(speed.point[1] == 'CENTER' and speed.point[2] == host and speed.point[4] == 0,
 	'Hiding Second Wind moves speed away from the center')
 feature:ResetPosition(); feature:Disable(); assert(not host.shown and not driver.scripts.OnUpdate)
+local editing = true
+ns.AddonEditMode = { IsEditing = function(_, id) return editing and id == 'skyriding' end }
+ns.DB.enableSkyridingHUD, ns.DB.skyridingHUDSecondWind = true, true
+feature:RefreshSettings()
+assert(host.shown and not driver.scripts.OnUpdate and speed.text == '830%' and not dragHeader.shown,
+	'Edit Mode preview is not static, or retained the legacy drag header')
+combat = true; driver.scripts.OnEvent(driver, 'PLAYER_REGEN_DISABLED') -- No secure aura reconfiguration from preview.
+combat = false; editing = false; feature:ClearEditModePreview(); feature:RefreshSettings()
+assert(not host.shown and not driver.scripts.OnUpdate and ns.DB.skyridingHUDLocked == false,
+	'Preview leaked on foot or changed legacy preference')
+feature:Disable()
 local file = assert(io.open(root .. 'Settings.lua')); local source = file:read('*a'); file:close()
 local first = assert(source:find('\tif NS.Features.SkyridingHUD then', 1, true))
 local last = assert(source:find('\n\tif NS.ConfigSharing then', first, true))

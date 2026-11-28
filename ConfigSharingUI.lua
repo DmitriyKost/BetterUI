@@ -17,11 +17,11 @@ function Sharing:OpenWindow()
 	if InCombatLockdown() then NS.Print("Profile copying is unavailable during combat."); return end
 	if NS.CloseSettings then NS.CloseSettings() end
 	self:SaveSnapshot()
-	if state then state.window:Show(); state.refresh(); return state end
+	if state then state.window:Show(); state.window:Raise(); state.refresh(); return state end
 	state = { page = 1, rows = {} }
 	local window = CreateFrame("Frame", "BetterUIConfigSharing", UIParent)
 	state.window = window; window:Hide(); window:SetSize(640, 510); window:SetPoint("CENTER")
-	window:SetFrameStrata("DIALOG"); window:SetClampedToScreen(true); window:SetMovable(true); window:EnableMouse(true)
+	window:SetFrameStrata("FULLSCREEN_DIALOG"); window:SetFrameLevel(700); window:SetClampedToScreen(true); window:SetMovable(true); window:EnableMouse(true)
 	local bg = window:CreateTexture(nil, "BACKGROUND"); bg:SetAllPoints(window); bg:SetColorTexture(0.06, 0.06, 0.06, 1)
 	local header = CreateFrame("Button", nil, window); header:SetPoint("TOPLEFT"); header:SetPoint("TOPRIGHT"); header:SetHeight(32)
 	local strip = header:CreateTexture(nil, "BACKGROUND"); strip:SetAllPoints(header); strip:SetColorTexture(0.12, 0.12, 0.12, 1)

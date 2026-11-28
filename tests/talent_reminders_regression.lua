@@ -259,4 +259,12 @@ local count = #shortcuts
 combat = true; feature:ShowTalentShortcut(); assert(#shortcuts == count)
 combat = false
 assert(not Read("TalentReminders.lua"):find("OnUpdate", 1, true) and not Read("TalentReminders.lua"):find("NewTicker", 1, true))
+feature:Enable(); Drain(); feature:DismissAll(); feature:Check(); assert(#feature.lastMessages == 0)
+local previews = 0
+ns.AddonEditMode = { IsEditing = function(_, id) return id == 'talentReminders' end,
+	RefreshPreview = function() previews = previews + 1 end }
+feature:Check(true)
+assert(previews == 1, 'Talent preview did not use the editor proxy')
+ns.AddonEditMode = nil; feature:Check()
+assert(#feature.lastMessages == 0, 'Preview force-check cleared real dismissal state')
 print("PASS talent reminders: current-tree talents, name-only builds despite edits/staging/config-ID changes, native journal crop/reset, boss precedence, multi-context dismissal, combat and spec isolation")

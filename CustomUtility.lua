@@ -84,7 +84,7 @@ function Feature:GetGroupLayout(key)
 		spacing = Clamp(group.spacing or (prefix and DB()[prefix .. "Spacing"]), 0, 16, 4),
 		columns = Clamp(group.columns or (prefix and DB()[prefix .. "Columns"]), 1, 16, 2) }
 end
-function Feature:SetGroupLayout(key, options)
+function Feature:SetGroupLayout(key, options, deferRefresh)
 	if not self:HasGroup(key) then return end
 	local group = Copy(self:GetGroup(key))
 	for _, field in ipairs({ "size", "spacing", "columns" }) do
@@ -94,7 +94,7 @@ function Feature:SetGroupLayout(key, options)
 		end
 	end
 	if type(options.enabled) == "boolean" then group.enabled = options.enabled end
-	SaveGroup(key, group); self:RefreshSettings()
+	SaveGroup(key, group); if not deferRefresh then self:RefreshSettings() end
 end
 function Feature:AddGroup()
 	local keys = self:GetGroupKeys(); if #keys >= 8 then return nil, "Maximum 8 groups." end
@@ -584,14 +584,16 @@ function Feature:Apply()
 		local enabled = layout.enabled
 		local entries = type(config.entries) == "table" and config.entries or {}
 		local count = math.min(MAX_ENTRIES, #entries)
-		local locked = DB().customUtilityLocked
-		if enabled and (count > 0 or not locked) then
+		local editing = NS.AddonEditMode and NS.AddonEditMode:IsEditing("customUtility:" .. key)
+		local locked = NS.AddonEditMode or DB().customUtilityLocked
+		local preview = editing or not locked
+		if enabled and (count > 0 or preview) then
 			local group = EnsureGroup(key)
 			group.header.Label:SetText(self:GetGroupName(key):upper())
 			-- CDM's native icon grids use padding - 4. Match that footprint;
 			-- square art has two inset units per side, so zero truly touches.
 			local size, gap = layout.size, layout.spacing - 4
-			local total = not locked and math.max(count, 4) or count
+			local total = preview and math.max(count, 4) or count
 			local columns = math.min(total, layout.columns)
 			group.host:SetSize(columns * (size + gap) - gap, math.ceil(total / columns) * (size + gap) - gap)
 			group.host:ClearAllPoints()
@@ -661,6 +663,37 @@ function Feature:Apply()
 	end
 	updating, applying = false, false
 	Refresh()
+	if NS.SyncCustomUtilityEditMode then NS.SyncCustomUtilityEditMode() end
+end
+
+function Feature:GetEditModeFrame(key) return groups[key] and groups[key].host end
+function Feature:SetGroupPosition(key, x, y)
+	if InCombatLockdown() or not self:HasGroup(key) or not Number(x) or not Number(y) then return end
+	local group = Copy(self:GetGroup(key)); group.position = { x = x, y = y }; SaveGroup(key, group)
+end
+function Feature:SaveGroupPosition(key)
+	local host = self:GetEditModeFrame(key); if not host or InCombatLockdown() then return end
+	local x, y = host:GetCenter(); local px, py = UIParent:GetCenter()
+	if Number(x) and Number(y) and Number(px) and Number(py) then self:SetGroupPosition(key, x - px, y - py) end
+end
+function Feature:CaptureGroupAppearance(key)
+	local saved = DB().customUtilityGroups
+	local group = type(saved) == "table" and saved[key] or nil
+	local result = {}
+	for _, field in ipairs({ "size", "spacing", "columns", "position" }) do result[field] = Copy(group and group[field]) end
+	return result
+end
+function Feature:RestoreGroupAppearance(key, values)
+	if not self:HasGroup(key) then return end
+	local saved = Copy(DB().customUtilityGroups or {}); local group = saved[key] or {}
+	for _, field in ipairs({ "size", "spacing", "columns", "position" }) do group[field] = Copy(values[field]) end
+	saved[key] = next(group) and group or nil; DB().customUtilityGroups = saved
+end
+function Feature:ClearEditModePreview()
+	for _, group in pairs(groups) do
+		group.header:Hide()
+		for _, slot in ipairs(group.slots) do if not slot.entry then slot.frame:Hide() end end
+	end
 end
 
 function Feature:RefreshSettings()
@@ -707,6 +740,7 @@ function Feature:Disable()
 			if GameTooltip and GameTooltip:IsOwned(slot.frame) then GameTooltip:Hide() end
 		end
 	end
+	if NS.SyncCustomUtilityEditMode then NS.SyncCustomUtilityEditMode() end
 end
 
 local function QueueEditorRefresh(items)
@@ -763,7 +797,7 @@ function Feature:OpenEditor()
 		return
 	end
 	if arrangement then
-		FitEditorWindow(arrangement.window); arrangement.window:Show(); arrangement.refresh()
+		FitEditorWindow(arrangement.window); arrangement.window:Show(); arrangement.window:Raise(); arrangement.refresh()
 		arrangement.loadChoices(arrangement.sourceKind or "item"); return arrangement
 	end
 	local state = { boards = {}, selected = self:GetGroupKeys()[1] }
@@ -771,7 +805,7 @@ function Feature:OpenEditor()
 	local window = CreateFrame("Frame", "BetterUICustomUtilityArrange", UIParent)
 	window:Hide()
 	state.window = window
-	window:SetFrameStrata("DIALOG"); FitEditorWindow(window); window:SetPoint("CENTER", UIParent, "CENTER")
+	window:SetFrameStrata("FULLSCREEN_DIALOG"); window:SetFrameLevel(700); FitEditorWindow(window); window:SetPoint("CENTER", UIParent, "CENTER")
 	window:SetClampedToScreen(true); window:SetMovable(true); window:EnableMouse(true)
 	local bg = window:CreateTexture(nil, "BACKGROUND"); bg:SetAllPoints(window); bg:SetColorTexture(0.07, 0.07, 0.07, 0.98)
 	local title = CreateFrame("Button", nil, window); title:SetPoint("TOPLEFT"); title:SetPoint("TOPRIGHT"); title:SetHeight(30)
@@ -1124,7 +1158,7 @@ function Feature:OpenEditor()
 		state.refresh(); if sourceKind == "item" then LoadChoices("item") end
 	end
 	UISpecialFrames[#UISpecialFrames + 1] = "BetterUICustomUtilityArrange"
-	window:Show(); state.refresh(); LoadChoices("item")
+	window:Show(); window:Raise(); state.refresh(); LoadChoices("item")
 	-- Templates run OnLoad before caller-set hideability is available. Perform
 	-- their initial range/visibility pass now, including zero-range panes.
 	if ScrollFrame_OnScrollRangeChanged then

@@ -127,8 +127,22 @@ class = "MONK"; local before = queries
 Sent("monk", 1009); Done("monk", 1009); assert(queries == before and not feature.icons[1].comboText.shown)
 class = "ROGUE"; before = queries
 Sent(secret, 1010); Sent("secretSpell", secret); assert(queries == before)
+local retained = #feature.entries
+ns.AddonEditMode = { IsEditing = function() return true end }
+db.enableSpellHistory, db.spellHistoryRecordWorld = true, false
+feature:RefreshSettings()
+assert(#feature.entries == retained, 'Previewing a recording-filter change discarded real history before Apply')
+ns.AddonEditMode = nil; db.spellHistoryRecordWorld = true
 db.spellHistoryLocked = false; feature:Clear()
 for _, icon in ipairs(feature.icons) do assert(not icon.comboText.shown and icon.comboText.nativeNumber == nil) end
+local editing = true
+ns.AddonEditMode = { IsEditing = function(_, id) assert(id == 'spellHistory'); return editing end }
+db.spellHistoryRecordWorld = false; feature:ApplyLock()
+assert(feature.frame.shown and feature.icons[1].shown and not feature.frame.handle.shown,
+	'Edit Mode did not preview an empty restricted-content history or retained its legacy handle')
+editing = false; feature:Refresh()
+assert(not feature.frame.shown and not feature.icons[1].shown and db.spellHistoryLocked == false,
+	'Edit preview escaped into gameplay or changed the saved legacy lock preference')
 feature:Disable(); before = queries; Sent("disabled", 1011); assert(queries == before)
 for _, object in ipairs(objects) do assert(not object.scripts.OnUpdate, "Spell history added per-frame polling") end
 print("PASS Spell History: 7-point finishers, Fang Strike max-point override, Supercharger/Forced Induction, Coup de Grace replacement, restricted-state unknowns, cast correlation and cleanup")

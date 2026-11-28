@@ -251,7 +251,7 @@ function Feature:ApplyFromDB()
 	local db = DB()
 	if not db.enablePerformanceMonitor then self:StopUpdating(); self.frame:Hide(); return end
 	self.order = self:GetOrder(); self:ApplyFont(); self:ApplyColor()
-	self.frame:EnableMouse(not db.perfLocked); self.frame:Show(); self:UpdateText(true)
+	self.frame:EnableMouse(not NS.AddonEditMode and not db.perfLocked); self.frame:Show(); self:UpdateText(true)
 	if not self:HasAnyMetricEnabled(db) then self:StopUpdating(); return end
 	local interval = self:ComputeInterval(db)
 	if self._ticker and interval ~= self.updateInterval then self:StopUpdating() end

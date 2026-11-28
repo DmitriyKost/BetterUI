@@ -96,6 +96,27 @@
 - Shared resource layout and text appearance participate in profile copying.
 
 ### Fixes and removals
+- Migrated Totem Frame and the optional visual Whisper Badge into shared Edit
+  Mode. Added portable badge placement, static previews, native Totem restoration
+  and real-whisper timer preservation across editing.
+- Applied native layout selections directly from dropdown/update notifications
+  rather than waiting for a fresh active-layout snapshot. Shared layouts now
+  enable selected compatible displays, with separate class-specific selections
+  and private tracking definitions preserved.
+- Bound portable BetterUI appearance to Blizzard Edit Mode layouts for automatic
+  cross-character/spec reuse, preserving private tracking and enable choices.
+  Added pre-sync backups, native rename handling and old copy/import integration.
+- Moved Talent, Preparation, Rogue Poison and Encounter Poison placement into
+  shared Edit Mode using non-secure previews. Preserved gameplay dismissal,
+  once-per-visit offers and secure actions; added encounter-poison icon controls
+  shared with its combat-safe notice.
+- Expanded shared Edit Mode editing to independent Custom Utility groups,
+  Skyriding HUD and Pull Countdown, with appearance-only group undo and safe
+  specialization boundaries. Mythic+ preparation uses optional white outlined
+  10-to-1 text while retaining native timing/audio.
+- Added a shared Blizzard Edit Mode pilot for Performance Monitor, General
+  Utility and Spell History: native-style selections, drag/numeric placement,
+  contextual appearance controls, preview state and apply/discard handling.
 - Hover rules that are forced visible release alpha ownership and skip ongoing
   frame discovery/maintenance. Native out-of-scope raid frames are excluded,
   without parking unrelated members of mixed groups.

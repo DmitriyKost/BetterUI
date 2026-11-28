@@ -1015,8 +1015,9 @@ end
 local function UpdateUtilityPreviews()
 	local layout = generalUtilityLayout
 	if not layout then return end
-	local unlocked = GeneralUtility._enabled and not GetDB().generalUtilityLocked
-	layout.handle:SetShown(unlocked)
+	local editing = NS.AddonEditMode and NS.AddonEditMode:IsEditing("generalUtility")
+	local unlocked = GeneralUtility._enabled and (editing or not NS.AddonEditMode and not GetDB().generalUtilityLocked)
+	layout.handle:SetShown(unlocked and not NS.AddonEditMode)
 	for key, slot in pairs(layout.slots) do
 		local tracker
 		if key == "bloodlust" then tracker = bloodlustTracker else tracker = battleResTracker end
@@ -1086,7 +1087,8 @@ end
 
 local function LayoutGeneralUtility()
 	local hasBloodlust, hasBattleRes = BloodlustTrackerEnabled(), BattleResTrackerEnabled()
-	if not GeneralUtility._enabled or (not hasBloodlust and not hasBattleRes) then
+	local editing = NS.AddonEditMode and NS.AddonEditMode:IsEditing("generalUtility")
+	if not GeneralUtility._enabled or (not hasBloodlust and not hasBattleRes and not editing) then
 		if generalUtilityLayout then generalUtilityLayout.frame:Hide() end
 		return nil
 	end
@@ -1103,7 +1105,7 @@ local function LayoutGeneralUtility()
 		slot.frame:SetShown(slot.enabled)
 		if slot.enabled then count = count + 1 end
 	end
-	layout.frame:SetSize(count * size + (count - 1) * spacing, size)
+	layout.frame:SetSize(math.max(size, count * size + (count - 1) * spacing), size)
 	layout.frame:Show()
 	UpdateUtilityPreviews()
 	return layout
@@ -1987,6 +1989,20 @@ end
 
 function GeneralUtility:GetHoverFrame()
 	return generalUtilityLayout and generalUtilityLayout.frame
+end
+function GeneralUtility:RestorePosition() RestoreUtilityPosition() end
+function GeneralUtility:ClearEditModePreview()
+	if not generalUtilityLayout then return end
+	generalUtilityLayout.handle:Hide()
+	for _, slot in pairs(generalUtilityLayout.slots) do slot.preview:Hide() end
+end
+function GeneralUtility:SavePosition()
+	if InCombatLockdown() or not generalUtilityLayout then return end
+	local x, y = generalUtilityLayout.frame:GetCenter(); local px, py = UIParent:GetCenter()
+	if not IsSecret(x) and not IsSecret(y) and not IsSecret(px) and not IsSecret(py)
+		and type(x) == "number" and type(y) == "number" and type(px) == "number" and type(py) == "number" then
+		GetDB().generalUtilityPosition = { x = x - px, y = y - py }
+	end
 end
 
 local function PositionCountdownText(cooldown, yOffset)

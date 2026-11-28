@@ -212,6 +212,7 @@ function Feature:BuildSettings(content, changed, sliderFactory)
 		expanded = not expanded; appearance:SetShown(expanded); self:SetText(expanded and "Hide position & size" or "Position & size"); refresh(); changed()
 	end)
 	appearanceToggle:ClearAllPoints(); appearanceToggle:SetPoint("TOPRIGHT", -16, -4)
+	if NS.AddonEditMode then appearanceToggle:Hide() end
 	local lock = CreateFrame("CheckButton", nil, appearance, "UICheckButtonTemplate"); lock:SetPoint("TOPLEFT", 16, -4); lock.Text:SetText("Lock reminder position")
 	lock:SetScript("OnClick", function(self) if Editable() then NS.DB.talentReminderLocked = self:GetChecked() and true or false; Feature:ResetDismissals(); Feature:Check() end end)
 	Button(appearance, "Reset position", 140, 304, -4, function() NS.DB.talentReminderPosition = nil; Feature:Check() end)

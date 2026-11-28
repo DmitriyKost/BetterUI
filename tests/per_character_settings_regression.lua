@@ -10,7 +10,7 @@ local function Copy(value)
 	for key, item in pairs(value) do result[key] = Copy(item) end
 	return result
 end
-local function Login(account, character, registered, specialization)
+local function Login(account, character, registered, specialization, beforeProfile)
 	local pending = {}
 	local frame = {}
 	function frame:RegisterEvent() end
@@ -22,6 +22,7 @@ local function Login(account, character, registered, specialization)
 		GetSpecialization = function() return specialization and specialization.id and 1 or nil end,
 		GetSpecializationInfo = function() return specialization.id, specialization.name end,
 		CreateFrame = function() return frame end,
+		EventRegistry = { TriggerEvent = function(_, event) if beforeProfile then beforeProfile(event, account) end end },
 		C_Timer = { After = function(_, callback) pending[#pending + 1] = callback end },
 		C_AddOns = { GetAddOnMetadata = function(_, field)
 			assert(field == 'X-BetterUI-Character-Settings')
@@ -268,3 +269,17 @@ assert(utilityGap.customUtilityGroups.left.entries[1].id == 14, 'Spec API gap di
 print('PASS per-character settings: frozen legacy migration, isolated nested tables, routed runtime reads/writes, shared general settings, reload persistence, explicit false, and fresh opt-in defaults')
 print('PASS preparation specializations: frozen character seed, independent items/buffs/enable/appearance/position/threshold, coalesced targeted switch, reload, API gaps and first spec')
 print('PASS custom utility specializations: independent groups/slots/glows/position/appearance/options, frozen seed, targeted coalescing, unchanged other scopes, reload and API gaps')
+local nextSpec, notified = { id = 260, name = 'Outlaw' }, false
+local active, owner, context, dispatch = Login({ enableCustomUtility = true,
+	customUtilityGroups = { left = { size = 40, entries = { { id = 123 } } } } }, nil, true, nextSpec,
+	function(event, db)
+		if event == 'BetterUI.SpecProfilesChanged' then assert(notified and db.customUtilityGroups.left.size == 40); return end
+		assert(event == 'BetterUI.BeforeSpecProfileChange' and db.customUtilityGroups.left.size == 60,
+			'Editor notification did not run against the old active profile')
+		db.customUtilityGroups.left.size = 40; notified = true
+	end)
+active.customUtilityGroups.left.size = 60 -- unapplied old-spec draft
+context.SaveConfigSnapshot = function() assert(notified and active.customUtilityGroups.left.size == 40) end
+nextSpec.id, nextSpec.name = 259, 'Assassination'; dispatch('PLAYER_SPECIALIZATION_CHANGED', 'player')
+assert(notified and owner.utilitySpecializations.profiles[260].customUtilityGroups.left.size == 40
+	and active.customUtilityGroups.left.size == 40, 'Draft rollback happened after copying/switching specialization data')
