@@ -96,6 +96,8 @@
 - Shared resource layout and text appearance participate in profile copying.
 
 ### Fixes and removals
+- Matched chat input size to its message pane and used Cyrillic-capable primary
+  input font variants while retaining the multilingual family, including pop-outs.
 - Migrated Totem Frame and the optional visual Whisper Badge into shared Edit
   Mode. Added portable badge placement, static previews, native Totem restoration
   and real-whisper timer preservation across editing.

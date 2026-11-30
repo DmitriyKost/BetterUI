@@ -3,6 +3,7 @@ package-as: BetterUI
 ignore:
   - README.md
   - .opencode
+  - AGENTS.md
   - .gitignore
   - tests
   - tools

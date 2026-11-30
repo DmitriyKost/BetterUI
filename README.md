@@ -1183,13 +1183,16 @@ outlined BetterUI text. Message fonts use a cached multilingual family at your
 chosen native chat size; alphabet members have the same explicit height.
 Bundled font choices are **BetterUI default (Friz Quadrata)**, **Arial Narrow**,
 **Morpheus**, and **Skurri**, under **Frames & Visuals → Chat → Font**. The choice
-is account-wide and applies to messages, tab labels, and input while preserving
-native text size and locale-specific alphabet files. Changes defer in combat;
+is account-wide and applies to messages, tab labels, and input. Input size follows
+its message pane, and its Roman fallback uses the face's Cyrillic-capable variant
+so editable Latin/Cyrillic text does not depend on a language-slot switch; Korean
+and Chinese family members remain available. Changes defer in combat;
 the selector disables with the skin without clearing its saved choice.
 Normal chat, inline whispers, and character/Battle.net pop-out conversations are
 supported automatically by the same toggle. Pop-outs match panels, borders, tab labels, and the selected
 message/input font, including dynamically created and recycled windows. Native
-text sizes and alignment are preserved; restricted fonts are left untouched and
+message text sizes and alignment are preserved; input matches its pane's size.
+Restricted fonts are left untouched and
 restricted tab names retain native labels. No whisper targets, messages, or input text are queried.
 This does not change the game's whisper mode, routing, unread alerts, or input.
 New-window setup waits until combat ends.

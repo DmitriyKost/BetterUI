@@ -8,6 +8,10 @@ closed and unsupported temporary windows, docking, unread/conversation artwork,
 combat deferral, and unified toggle/reload behavior. They do not prove live taint
 safety, native rendering, message delivery, or freedom from client freezes.
 
+Author confirmation after the input-font correction: chat input is fixed.
+This confirms the reported font/glyph symptom, not every pop-out lifecycle case
+below, and does not resolve the separate report-sender `lineID` taint.
+
 ## In-game checks
 
 1. Reload with **Style chat windows** off. Permanent chat and pop-outs should
@@ -27,7 +31,8 @@ safety, native rendering, message delivery, or freedom from client freezes.
    newly created window styling waits for combat exit. Existing windows remain
    usable. Close a whisper in combat and check for orphan header labels.
 7. Change BetterUI's chat font and the native chat text size. Permanent and
-   temporary chat use the selected font, retaining native sizes and alignment.
+   temporary chat use the selected font and native message sizes/alignment;
+   input size follows its message pane. Check mixed Latin/Cyrillic input.
    Close/reuse conversations and verify sizes do not accumulate or revert.
 8. Turn **Style chat windows** off with conversations open. This intentionally
    reloads the UI, safely restoring native appearance in all windows. Verify the

@@ -129,6 +129,7 @@ for index = 1, 3 do
 	end
 	env["ChatFrame" .. index .. "Tab"] = tab
 	local editBox = Object()
+	editBox.fontHeight = 20 -- Native input size need not match the message pane.
 	editBox.HasFocus = function() error("Read protected focus") end
 	editBox.GetNumPoints = function() error("Read restricted geometry") end
 	editBox.GetText = function() error("Read private input") end
@@ -151,6 +152,12 @@ assert(env.ChatFrame1Background.alpha == 0 and env.ChatFrame1Tab.Left.alpha == 0
 assert(env.ChatFrame2Background.alpha == 0.4 and env.ChatFrame3Background.alpha == 0.4)
 assert(env.ChatFrame1Tab.glow.alpha == 0.4, "Removed native message alert glow")
 assert(env.ChatFrame1.fontHeight == 16 and env.ChatFrame1.flags == "OUTLINE, SLUG")
+assert(env.ChatFrame1EditBox.fontHeight == env.ChatFrame1.fontHeight and env.ChatFrame1EditBox.file == 'russian.ttf',
+	'Input keeps a different size or a Roman-only editable glyph face')
+local inputMembers = env.ChatFrame1EditBox.fontObject.members
+assert(#inputMembers == 5 and inputMembers[1].alphabet == 'roman' and inputMembers[1].file == inputMembers[2].file
+	and inputMembers[3].alphabet == 'korean' and inputMembers[4].alphabet == 'simplifiedchinese'
+	and inputMembers[5].alphabet == 'traditionalchinese', 'Input workaround discarded non-Latin family members')
 assert(env.ChatFrame1:GetSpacing() == 2 and env.ChatFrame2:GetSpacing() == 0,
 	"Message rows lack outline spacing or temporary whisper spacing was changed")
 assert(env.ChatFrame1.horizontal == "LEFT" and env.ChatFrame1.vertical == "BOTTOM", "Font setup centered chat messages")
@@ -384,7 +391,7 @@ ns.DB.chatFont = "arial"
 feature:Enable(); callbacks[1](); callbacks = {}
 assert(env.ChatFrame1.file == "Number12Font-roman.ttf" and env.ChatFrame1.fontHeight == 18
 	and label.file == "Number12Font-roman.ttf" and label.fontHeight == 12
-	and env.ChatFrame1EditBox.file == "Number12Font-roman.ttf", "Font choice did not reach all chat typography")
+	and env.ChatFrame1EditBox.file == "Number12Font-russian.ttf" and env.ChatFrame1EditBox.fontHeight == 18, "Font choice did not reach all chat typography")
 local arialFamily = label.fontObject
 for _, member in ipairs(arialFamily.members) do assert(member.height == 12 and member.flags:find("SLUG", 1, true)) end
 combat = true; ns.DB.chatFont = "morpheus"; feature:RefreshSettings()
@@ -538,7 +545,7 @@ ns.DB.enableChatStyle = true; feature:RefreshSettings(); DrainChat()
 assert(env.ChatFrame11Background.alpha == 0 and env.ChatFrame12Background.alpha == 0,
 	"Character/Battle.net pop-outs above the regular frame range were not styled")
 assert(env.ChatFrame13Background.alpha == 0.4)
-assert(whisperInput.file == "Number12Font-roman.ttf" and whisper.file == "Number12Font-roman.ttf"
+assert(whisperInput.file == "Number12Font-russian.ttf" and whisper.file == "Number12Font-roman.ttf"
 	and whisperInput.header.file == "Number12Font-roman.ttf" and whisper.fontHeight == 16
 	and whisperInput.fontHeight == 16 and whisper.horizontal == "LEFT" and whisper:GetSpacing() == 2)
 local whisperLabel
@@ -571,7 +578,7 @@ whisper.file, whisper.fontHeight = "CopiedNative.ttf", 18
 whisperInput.file, whisperInput.fontHeight = "CopiedInput.ttf", 18
 ns.DB.chatFont = "morpheus"; feature:RefreshSettings(); DrainChat()
 assert(whisper.file == "QuestFont_Large-roman.ttf" and whisper.fontHeight == 18
-	and whisperInput.file == "QuestFont_Large-roman.ttf" and whisperInput.fontHeight == 18,
+	and whisperInput.file == "QuestFont_Large-russian.ttf" and whisperInput.fontHeight == 18,
 	"Chat font choice or native copied size did not reach temporary typography")
 whisper.fontHeight = 20; hooks.FCF_SetChatWindowFontSize(nil, whisper); DrainChat()
 assert(whisper.fontHeight == 20 and whisper.file == "QuestFont_Large-roman.ttf")

@@ -65,15 +65,19 @@ function Feature:GetFontLabel() return SelectedFont().name end
 local function Secret(value) return issecretvalue and issecretvalue(value) end
 local function PublicNumber(value) return not Secret(value) and type(value) == "number" end
 
-local function Family(height)
+local function Family(height, input)
 	local choice = SelectedFont()
-	local cacheKey = choice.key .. ":" .. height
+	local cacheKey = choice.key .. ":" .. height .. (input and ":input" or "")
 	if families[cacheKey] then return families[cacheKey] end
 	local base = _G[choice.object] or _G.SystemFont_NamePlateCastBar
 	if not base or not base.GetFontObjectForAlphabet or not CreateFontFamily then return nil end
 	local members = {}
 	for _, alphabet in ipairs({ "roman", "russian", "korean", "simplifiedchinese", "traditionalchinese" }) do
 		local member = base:GetFontObjectForAlphabet(alphabet)
+		-- Editable text can use the Roman member for Cyrillic keystrokes on a
+		-- Roman input locale. Its Cyrillic counterpart also contains Latin:
+		-- use it for the input's Roman slot, retaining all Asian family members.
+		if input and alphabet == "roman" then member = base:GetFontObjectForAlphabet("russian") or member end
 		if member then
 			local file, _, flags = member:GetFont()
 			if not Secret(file) and not Secret(flags) and type(file) == "string" then
@@ -104,7 +108,7 @@ local function CaptureFont(object)
 	return { file = file, height = height, flags = flags or "", font = font, horizontal = horizontal, vertical = vertical }
 end
 
-local function ApplyFont(object, height)
+local function ApplyFont(object, height, input)
 	if not object then return end
 	local state = fonts[object]
 	if not state then
@@ -115,7 +119,7 @@ local function ApplyFont(object, height)
 		state.saved = CaptureFont(object)
 		if not state.saved then return end
 	end
-	local family = Family(height or state.saved.height)
+	local family = Family(height or state.saved.height, input)
 	if not family then return end
 	state.active = true
 	object:SetFontObject(family)
@@ -572,11 +576,13 @@ local function Style(frame, name)
 			Add(_G[name .. "EditBox" .. suffix])
 		end
 		local currentInputFont = temporary and CaptureFont(editBox)
-		local inputFont = (not temporary or currentInputFont) and ApplyFont(editBox, currentInputFont and currentInputFont.height)
+		local messageFont = fonts[frame]
+		local inputHeight = currentFont and currentFont.height or messageFont and messageFont.saved and messageFont.saved.height
+		local inputFont = (not temporary or currentInputFont) and ApplyFont(editBox, inputHeight or (currentInputFont and currentInputFont.height), true)
 		local inputState = fonts[editBox]
 		-- The native baseline stays fixed below the chat frame. Allow space
 		-- below it for descenders and outline, not just nominal font height.
-		local panelHeight = math.max(26, math.min(40, (currentInputFont and currentInputFont.height
+		local panelHeight = math.max(26, math.min(40, (inputHeight or currentInputFont and currentInputFont.height
 			or inputState and inputState.saved and inputState.saved.height or 14) + 12))
 		state.inputBackground:SetHeight(panelHeight)
 		state.header:SetHeight(panelHeight)

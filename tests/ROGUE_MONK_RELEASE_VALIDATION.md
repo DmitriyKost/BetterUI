@@ -192,8 +192,13 @@ empowered spells on other classes, or upgrade/package validation.
   typing reveals chat. Pop-out delivery/reuse checklist: CHAT_POPOUT_VALIDATION.md.
 - [ ] Chat copying: `/buicopy` selectable text/links and Ctrl+C; Escape/focus cleanup.
 - [ ] Reporting chat senders: unresolved BetterUI-tainted native `lineID` comparison
-  in FCF_RemoveAllMessagesFromChanSender. Collect `/bui chatdebug` flags before/after
-  recurrence; no verified runtime fix yet. Remove temporary diagnostics after isolation.
+  in FCF_RemoveAllMessagesFromChanSender. Recurred after reporting three players
+  from General or a custom party/raid tab (exact tab uncertain), 48 recorded
+  occurrences, on installed Retail 12.1.5.70961. Not limited to whisper pop-outs.
+  Previous `/bui chatdebug` snapshot found zero insecure checked fields; repeating
+  it is not a substitute for identifying callback/argument taint. No verified
+  runtime fix. Do not manufacture reports to reproduce; retain natural captures.
+  Remove temporary diagnostics after isolation.
 - [ ] Whisper sound/visual: character and Battle.net whispers, preview, sound
   throttling and three-second badge expiry, including while chat is faded.
 - [ ] Minimap: markers disappear at zero opacity; hover restores the map.
