@@ -152,6 +152,7 @@ local defaults = {
 	dungeonPrepSlots = {},
 
 	enablePerformanceMonitor = false,
+	enableCenterCross = false,
 	enablePullCountdown = false,
 	pullCountdownTimeline = true,
 	pullCountdownMythicPlus = true,
@@ -570,6 +571,7 @@ function NS.ApplySettings()
 	end
 
 	ApplyFeature("StaggerBar", db.enableStaggerBar)
+	ApplyFeature("CenterCross", db.enableCenterCross)
 	ApplyFeature("BladeFlurryBar", db.enableBladeFlurryBar)
 	ApplyFeature("EnvenomBar", db.enableEnvenomBar)
 	ApplyFeature("AssassinationEnemyCounter", db.enableAssassinationEnemyCounter)

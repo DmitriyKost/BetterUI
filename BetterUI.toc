@@ -54,6 +54,7 @@ SocialFriends.lua
 ChatCopy.lua
 ChatStyle.lua
 WhisperAlerts.lua
+CenterCross.lua
 SkyridingHUD.lua
 MouseoverFrames.lua
 MouseoverFramesUI.lua

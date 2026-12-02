@@ -337,7 +337,7 @@ local SETTINGS_GROUPS = {
 	},
 	{
 		title = "Frames & Visuals",
-		sections = { "unitFrames", "barAppearance", "editMode", "partyDefensives", "partyOffensives", "playerCastBar", "bossAbilities", "damageMeter", "objectiveTracker", "totemFrame", "chat", "whisperAlerts", "skyriding", "actionBars", "mouseoverFrames", "social" },
+		sections = { "unitFrames", "barAppearance", "editMode", "partyDefensives", "partyOffensives", "playerCastBar", "bossAbilities", "damageMeter", "objectiveTracker", "totemFrame", "chat", "whisperAlerts", "centerCross", "skyriding", "actionBars", "mouseoverFrames", "social" },
 	},
 	{
 		title = "Combat & Tracking",
@@ -611,6 +611,15 @@ local function BuildPanelUI(panel)
 		RefreshFont()
 		y = y - 32
 		section:SetContentHeight(-y + 4)
+	end
+
+	if NS.Features.CenterCross then
+		local section = CreateCollapsibleSection(panel, root, "centerCross", "Center-screen cross")
+		local check = CreateCheckbox(section.Content, "Show a small white cross at screen center",
+			"Account-wide. A static, click-through white cross, 16 pixels wide and tall, with 2-pixel strokes. Hidden by default.",
+			"enableCenterCross", -4)
+		panel._buiChecks[#panel._buiChecks + 1] = check
+		section:SetContentHeight(36)
 	end
 
 	if NS.Features.WhisperAlerts then

@@ -1443,6 +1443,13 @@ and player cast bars are unaffected. Readiness uses native Boolean color APIs,
 including restricted predicates; cooldown events repaint active bars without
 nameplate access, extra idle polling, or native action-button hooks.
 
+## Center-screen cross
+
+`/bui → Frames & Visuals → Center-screen cross` enables a small white **+** at
+the screen center. It is account-wide and off by default, click-through, with
+a 16-pixel span and two-pixel strokes. It stays centered across
+resolution/UI-scale changes and uses no animation or recurring update timer.
+
 ## Boss Abilities
 
 Optional flat styling for the Boss Abilities Bars view. The fill color is customizable and defaults to a muted red over a charcoal background with outlined text and an exact two-pixel black border. Bar size, position, sorting, and behavior remain controlled by Blizzard Edit Mode.
