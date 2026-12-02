@@ -164,6 +164,11 @@ local defaults = {
 	playerCastBarFontSize = 12,
 	enableBossAbilities = false,
 	bossAbilitiesBarColor = { r = 0.70, g = 0.18, b = 0.16 },
+	bossAbilitiesSeparateUpcoming = false,
+	bossUpcomingCount = 3,
+	bossUpcomingWidth = 260,
+	bossUpcomingHeight = 20,
+	bossUpcomingFontSize = 12,
 	enableDamageMeter = false,
 	enableTotemFrame = false,
 	totemFrameUnlocked = false,
@@ -597,6 +602,7 @@ function NS.ApplySettings()
 	ApplyFeature("SpellHistory", db.enableSpellHistory)
 	ApplyFeature("PlayerCastBar", db.enablePlayerCastBar or (NS.IsMonkResourceCastBarEnabled and NS.IsMonkResourceCastBarEnabled()))
 	ApplyFeature("BossAbilities", db.enableBossAbilities)
+	ApplyFeature("BossUpcoming", db.enableBossAbilities and db.bossAbilitiesSeparateUpcoming)
 	ApplyFeature("DamageMeter", db.enableDamageMeter)
 	ApplyFeature("TotemFrame", db.enableTotemFrame)
 	ApplyFeature("SquareCooldownIcons", db.squareCooldownIcons)

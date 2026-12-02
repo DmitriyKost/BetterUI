@@ -60,6 +60,7 @@ assert(hooks.SetStatusBarColor and not hooks.SetValue and not hooks.SetMinMaxVal
 state.root, state.holder = root, { Hide = function() end }
 env.legacyStates = { [root] = state }
 env.RestoreNativeRegions, env.RestoreCompactFrames, env.RestoreCastBars = function() end, function() end, function() end
+env.StopInterruptTracking = function() end
 local disableLoader = assert(loadstring(section('function Feature:Disable()', 'EventRegistry:RegisterCallback("EditMode.Exit"')))
 setfenv(disableLoader, env); disableLoader(); env.Feature:Disable()
 assert(root.width == 120 and root.height == 49 and root.scale == 1.3, 'Native unit-button dimensions/scale not restored')

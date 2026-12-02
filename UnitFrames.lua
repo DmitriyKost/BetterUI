@@ -1660,7 +1660,55 @@ local function LayoutCastBarBorder(bar, state)
 	right:SetWidth(size)
 end
 
-local function ApplyCastBarFill(bar, state)
+-- Class interrupt identities, independent of any nameplate addon. Only learned
+-- player/pet spells participate; classes/builds without an interrupt stay native.
+local INTERRUPT_SPELLS = {
+	ROGUE = { 1766 }, MONK = { 116705 }, WARRIOR = { 6552 }, PALADIN = { 96231 },
+	SHAMAN = { 57994 }, MAGE = { 2139 }, PRIEST = { 15487 }, DEATHKNIGHT = { 47528 },
+	DEMONHUNTER = { 183752 }, EVOKER = { 351338 }, DRUID = { 106839, 78675 },
+	HUNTER = { 147362, 187707 }, WARLOCK = { 19647, 119910, 132409, 89766, 119914 },
+}
+local interruptDriver = CreateFrame("Frame")
+local interruptKnown, interruptFlags, interruptColors = nil, nil, {}
+local interruptQueued, interruptEpoch = false, 0
+local function InterruptCastColor(base)
+	if not C_Spell or not C_Spell.GetSpellCooldownDuration or not C_CurveUtil or not C_CurveUtil.EvaluateColorFromBoolean then return base end
+	if not interruptKnown then
+		interruptKnown = {}
+		local class = UnitClassBase and Scrub(UnitClassBase("player"))
+		for _, spellID in ipairs(INTERRUPT_SPELLS[class] or {}) do
+			local known
+			if C_SpellBook and C_SpellBook.IsSpellKnown then
+				known = Scrub(C_SpellBook.IsSpellKnown(spellID))
+				if known ~= true and Enum and Enum.SpellBookSpellBank then
+					known = Scrub(C_SpellBook.IsSpellKnown(spellID, Enum.SpellBookSpellBank.Pet))
+				end
+			elseif IsPlayerSpell then known = Scrub(IsPlayerSpell(spellID)) end
+			if known == true then interruptKnown[#interruptKnown + 1] = spellID end
+		end
+	end
+	if #interruptKnown == 0 then return base end
+	if not interruptFlags then
+		interruptFlags = {}
+		for _, spellID in ipairs(interruptKnown) do
+			local duration = C_Spell.GetSpellCooldownDuration(spellID, true) -- Ignore GCD.
+			if not duration then interruptFlags = nil; return base end
+			interruptFlags[#interruptFlags + 1] = duration:IsZero()
+		end
+	end
+	if not interruptColors[base] then
+		local color = CAST_COLOR_OBJECTS.interrupted
+		for _, ready in ipairs(interruptFlags) do
+			-- Fold "any interrupt ready" inside the permitted native Boolean
+			-- API. Never branch on secret predicates or compare cooldown times.
+			color = C_CurveUtil.EvaluateColorFromBoolean(ready, base, color)
+		end
+		interruptColors[base] = color
+	end
+	return interruptColors[base]
+end
+
+local function ApplyCastBarTint(bar, state)
 	if state.isCompact and IsEditModeActive() then
 		return
 	end
@@ -1671,21 +1719,64 @@ local function ApplyCastBarFill(bar, state)
 		return
 	end
 	local color = CAST_COLORS[colorKey] or CAST_COLORS.cast
-	bar:SetStatusBarTexture(NS.BarAppearance and NS.BarAppearance:Texture(CAST_FILL_TEXTURE) or CAST_FILL_TEXTURE)
 	bar:SetStatusBarColor(unpack(color))
 	local texture = bar:GetStatusBarTexture()
 	if texture and texture.SetVertexColorFromBoolean then
 		local flag = state.nonInterruptible
+		local interruptibleColor = CAST_COLOR_OBJECTS[colorKey] or CAST_COLOR_OBJECTS.cast
 		if state.castKind == "interrupted" then
 			flag = false
+		else
+			local unit = Scrub(bar.unit)
+			if type(unit) == "string" and UnitCanAttack and Scrub(UnitCanAttack("player", unit)) == true then
+				interruptibleColor = InterruptCastColor(interruptibleColor)
+			end
 		end
 		texture:SetVertexColorFromBoolean(
 			flag,
 			CAST_COLOR_OBJECTS.nonInterruptible,
-			CAST_COLOR_OBJECTS[colorKey] or CAST_COLOR_OBJECTS.cast
+			interruptibleColor
 		)
 	end
 end
+
+local function ApplyCastBarFill(bar, state)
+	if not state.castKind or (state.isCompact and IsEditModeActive()) then return end
+	bar:SetStatusBarTexture(NS.BarAppearance and NS.BarAppearance:Texture(CAST_FILL_TEXTURE) or CAST_FILL_TEXTURE)
+	ApplyCastBarTint(bar, state)
+end
+
+local function StopInterruptTracking()
+	interruptDriver:UnregisterAllEvents()
+	interruptEpoch = interruptEpoch + 1; interruptQueued = false
+	interruptKnown, interruptFlags, interruptColors = nil, nil, {}
+end
+local function QueueInterruptColors(knowledgeChanged)
+	interruptFlags, interruptColors = nil, {}
+	if knowledgeChanged then interruptKnown = nil end
+	if interruptQueued or not Feature._enabled then return end
+	interruptQueued = true
+	local epoch = interruptEpoch
+	C_Timer.After(0, function()
+		if epoch ~= interruptEpoch then return end
+		interruptQueued = false
+		if not Feature._enabled then return end
+		for bar, state in pairs(castBarStates) do
+			if state.active and bar:IsShown() then ApplyCastBarTint(bar, state) end
+		end
+	end)
+end
+local function StartInterruptTracking()
+	for _, event in ipairs({ "SPELL_UPDATE_COOLDOWN", "SPELL_UPDATE_CHARGES", "SPELLS_CHANGED", "PLAYER_SPECIALIZATION_CHANGED", "PLAYER_ENTERING_WORLD" }) do
+		interruptDriver:RegisterEvent(event)
+	end
+	interruptDriver:RegisterUnitEvent("UNIT_PET", "player")
+end
+interruptDriver:SetScript("OnEvent", function(_, event, unit)
+	if not Feature._enabled then return end
+	if (event == "UNIT_PET" or event == "PLAYER_SPECIALIZATION_CHANGED") and Scrub(unit) ~= "player" then return end
+	QueueInterruptColors(event ~= "SPELL_UPDATE_COOLDOWN" and event ~= "SPELL_UPDATE_CHARGES")
+end)
 
 local function CastInterruptibilityFlag(value)
 	-- Preserve secret booleans for the renderer; normalize only public nils.
@@ -2727,6 +2818,7 @@ function Feature:Enable()
 		return
 	end
 	self._enabled = true
+	StartInterruptTracking()
 	InstallHooks()
 	QueueApply()
 end
@@ -2741,6 +2833,7 @@ function Feature:Disable()
 	end
 
 	self._enabled = false
+	StopInterruptTracking()
 	self._pendingDisable = false
 	self._pendingApply = false
 	for _, state in pairs(legacyStates) do

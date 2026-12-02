@@ -207,6 +207,7 @@ assert(mana.alpha == 0)
 state.holder = Object()
 env.RestoreNativeRegions = Load(Section('local function RestoreNativeRegions(', 'local function ReparentNativeRegion(') .. '\nreturn RestoreNativeRegions')
 env.RestoreCompactFrames, env.RestoreCastBars = function() end, function() end
+env.StopInterruptTracking = function() end -- The separate interrupt-color fixture owns this lifecycle.
 Load(Section('function Feature:Disable()', 'EventRegistry:RegisterCallback("EditMode.Exit"'))
 env.Feature:Disable()
 assert(mana.alpha == 1 and mana.fill.alpha == 1 and mana.TextString.alpha == 1,

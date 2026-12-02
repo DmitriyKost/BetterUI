@@ -1435,9 +1435,44 @@ Each Debuffs entry shows a secrecy badge: green **Filterable** (`NeverSecret`), 
 
 ---
 
+Hostile unit-frame cast bars also reflect the player's interrupt cooldown: red
+when no known interrupt is ready, ignoring the global cooldown. Any ready
+interrupt preserves the normal gold cast/green channel color. Non-interruptible
+casts stay gray, and confirmed interruptions retain their red finish. Friendly
+and player cast bars are unaffected. Readiness uses native Boolean color APIs,
+including restricted predicates; cooldown events repaint active bars without
+nameplate access, extra idle polling, or native action-button hooks.
+
 ## Boss Abilities
 
 Optional flat styling for the Boss Abilities Bars view. The fill color is customizable and defaults to a muted red over a charcoal background with outlined text and an exact two-pixel black border. Bar size, position, sorting, and behavior remain controlled by Blizzard Edit Mode.
+
+**Separate upcoming abilities** under `/bui → Frames & Visuals → Boss Abilities`
+shows the **nearest three** events in an independent view (choose **1–6** in its
+Edit Mode popup). The original list retains only **remaining Long-track** events:
+selected events are not duplicated, and Short/queued warnings belong to the
+separate view. The nearest events stay there as they cross the normal 15-second
+boundary; completing/canceling one promotes the next event. Native Bars view is
+required; enable long countdowns to populate the original long-range queue.
+This option requires Boss Abilities styling and defaults off.
+
+Move **BetterUI Upcoming Boss Abilities** in Blizzard Edit Mode. Its popup offers
+row count, bar width/height and text size, with Apply/Discard, Reset, and Advanced
+options. Its position/geometry participate in shared layout appearance; the
+selected feature flag can follow compatible layouts. Static previews don't add
+timeline events or audio.
+
+The upcoming view follows the native horizontal flip (including icon side,
+countdown placement and fill direction), uses the same physical-pixel border
+helper, and constrains names to a single line. Public countdowns use the native
+seconds formatter; opaque time values go directly to a native numeric formatter.
+
+The upcoming view uses public native ordering/track IDs. Spell names and icon
+assets go directly to permitted renderers, while native duration objects preserve
+pause behavior. Selected/non-Long entries and the divider are visually masked without
+reparenting, reanchoring, or editing native sorting; disabling restores them.
+Blizzard continues to own warning sounds and timing. No extra prediction engine,
+boss-mod messages, or out-of-combat idle polling is added.
 
 ---
 

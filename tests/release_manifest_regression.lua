@@ -18,6 +18,7 @@ for _, pair in ipairs({
 	{ 'Core.lua', 'BarAppearance.lua' }, { 'SquareCooldownIcons.lua', 'CooldownManager.lua' },
 	{ 'Core.lua', 'SharedMedia.lua' }, { 'SharedMedia.lua', 'BarAppearance.lua' },
 	{ 'Core.lua', 'AddonEditMode.lua' }, { 'AddonEditMode.lua', 'EditModePilots.lua' },
+	{ 'BossAbilities.lua', 'BossUpcoming.lua' }, { 'BossUpcoming.lua', 'EditModePilots.lua' },
 	{ 'ConfigSharing.lua', 'EditModeProfiles.lua' }, { 'EditModeProfiles.lua', 'EditModePilots.lua' },
 	{ 'Performance.lua', 'EditModePilots.lua' }, { 'SpellHistory.lua', 'EditModePilots.lua' }, { 'CooldownManager.lua', 'EditModePilots.lua' },
 	{ 'TotemFrame.lua', 'EditModePilots.lua' }, { 'WhisperAlerts.lua', 'EditModePilots.lua' },

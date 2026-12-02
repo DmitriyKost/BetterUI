@@ -22,6 +22,7 @@ local ranges = {
 	envenomBarHeight = { 6, 30 }, envenomBarFontSize = { 8, 24 },
 	monkResourceCastBarHeight = { 6, 30 }, monkResourceCastBarFontSize = { 8, 24 },
 	playerCastBarWidth = { 150, 500 }, playerCastBarHeight = { 10, 40 }, playerCastBarFontSize = { 8, 24 },
+	bossUpcomingCount = { 1, 6 }, bossUpcomingWidth = { 160, 500 }, bossUpcomingHeight = { 14, 36 }, bossUpcomingFontSize = { 8, 24 },
 }
 local booleans = {
 	personalResourceEnergyBelowSegments = true,
@@ -41,7 +42,7 @@ local anchors = { TOPLEFT = true, TOP = true, TOPRIGHT = true, LEFT = true, CENT
 local textAlignments = { personalResourceHealthTextAlignment = true, personalResourcePowerTextAlignment = true,
 	bladeFlurryBarTextAlignment = true, envenomBarTextAlignment = true }
 local anchored = { roguePoisonReminderPosition = true, encounterPoisonPosition = true, pullCountdownPosition = true, whisperAlertPosition = true }
-local points, positions = {}, { generalUtilityPosition = true, dungeonPrepPosition = true, talentReminderPosition = true, skyridingHUDPosition = true }
+local points, positions = {}, { generalUtilityPosition = true, dungeonPrepPosition = true, talentReminderPosition = true, skyridingHUDPosition = true, bossUpcomingPosition = true }
 for key in pairs(anchored) do positions[key] = true end
 for _, prefix in ipairs({ "spellHistory", "totemFrame" }) do
 	points[prefix .. "Point"], points[prefix .. "RelativePoint"] = true, true

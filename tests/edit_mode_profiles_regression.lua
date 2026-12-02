@@ -141,4 +141,10 @@ local oldRecord = q.env.BetterUIDB.editModeAppearanceProfiles.profiles['preset:1
 q.profile:SaveCurrent(); assert(not q.env.BetterUIDB.editModeAppearanceProfiles.profiles['preset:1'].features)
 q.db.enableCustomUtility = true; q.profile:SaveCurrent(true)
 assert(q.env.BetterUIDB.editModeAppearanceProfiles.profiles['preset:1'].features.common.enableCustomUtility)
+q.db.enableBossAbilities, q.db.bossAbilitiesSeparateUpcoming = true, true
+q.db.bossUpcomingCount, q.db.bossUpcomingPosition = 6, { x = 120, y = -50 }
+q.profile:SaveCurrent(true)
+local r = Client(Copy(q.env.BetterUIDB), nil, 'UpcomingTarget', 'ROGUE', 260, preset); r.profile:Refresh()
+assert(r.db.enableBossAbilities and r.db.bossAbilitiesSeparateUpcoming and r.db.bossUpcomingCount == 6
+	and r.db.bossUpcomingPosition.x == 120, 'Upcoming view lost compatible activation or shared geometry')
 print('PASS native layout appearance: automatic cross-character/spec reuse, private content isolation, one-time backups, presets offset, combat deferral, rename, draft guard and copy/import compatibility')

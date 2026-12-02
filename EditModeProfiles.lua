@@ -33,6 +33,7 @@ local classFeatures = {
 	enableComboPointBar = true, enableClassResourceBar = true, enableTotemFrame = true,
 }
 local children = {
+	bossAbilitiesSeparateUpcoming = { "enableBossAbilities" },
 	whisperAlertVisual = { "enableWhisperAlerts" },
 	cooldownManagerPowerInfusion = { "enableCooldownManager" },
 	cooldownManagerBloodlustLockout = { "enableGeneralUtility" }, cooldownManagerBattleRes = { "enableGeneralUtility" },

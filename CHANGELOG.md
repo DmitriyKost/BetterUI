@@ -96,6 +96,13 @@
 - Shared resource layout and text appearance participate in profile copying.
 
 ### Fixes and removals
+- Hostile unit-frame cast bars turn red while the player's known interrupts are
+  all cooling down (GCD excluded), retaining gray non-interruptible casts and
+  normal friendly/player colors. Updates are event-driven and secret-safe.
+- Added opt-in separate Upcoming Boss Abilities view: nearest 1–6 native events,
+  remaining Long-only original queue, shared Edit Mode placement/appearance,
+  physical-pixel borders and native flip direction/duration objects, with
+  original list restoration on disable.
 - Matched chat input size to its message pane and used Cyrillic-capable primary
   input font variants while retaining the multilingual family, including pop-outs.
 - Migrated Totem Frame and the optional visual Whisper Badge into shared Edit

@@ -3,7 +3,9 @@
 The editor covers enabled Performance Monitor, General Utility, Spell History,
 Custom Utility groups, Skyriding HUD, Pull Countdown and the Talent/Preparation/
 Rogue Poison/Encounter Poison reminder family, Totem Frame and the enabled
-visual Whisper Badge. Other modules retain their
+visual Whisper Badge. The optional Upcoming Boss Abilities view now uses the
+same editor (new live checks below, not covered by prior confirmations).
+Other modules retain their
 existing editing behavior.
 
 Author feedback: the pilot works, settings-popup dragging works, and the editor
@@ -12,6 +14,36 @@ remain separate checks. The newer combat messages and extra behavior controls
 still need live confirmation.
 
 ## Latest reported results
+
+### Upcoming Boss Abilities (new; pending live confirmation)
+
+- [ ] Enable Boss Abilities styling and Separate upcoming abilities; native
+      Boss Abilities must be in Bars view; enable Long countdowns for the
+      remaining long-range queue.
+- [ ] Edit Mode shows a static 1–6-row preview (default 3). Drag, size, Apply/Discard, numeric
+      placement, advanced-settings handoff, and layout switching work.
+- [ ] In an actual encounter, the nearest configured number of abilities appear
+      only in the separate view. Crossing the native Short boundary does not
+      eject them. Completion/cancellation promotes the next event. The original
+      list shows only remaining Long entries, without duplicates. No extra sounds.
+- [ ] Labels stay single-line; icons/countdown/fill direction follow the native
+      horizontal flip. Separate/native borders have equal physical thickness.
+- [ ] Pauses/delays/cancellations and end-of-encounter cleanup stay synchronized.
+- [ ] Disabling the split restores native Long timers and the divider. Switching
+      out of Bars view or disabling the native timeline hides the separate view.
+
+Author's initial screenshots confirmed the first implementation rendered actual
+encounter names/icons/countdowns, but exposed wrapped preview labels and styling
+differences. The author requested reversing the earlier Long-to-separate split:
+nearest events now go separately; remaining Long warnings stay native. The
+corrected split, shared borders, no-wrap text and flip matching await live checks.
+
+Source verification: Retail 12.1.5.70961 `EncounterTimelineTimerView.lua` places
+the divider before the first `EncounterTimelineTrack.Long` entry.
+`EncounterTimelineDocumentation.lua` exposes public ordered IDs and track
+membership; spell name/icon fields can be secret and only go to native setters.
+Timer duration objects use the native clock, including pauses. No live encounter
+confirmation is inferred from mocks or native Edit Mode samples.
 
 The author confirmed the following in game (scope deliberately retained):
 

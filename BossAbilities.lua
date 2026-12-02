@@ -109,6 +109,12 @@ local function LayoutBorder(bar, regions)
 	right:SetWidth(borderSize)
 end
 
+-- Shared with addon-owned boss rows so native and separate views use the same
+-- physical-pixel border geometry at every UI scale.
+function Feature:LayoutBarBorder(bar, regions)
+	LayoutBorder(bar, regions)
+end
+
 local function EnsureCustomRegions(eventFrame)
 	local regions = customRegions[eventFrame]
 	if regions then
@@ -298,6 +304,8 @@ function Feature:SetBarColor(red, green, blue)
 			ApplyBarColor(eventFrame)
 		end
 	end
+	local upcoming = NS.Features.BossUpcoming
+	if upcoming and upcoming._enabled then upcoming:Refresh() end
 end
 
 function Feature:ResetBarColor()

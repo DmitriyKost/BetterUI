@@ -1,4 +1,4 @@
-## Interface: 120105
+## Interface: 120107
 ## Title: Better UI
 ## Notes: Provides quality-of-life improvements and lightweight reskins for selected parts of the default UI.
 ## Author: DmitriyKost
@@ -63,6 +63,7 @@ SpellHistory.lua
 MonkResourceCastBar.lua
 PlayerCastBar.lua
 BossAbilities.lua
+BossUpcoming.lua
 DamageMeter.lua
 TotemFrame.lua
 ActionBarBorderHider.lua

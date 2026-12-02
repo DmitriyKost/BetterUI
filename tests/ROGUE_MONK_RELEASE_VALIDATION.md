@@ -180,6 +180,23 @@ empowered spells on other classes, or upgrade/package validation.
 
 ## Recent class-independent additions
 
+- Author confirmed the new interrupt-cooldown cast coloring "works fine" after
+  testing. This records the requested behavior, not every class/priority case in
+  the broader matrix below.
+- Push-readiness recheck: installed client and local source both identify
+  Retail 12.1.7.71240 (`b74298639`); interface marker is now `120107`.
+  Boss Timeline source and the cooldown-duration/Boolean-color APIs used by the
+  recent changes are unchanged from the previously checked 12.1.5 source.
+  All standalone regressions, cast alignment, secondary-name-frame checks,
+  73-module manifest, Lua syntax and whitespace checks passed. This is not a
+  claim that the entire addon has been gameplay-validated on the new patch.
+
+- [ ] Hostile Target/Focus/Boss cast bars: Kick/Spear Hand Strike on cooldown
+  makes interruptible casts/channels red, then normal gold/green when ready.
+  GCD-only activity must not turn them red. Uninterruptible casts remain gray;
+  friendly/pet/player casts and confirmed-interruption finishes stay unchanged.
+  Native Boolean/unknown/cached-query behavior is automated, not live-confirmed.
+
 - [ ] Hover rules: grouped/ungrouped frames, instance choices and combat reveal;
   edits apply without reload after closing configuration windows.
 - [ ] Unit-frame hover: player/target/focus/pet, compact/regular party, raid,

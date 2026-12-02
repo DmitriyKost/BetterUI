@@ -1623,6 +1623,7 @@ local function BuildPanelUI(panel)
 		defaultButton:SetPoint("LEFT", colorValue, "RIGHT", 10, 0)
 		defaultButton:SetText("Default")
 
+		local split
 		local function RefreshBossAbilitiesColor()
 			local feature = NS.Features and NS.Features.BossAbilities
 			local red, green, blue = 0.70, 0.18, 0.16
@@ -1685,6 +1686,7 @@ local function BuildPanelUI(panel)
 
 		panel._buiRefreshBossAbilitiesEnabledState = function()
 			local enabled = (_G.BetterUIDB or {}).enableBossAbilities and true or false
+			SetCheckboxEnabled(split, enabled)
 			colorSwatch:SetEnabled(enabled)
 			defaultButton:SetEnabled(enabled)
 			colorLabel:SetTextColor(enabled and 1 or 0.5, enabled and 0.82 or 0.5, enabled and 0 or 0.5)
@@ -1694,6 +1696,14 @@ local function BuildPanelUI(panel)
 		panel._buiBossAbilitiesEnable:HookScript("OnClick", panel._buiRefreshBossAbilitiesEnabledState)
 		panel._buiRefreshBossAbilitiesEnabledState()
 		y = y - 30
+		split = CreateCheckbox(content, "Separate upcoming abilities", "Moves the nearest abilities into their own Edit Mode view. The original list retains only remaining Long-track warnings. Set the count (1-6, default 3) in Edit Mode. Requires native Boss Abilities Bars view.", "bossAbilitiesSeparateUpcoming", y)
+		panel._buiChecks[#panel._buiChecks + 1] = split
+		panel._buiRefreshBossAbilitiesEnabledState()
+		y = y - 34
+		local hint = content:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+		hint:SetPoint("TOPLEFT", 32, y); hint:SetWidth(480); hint:SetJustifyH("LEFT")
+		hint:SetText("In Edit Mode choose how many nearest warnings to show separately (1-6). The original frame keeps remaining Long warnings; enable native long countdowns to see that queue.")
+		y = y - 40
 		section:SetContentHeight(-y + 4)
 	end
 

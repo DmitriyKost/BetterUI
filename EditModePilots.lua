@@ -74,6 +74,19 @@ pull.setPosition = function(x, y) DB().pullCountdownPosition = { point = "CENTER
 pull.clearPreview = function() NS.Features.PullCountdown:ClearEditModePreview() end
 
 local totemFeature = NS.Features.TotemFrame
+local upcoming = NS.Features.BossUpcoming
+if upcoming then
+	local entry = Register("bossUpcoming", "BetterUI Upcoming Boss Abilities", upcoming, "bossAbilitiesSeparateUpcoming",
+		{ "bossUpcomingPosition", "bossUpcomingCount", "bossUpcomingWidth", "bossUpcomingHeight", "bossUpcomingFontSize" },
+		{ Control("slider", "Upcoming abilities", "bossUpcomingCount", 1, 6, 3),
+			Control("slider", "Bar width", "bossUpcomingWidth", 160, 500, 260),
+			Control("slider", "Bar height", "bossUpcomingHeight", 14, 36, 20),
+			Control("slider", "Text size", "bossUpcomingFontSize", 8, 24, 12) })
+	entry.enabled = function() return DB().enableBossAbilities == true and DB().bossAbilitiesSeparateUpcoming == true end
+	entry.setPosition = function(x, y) DB().bossUpcomingPosition = { x = x, y = y } end
+	entry.openAdvanced = function() if NS.OpenSettingsSection then NS.OpenSettingsSection("bossAbilities") end end
+	entry.clearPreview = function() upcoming:ClearEditModePreview() end
+end
 if totemFeature then
 	local totem = Register("totemFrame", "BetterUI Totem Frame", totemFeature, "enableTotemFrame",
 		{ "totemFramePoint", "totemFrameRelativePoint", "totemFrameX", "totemFrameY", "totemFrameStyleIcons", "totemFrameFontSize" },
