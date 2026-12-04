@@ -616,7 +616,7 @@ local function BuildPanelUI(panel)
 	if NS.Features.CenterCross then
 		local section = CreateCollapsibleSection(panel, root, "centerCross", "Center-screen cross")
 		local check = CreateCheckbox(section.Content, "Show a small white cross at screen center",
-			"Account-wide. A static, click-through white cross, 16 pixels wide and tall, with 2-pixel strokes. Hidden by default.",
+			"Account-wide, off by default. Combat-only, click-through cross, 16 pixels wide and tall, with 2-pixel strokes. Melee specs turn muted red when the hostile target is outside a known melee attack's range; invalid checks stay white.",
 			"enableCenterCross", -4)
 		panel._buiChecks[#panel._buiChecks + 1] = check
 		section:SetContentHeight(36)

@@ -45,7 +45,8 @@
 
 ### Appearance
 - Optional static white center-screen cross: click-through, 16-pixel span and
-  two-pixel strokes, account-wide and off by default.
+  two-pixel strokes, account-wide and off by default. Hidden out of combat;
+  melee specs use muted-red hostile-target range feedback.
 - Optional square cooldown and aura icons, black borders, consistent padding,
   and shared gold highlights across CDM and Custom Utility displays.
 - Target/Focus aura replacements with larger important/removable enemy buffs,

@@ -1447,8 +1447,13 @@ nameplate access, extra idle polling, or native action-button hooks.
 
 `/bui → Frames & Visuals → Center-screen cross` enables a small white **+** at
 the screen center. It is account-wide and off by default, click-through, with
-a 16-pixel span and two-pixel strokes. It stays centered across
-resolution/UI-scale changes and uses no animation or recurring update timer.
+a 16-pixel span and two-pixel strokes. It is **hidden outside combat** and stays
+centered across resolution/UI-scale changes. For melee specs it turns muted red
+**#B32E29** when a living hostile target is outside a known melee attack's range
+(including the target's hitbox). This is an ability-range check, not an exact
+distance meter. No target, an invalid check or an unsupported spec keeps it white.
+It samples range at most ten times per second only in combat with an eligible
+target; no range polling runs while hidden, on ranged specs, or while disabled.
 
 ## Boss Abilities
 
