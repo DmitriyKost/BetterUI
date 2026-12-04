@@ -698,6 +698,16 @@ local function BuildPanelUI(panel)
 			panel._buiChecks[#panel._buiChecks + 1] = energyCheck
 			y = y - 32
 		end
+		local gradientCheck
+		if class == "ROGUE" or class == "MONK" then
+			gradientCheck = CreateCheckbox(content, "Energy Color Gradient",
+				"Smoothly changes visible Energy from deep red through terracotta, orange and gold to Blizzard's Energy color at 80%. Applies to Rogue and Monk Energy, including the bottom-aligned bar. Other resources keep their native colors. Off by default; the palette is fixed.",
+				"personalResourceEnergyGradient", y, 32, function()
+					local feature = NS.Features.PersonalResourceBars
+					if feature and feature.RefreshEnergyGradient then feature:RefreshEnergyGradient() end
+				end)
+			panel._buiChecks[#panel._buiChecks + 1] = gradientCheck; y = y - 32
+		end
 		local editModeButton = CreateFrame("Button", nil, content, "UIPanelButtonTemplate")
 		editModeButton:SetPoint("TOPLEFT", 345, -4)
 		editModeButton:SetSize(150, 22)
@@ -782,6 +792,7 @@ local function BuildPanelUI(panel)
 			local enabled = db.enablePersonalResourceBars == true
 			local enhancedStagger = class == "MONK" and db.enableStaggerBar == true
 			SetCheckboxEnabled(energyCheck, enabled and db.personalResourcePower ~= false)
+			if gradientCheck then SetCheckboxEnabled(gradientCheck, enabled and db.personalResourcePower ~= false) end
 			for _, entry in ipairs(textOptions) do
 				local active = enabled and db[entry.prefix] ~= false
 				if entry.prefix == "personalResourcePower" then
@@ -1184,15 +1195,23 @@ local function BuildPanelUI(panel)
 		panel._buiChecks[#panel._buiChecks + 1] = panel._buiUnitFramesEnable
 		y = y - 30
 		y = ResourceNote(content, "Account-wide settings. Blizzard Edit Mode controls supported frame positions and scale. Changes to protected layouts or restoration wait until combat ends.", y, 40)
-		local function AddOption(key, label, tip)
-			local check = CreateCheckbox(content, label, tip, key, y, 32, ApplyUnitFrames)
+		local function AddOption(key, label, tip, onChanged)
+			local check = CreateCheckbox(content, label, tip, key, y, 32, onChanged or ApplyUnitFrames)
 			dependentChecks[#dependentChecks + 1] = check
 			panel._buiChecks[#panel._buiChecks + 1] = check
 			y = y - 30
 		end
+		AddOption("unitFramesDimClassColors", "Dim Native Health Colors", "Uses 65% of native class-color RGB on Player, Pet, Target, Focus, Target-of-Target, Focus-Target and party health fills, plus native fallback NPC health colors and styled Damage Meter class fills. Successfully inherited Platynator/BBP colors are not dimmed again. PRD, text, cast bars, shields and borders are unchanged. Restricted RGB retains native rendering. Off by default.", function()
+			ApplyUnitFrames()
+			local meter = NS.Features and NS.Features.DamageMeter
+			if meter and meter.RefreshClassColors then meter:RefreshClassColors() end
+		end)
+		AddOption("unitFramesDimPowerColors", "Dim Power Colors", "Uses 65% of existing power-fill RGB on Player, Pet, Target, Focus and party frames. Preserves the native power hue and alpha. PRD, segmented resources, utility bars, cast bars, text and borders are excluded. Restricted RGB retains native rendering. Off by default.")
 		y = ResourceHeading(content, "Player text", y)
 		AddOption("unitFramesHidePlayerName", "Hide your name", "Hides only your name on the styled Player frame. Target, Focus, Pet and party names are unaffected.")
 		AddOption("unitFramesHidePlayerLevel", "Hide your level at any level", "Hides only the Player frame's level, even below 90. Other frames follow the separate level-label setting below.")
+		y = ResourceHeading(content, "Cast bars", y - 8)
+		AddOption("unitFramesInterruptTick", "Target/Focus interrupt-ready tick", "Adds a white marker showing when your interrupt cooldown ends during a hostile Target/Focus cast or channel. Readiness colors remain active; uninterruptible casts stay gray. Multiple learned interrupts can show separate markers; all hide when any interrupt is ready.")
 		y = ResourceHeading(content, "Level labels", y - 8)
 		AddOption("unitFramesHideHighLevels", "Hide numeric levels 90 and above", "Hides numeric 90+ level labels on styled unit frames, including level 91-93 enemies. Lower levels and non-numeric classifications are unaffected. Hide your level above takes precedence on the Player frame.")
 		y = ResourceHeading(content, "Party visibility", y - 8)
@@ -1730,6 +1749,7 @@ local function BuildPanelUI(panel)
 		)
 		panel._buiChecks[#panel._buiChecks + 1] = panel._buiDamageMeterEnable
 		y = y - 34
+		y = ResourceNote(content, "Class-colored bar fills follow Dim Native Health Colors under Unit Frames (65% RGB). Native source/creature colors and text retain their own presentation.", y, 44)
 		section:SetContentHeight(-y + 4)
 	end
 
@@ -2259,9 +2279,22 @@ local function BuildPanelUI(panel)
 		Check("enableDungeonPreparation", "Enable consumable preparation reminders", "Clickable reminders for your configured consumables. Secure buttons hide during combat; checks resume afterward.")
 		local profileScope
 		y, profileScope = ResourceNote(content, "", y, 60)
+		y = ResourceHeading(content, "Shared reminder difficulty (account-wide)", y)
+		local difficulties = CreateCheckbox(content, "Allow reminders outside Mythic dungeons",
+			"Applies to Preparation and Talent reminders. Off by default: only Mythic and Mythic+ party instances. Enable to restore other difficulties and existing raid/world rules. Poison reminders retain their normal contexts everywhere. Edit Mode previews remain available anywhere; active-key/combat suppression is unchanged.",
+			"remindersAllDifficulties", y, 16, function()
+				for _, name in ipairs({ "DungeonPreparation", "TalentReminders" }) do
+					local module = NS.Features[name]
+					if module then
+						if module.RefreshForLayout then module:RefreshForLayout() elseif module.RefreshSettings then module:RefreshSettings() end
+					end
+				end
+				if panel._buiRefreshDungeonPreparation then panel._buiRefreshDungeonPreparation() end
+			end)
+		panel._buiChecks[#panel._buiChecks + 1] = difficulties; checks[#checks + 1] = difficulties; y = y - 34
 		y = ResourceHeading(content, "Checks", y)
 		Check("dungeonPrepOnEntry", "Check when entering a dungeon", "Checks party instances before a Mythic+ run has started. Leaving the instance clears the preparation window.", true)
-		Check("dungeonPrepOnReadyCheck", "Check on ready checks", "Opens preparation reminders on a group ready check, including outside dungeons. The window stays active until dismissed or a key starts.", true)
+		Check("dungeonPrepOnReadyCheck", "Check on ready checks", "Opens preparation reminders on a group ready check within the allowed difficulties. Enable the shared other-difficulties option for raid/world checks. The window stays active until dismissed or a key starts.", true)
 		sliders[#sliders + 1] = CreateResourceSlider(content, "dungeonPrepMinimumMinutes", "Required buff duration (minutes)", 0, 120, 34, y - 14,
 			RefreshRuntime, { targeted = true })
 		y = y - 64

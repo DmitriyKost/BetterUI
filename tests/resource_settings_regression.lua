@@ -30,6 +30,7 @@ for _, class in ipairs({ 'MONK', 'ROGUE', 'DRUID', 'PALADIN', 'MAGE', 'WARLOCK',
 	local combat = false
 	local radios
 	local bladeEnables, bladeDisables, bladeRequests = 0, 0, 0
+	local gradientRefreshes = 0
 	local envenomEnables, envenomDisables, envenomRequests = 0, 0, 0
 	local current = { width = 206, healthHeight = 14, powerHeight = 18, customLayout = true }
 	local db = {
@@ -90,6 +91,7 @@ for _, class in ipairs({ 'MONK', 'ROGUE', 'DRUID', 'PALADIN', 'MAGE', 'WARLOCK',
 	local ns = {
 		DB = db, Features = { PersonalResourceBars = {
 			RequestBlizzardComponents = function() requests = requests + 1 end,
+			RefreshEnergyGradient = function() gradientRefreshes = gradientRefreshes + 1 end,
 		}, BladeFlurryBar = {
 			Enable = function() bladeEnables = bladeEnables + 1 end,
 			Disable = function() bladeDisables = bladeDisables + 1 end,
@@ -155,6 +157,8 @@ for _, class in ipairs({ 'MONK', 'ROGUE', 'DRUID', 'PALADIN', 'MAGE', 'WARLOCK',
 	assert((checks.enableEnvenomBar ~= nil) == (class == 'ROGUE'), 'Envenom opt-in missing or exposed to another class')
 	assert((sections.segmentedResources ~= nil) == (options[class] ~= nil))
 	assert(checks.personalResourceEnergyBelowSegments ~= nil, class .. ': shared primary layout control is missing')
+	assert((checks.personalResourceEnergyGradient ~= nil) == (class == 'ROGUE' or class == 'MONK'), 'Energy gradient exposed to an unrelated class')
+	if checks.personalResourceEnergyGradient then assert(not checks.personalResourceEnergyGradient.enabled and not checks.personalResourceEnergyGradient:GetChecked()) end
 	assert(not checks.personalResourceHealth.enabled and not checks.personalResourceHealthShowValue.enabled,
 		'Inactive native styling left dependent controls enabled')
 	assert(not sliders.personalResourceHealthFontSize.enabled and not sliders.personalResourcePowerFontSize.enabled,
@@ -217,6 +221,17 @@ for _, class in ipairs({ 'MONK', 'ROGUE', 'DRUID', 'PALADIN', 'MAGE', 'WARLOCK',
 	Click(checks.enablePersonalResourceBars, true)
 	assert(requests == 1 and dimensions == 0, 'Explicit styling toggle lost or duplicated visibility request')
 	assert(checks.personalResourceHealth.enabled and sliders.personalResourceWidth.enabled)
+	if checks.personalResourceEnergyGradient then
+		assert(checks.personalResourceEnergyGradient.enabled)
+		local beforeApplies, beforeWrites, beforeRequests = applies, writes, requests
+		Click(checks.personalResourceEnergyGradient, true)
+		assert(db.personalResourceEnergyGradient and gradientRefreshes == 1 and applies == beforeApplies
+			and writes == beforeWrites and requests == beforeRequests, 'Gradient toggle invoked global settings/layout synchronization')
+		Click(checks.personalResourceEnergyGradient, false)
+		assert(db.personalResourceEnergyGradient == false and gradientRefreshes == 2)
+		db.personalResourcePower = false; panel._buiRefreshPRDSizes(); assert(not checks.personalResourceEnergyGradient.enabled)
+		db.personalResourcePower = true; panel._buiRefreshPRDSizes()
+	end
 	assert(sliders.personalResourceWidth.value == 206 and db.personalResourceWidth == nil,
 		'Native width display forced a saved override or lost 1-unit precision')
 	local before = writes

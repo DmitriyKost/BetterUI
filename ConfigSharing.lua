@@ -26,6 +26,7 @@ local ranges = {
 }
 local booleans = {
 	personalResourceEnergyBelowSegments = true,
+	personalResourceEnergyGradient = true,
 	personalResourceHealthShowValue = true, personalResourceHealthShowPercent = true,
 	personalResourcePowerShowValue = true, personalResourcePowerShowPercent = true,
 	generalUtilityLocked = true, spellHistoryLocked = true, dungeonPrepLocked = true,

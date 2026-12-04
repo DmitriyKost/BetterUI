@@ -56,6 +56,10 @@
 - Optional chat scrollbar hiding; Damage Meter rows reclaim the hidden scrollbar gutter.
 
 ### Resources and tracking
+- Optional Energy Color Gradient for Rogue/Monk personal resource bars, including
+  repositioned Energy: fixed linear red/orange/gold-to-native palette, default off.
+  Uses one lazy native curve and existing power/mirror updates, with hidden-bar
+  gating, native UnitPowerPercent curve evaluation and native restoration on disable.
 - Independent Tracked Buffs: multiple player-buff icon/bar groups, native duration
   and stack rendering, per-buff active/minimum-stack glow with color presets and
   pulse, a dedicated manager, and shared Edit Mode placement/handoff. Per-character
@@ -103,6 +107,32 @@
 - Shared resource layout and text appearance participate in profile copying.
 
 ### Fixes and removals
+- Platynator base-palette inheritance skips dynamic in-combat emphasis, matching
+  its existing threat/target-override exclusions. Neutral training dummies no
+  longer inherit red merely because they are fighting someone else.
+- Optional Dim Power Colors beside Dim Native Health Colors scales existing Player/Pet/
+  Target/Focus/party power-fill RGB to 65%, default off. Retains native power-color
+  selection, alpha, restricted-value fallback, source routing and restoration;
+  excludes PRD, segmented resources, utility bars, text, casts and borders.
+- Optional Dim Native Health Colors (renamed from Dim Class Colors, saved value
+  retained) scales readable class-colored health-fill RGB on Player/Pet/Target/
+  Focus/Target-of-Target/Focus-Target/party and styled Damage Meter class
+  fills to 65%, default off. Preserves
+  native compact-party color decisions, secret-color fallback and restoration;
+  also dims native fallback NPC health colors while successfully inherited NPC
+  palettes and other regions remain outside the multiplier.
+- Preparation and Talent reminders default to Mythic/Mythic+ dungeons, with an
+  account-wide other-difficulties opt-in under Dungeon Preparation. Rogue Poison
+  and Encounter Poison reminders retain their existing unrestricted contexts.
+- Target/Focus cast bars gain an optional interrupt-ready tick, projected through
+  native status-bar geometry and clipped to the enemy cast window. Mirrors for
+  channels, supports multiple learned interrupts, and retains existing cooldown
+  readiness colors and uninterruptible-gray priority.
+  Uses live cooldown-expiry predicates so an expired window hides the marker and
+  restores normal colors without waiting for another cooldown event; disables
+  independent fill/tick snapping and forces immediate marker interpolation.
+  The marker uses one native absolute-timestamp range rather than cancelling
+  two continuously moving fills, avoiding their residual position tremor.
 - Boss upcoming split preserves native outro/pool masks through encounter cleanup,
   synchronously reclassifies acquired frames and prevents stale queued refreshes
   after view deactivation. The obsolete native upcoming divider stays suppressed

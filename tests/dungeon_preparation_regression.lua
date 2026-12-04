@@ -10,7 +10,7 @@ local enchantMS = 3600000
 local timers = {}
 local objects, callbacks, drivers, auraQueries = {}, {}, {}, 0
 local ns = { Features = {} }
-local db = { enableDungeonPreparation = true, dungeonPrepLocked = true, dungeonPrepOnEntry = true,
+local db = { remindersAllDifficulties = true, enableDungeonPreparation = true, dungeonPrepLocked = true, dungeonPrepOnEntry = true,
 	dungeonPrepOnReadyCheck = true, dungeonPrepSlots = {
 		food = { itemID = 100, buffSpellID = 200 }, flask = { itemID = 101, buffSpellID = 201 },
 		rune = { itemID = 102, buffSpellID = 202 }, weapon = { itemID = 103, targetSlot = 16, enchantID = 55 },

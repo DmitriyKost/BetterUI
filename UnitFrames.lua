@@ -39,6 +39,7 @@ local compactStates = setmetatable({}, { __mode = "k" })
 local castBarStates = setmetatable({}, { __mode = "k" })
 local nativeTextStates = setmetatable({}, { __mode = "k" })
 local powerMirrors = setmetatable({}, { __mode = "k" })
+local powerMirrorUnits = setmetatable({}, { __mode = "k" })
 local selectedPowerSources = setmetatable({}, { __mode = "k" })
 local hiddenPowerTargets = setmetatable({}, { __mode = "k" })
 local UpdateElementalPlayerPower
@@ -351,7 +352,18 @@ local function ApplyHealthColor(source, target, unitOverride)
 	-- the NPC/reaction palette (which can change as native pet state updates).
 	local classColor = GetClassColor(source and source == _G.PetFrameHealthBar and "player" or unit)
 	if classColor then
-		target:SetStatusBarColor(classColor.r, classColor.g, classColor.b, 1)
+		local r, g, b = classColor.r, classColor.g, classColor.b
+		if (_G.BetterUIDB or NS.DB or {}).unitFramesDimClassColors == true then
+			local token = Scrub(unit)
+			local eligible = token == "player" or token == "pet" or token == "target" or token == "focus"
+				or token == "targettarget" or token == "focustarget"
+				or type(token) == "string" and token:match("^party%d+$")
+			local pr, pg, pb = Scrub(r), Scrub(g), Scrub(b)
+			if eligible and type(pr) == "number" and type(pg) == "number" and type(pb) == "number" then
+				r, g, b = pr * .65, pg * .65, pb * .65
+			end
+		end
+		target:SetStatusBarColor(r, g, b, 1)
 		return
 	end
 	local red, green, blue
@@ -362,7 +374,14 @@ local function ApplyHealthColor(source, target, unitOverride)
 		return
 	end
 	if unit then
-		target:SetStatusBarColor(UnitSelectionColor(unit, true))
+		local r, g, b, a = UnitSelectionColor(unit, true)
+		-- Only this native fallback is dimmed. Successful Platynator/BBP
+		-- inheritance has already returned above and must never be scaled twice.
+		if (_G.BetterUIDB or NS.DB or {}).unitFramesDimClassColors == true and Scrub(UnitIsPlayer(unit)) == false then
+			local pr, pg, pb = Scrub(r), Scrub(g), Scrub(b)
+			if type(pr) == "number" and type(pg) == "number" and type(pb) == "number" then r, g, b = pr * .65, pg * .65, pb * .65 end
+		end
+		target:SetStatusBarColor(r, g, b, a)
 		return
 	end
 	target:SetStatusBarColor(source:GetStatusBarColor())
@@ -642,11 +661,19 @@ local function ApplyPowerColor(source, target)
 	local info = source.overrideInfo
 		or (PowerBarColor and source.powerToken and PowerBarColor[source.powerToken])
 		or (PowerBarColor and source.powerType and PowerBarColor[source.powerType])
-	if info and info.r and info.g and info.b then
-		target:SetStatusBarColor(info.r, info.g, info.b, 1)
-	else
-		target:SetStatusBarColor(source:GetStatusBarColor())
+	local r, g, b, a
+	if info and info.r and info.g and info.b then r, g, b, a = info.r, info.g, info.b, 1
+	else r, g, b, a = source:GetStatusBarColor() end
+	if (_G.BetterUIDB or NS.DB or {}).unitFramesDimPowerColors == true then
+		local unit = Scrub(powerMirrorUnits[target]) or Scrub(source.unit)
+		local eligible = unit == "player" or unit == "pet" or unit == "target" or unit == "focus"
+			or type(unit) == "string" and unit:match("^party%d+$")
+		local pr, pg, pb = Scrub(r), Scrub(g), Scrub(b)
+		if eligible and type(pr) == "number" and type(pg) == "number" and type(pb) == "number" then
+			r, g, b = pr * .65, pg * .65, pb * .65
+		end
 	end
+	target:SetStatusBarColor(r, g, b, a)
 end
 
 local function InstallStatusBarHooks(source, target, barType, unitOverride, nameOnly)
@@ -656,6 +683,8 @@ local function InstallStatusBarHooks(source, target, barType, unitOverride, name
 	end
 	if isPowerBar then
 		powerMirrors[source] = target
+		local unit = Scrub(unitOverride)
+		if unit then powerMirrorUnits[target] = unit end
 	end
 	if not nameOnly then
 		hooksecurefunc(source, "SetMinMaxValues", function(_, minimum, maximum)
@@ -980,7 +1009,7 @@ local function CreateLegacyState(root, spec)
 
 	InstallStatusBarHooks(spec.healthBar, healthBar, "health", spec.unit, spec.nameOnly)
 	if not spec.nameOnly then
-		InstallStatusBarHooks(spec.powerBar, powerBar, "power")
+		InstallStatusBarHooks(spec.powerBar, powerBar, "power", spec.unit)
 		SyncStatusBar(spec.healthBar, healthBar)
 		SyncStatusBar(spec.powerBar, powerBar)
 	end
@@ -1488,7 +1517,7 @@ UpdateElementalPlayerPower = function(state)
 				return
 			end
 			selectedPowerSources[state.powerBar] = primary
-			InstallStatusBarHooks(source, state.powerBar, "power")
+			InstallStatusBarHooks(source, state.powerBar, "power", state.unit)
 			CreateTextMirror(state, source.TextString, "powerCenter", source)
 			CreateTextMirror(state, source.LeftText, "powerLeft", source)
 			CreateTextMirror(state, source.RightText, "powerRight", source)
@@ -1669,10 +1698,11 @@ local INTERRUPT_SPELLS = {
 	HUNTER = { 147362, 187707 }, WARLOCK = { 19647, 119910, 132409, 89766, 119914 },
 }
 local interruptDriver = CreateFrame("Frame")
-local interruptKnown, interruptFlags, interruptColors = nil, nil, {}
+local interruptKnown, interruptFlags, interruptDurations = nil, nil, nil
 local interruptQueued, interruptEpoch = false, 0
-local function InterruptCastColor(base)
-	if not C_Spell or not C_Spell.GetSpellCooldownDuration or not C_CurveUtil or not C_CurveUtil.EvaluateColorFromBoolean then return base end
+local UpdateInterruptTick
+local function GetInterruptDurations()
+	if not C_Spell or not C_Spell.GetSpellCooldownDuration then return end
 	if not interruptKnown then
 		interruptKnown = {}
 		local class = UnitClassBase and Scrub(UnitClassBase("player"))
@@ -1687,25 +1717,40 @@ local function InterruptCastColor(base)
 			if known == true then interruptKnown[#interruptKnown + 1] = spellID end
 		end
 	end
-	if #interruptKnown == 0 then return base end
-	if not interruptFlags then
-		interruptFlags = {}
+	if #interruptKnown == 0 then return end
+	if not interruptDurations then
+		interruptDurations = {}
 		for _, spellID in ipairs(interruptKnown) do
 			local duration = C_Spell.GetSpellCooldownDuration(spellID, true) -- Ignore GCD.
-			if not duration then interruptFlags = nil; return base end
-			interruptFlags[#interruptFlags + 1] = duration:IsZero()
+			if not duration then interruptFlags, interruptDurations = nil, nil; return end
+			interruptDurations[#interruptDurations + 1] = duration
 		end
 	end
-	if not interruptColors[base] then
-		local color = CAST_COLOR_OBJECTS.interrupted
-		for _, ready in ipairs(interruptFlags) do
-			-- Fold "any interrupt ready" inside the permitted native Boolean
-			-- API. Never branch on secret predicates or compare cooldown times.
-			color = C_CurveUtil.EvaluateColorFromBoolean(ready, base, color)
-		end
-		interruptColors[base] = color
+	return interruptDurations
+end
+local function RefreshInterruptFlags()
+	local durations = GetInterruptDurations(); if not durations then return end
+	interruptFlags = interruptFlags or {}
+	local previous, count = #interruptFlags, 0
+	for _, duration in ipairs(durations) do
+		count = count + 1; interruptFlags[count] = duration:IsZero()
+		-- A cached nonzero window can expire without becoming a zero window.
+		-- Query its live native predicate, never compare its remaining seconds.
+		if duration.HasExpired then count = count + 1; interruptFlags[count] = duration:HasExpired() end
 	end
-	return interruptColors[base]
+	for index = count + 1, previous do interruptFlags[index] = nil end
+	return interruptFlags
+end
+local function InterruptCastColor(base)
+	if not C_CurveUtil or not C_CurveUtil.EvaluateColorFromBoolean then return base end
+	local flags = RefreshInterruptFlags(); if not flags then return base end
+	local color = CAST_COLOR_OBJECTS.interrupted
+	for _, ready in ipairs(flags) do
+		-- Fold "any interrupt ready" inside the permitted native Boolean
+		-- API. Never branch on secret predicates or compare cooldown times.
+		color = C_CurveUtil.EvaluateColorFromBoolean(ready, base, color)
+	end
+	return color
 end
 
 local function ApplyCastBarTint(bar, state)
@@ -1749,10 +1794,10 @@ end
 local function StopInterruptTracking()
 	interruptDriver:UnregisterAllEvents()
 	interruptEpoch = interruptEpoch + 1; interruptQueued = false
-	interruptKnown, interruptFlags, interruptColors = nil, nil, {}
+	interruptKnown, interruptFlags, interruptDurations = nil, nil, nil
 end
 local function QueueInterruptColors(knowledgeChanged)
-	interruptFlags, interruptColors = nil, {}
+	interruptFlags, interruptDurations = nil, nil
 	if knowledgeChanged then interruptKnown = nil end
 	if interruptQueued or not Feature._enabled then return end
 	interruptQueued = true
@@ -1762,7 +1807,10 @@ local function QueueInterruptColors(knowledgeChanged)
 		interruptQueued = false
 		if not Feature._enabled then return end
 		for bar, state in pairs(castBarStates) do
-			if state.active and bar:IsShown() then ApplyCastBarTint(bar, state) end
+			if state.active and bar:IsShown() then
+				ApplyCastBarTint(bar, state)
+				if UpdateInterruptTick then UpdateInterruptTick(bar, state) end
+			end
 		end
 	end)
 end
@@ -1844,8 +1892,76 @@ local function AlignTargetCastBar(bar, state, nativeAnchor)
 	state.alignedToUnitFrame = true
 end
 
+-- Absolute timestamps only enter native status bars. The native range maps the
+-- interrupt deadline between the cast endpoints without Lua arithmetic or two
+-- moving fills whose independent updates can produce visible cancellation jitter.
+-- Native cast-frame state stays untouched; only addon-owned tick renderers
+-- receive these values.
+local function CreateInterruptTick(bar, state)
+	if state.interruptLayer then return end
+	local layer = CreateFrame("Frame", nil, bar); layer:SetAllPoints(bar); layer:EnableMouse(false); layer:Hide()
+	local level = Scrub(bar:GetFrameLevel())
+	if type(level) == "number" then layer:SetFrameLevel(level + 2) end
+	local function Unsnap(texture)
+		texture:SetSnapToPixelGrid(false); texture:SetTexelSnappingBias(0)
+	end
+	local mask = layer:CreateMaskTexture(); mask:SetAllPoints(layer)
+	mask:SetTexture("Interface\\Buttons\\WHITE8X8", "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+	local ticks = {}
+	-- Preallocate for the largest supported class list, including pet variants;
+	-- talent/pet changes during combat never allocate new renderer frames.
+	for index = 1, 5 do
+		local cooldown = CreateFrame("StatusBar", nil, layer)
+		cooldown:SetAllPoints(layer)
+		cooldown:SetStatusBarTexture(CAST_FILL_TEXTURE); cooldown:SetStatusBarColor(0, 0, 0, 0)
+		Unsnap(cooldown:GetStatusBarTexture())
+		local tick = cooldown:CreateTexture(nil, "OVERLAY", nil, 7)
+		tick:SetColorTexture(1, 1, 1, 1); tick:SetSize(2 * GetPixelSize(bar), TARGET_FOCUS_CAST_HEIGHT)
+		Unsnap(tick)
+		tick:AddMaskTexture(mask); tick:Hide()
+		ticks[index] = { bar = cooldown, tick = tick }
+	end
+	state.interruptLayer, state.interruptTicks = layer, ticks
+end
+UpdateInterruptTick = function(bar, state, elapsed)
+	if not state.interruptLayer then return end
+	local db = NS.DB or _G.BetterUIDB or {}
+	local duration = state.duration
+	if not Feature._enabled or not state.active or db.unitFramesInterruptTick == false or not duration
+		or state.castKind == "interrupted" or not duration.GetStartTime or not duration.GetEndTime
+		or not UnitCanAttack or Scrub(UnitCanAttack("player", state.durationUnit)) ~= true then
+		state.interruptLayer:Hide(); return
+	end
+	local cooldowns = GetInterruptDurations()
+	if not cooldowns then state.interruptLayer:Hide(); return end
+	local channel = state.durationChannel == true
+	if state.interruptDuration ~= duration or state.interruptChannel ~= channel then
+		local start, ending = duration:GetStartTime(), duration:GetEndTime()
+		for _, renderer in ipairs(state.interruptTicks) do
+			renderer.bar:SetMinMaxValues(start, ending); renderer.bar:SetReverseFill(channel)
+			renderer.tick:ClearAllPoints()
+			renderer.tick:SetPoint(channel and "RIGHT" or "LEFT", renderer.bar:GetStatusBarTexture(), channel and "LEFT" or "RIGHT", 0, 0)
+		end
+		state.interruptDuration, state.interruptChannel = duration, channel
+	end
+	local immediate = Enum.StatusBarInterpolation.Immediate
+	local alpha = C_CurveUtil.EvaluateColorValueFromBoolean(state.nonInterruptible, 0, 1)
+	for _, ready in ipairs(RefreshInterruptFlags()) do alpha = C_CurveUtil.EvaluateColorValueFromBoolean(ready, 0, alpha) end
+	state.interruptLayer:SetAlpha(alpha); state.interruptLayer:Show()
+	state.interruptTintElapsed = (state.interruptTintElapsed or 0) + (elapsed or 0)
+	if not elapsed or state.interruptTintElapsed >= .1 then
+		state.interruptTintElapsed = 0; ApplyCastBarTint(bar, state)
+	end
+	for index, renderer in ipairs(state.interruptTicks) do
+		local cooldown = cooldowns[index]
+		if cooldown and cooldown.GetEndTime then renderer.bar:SetValue(cooldown:GetEndTime(), immediate); renderer.tick:Show()
+		else renderer.tick:Hide() end
+	end
+end
 local function ClearAttachedCastDuration(state)
 	state.duration = nil
+	state.durationChannel, state.interruptDuration = nil, nil
+	if state.interruptLayer then state.interruptLayer:Hide() end
 	if state.timer then state.timer:SetText("") end
 end
 local function UpdateAttachedCastDuration(state)
@@ -1858,9 +1974,17 @@ local function RefreshAttachedCastDuration(state)
 	if not state.timer then return end
 	ClearAttachedCastDuration(state)
 	if not state.active or not Feature._enabled then return end
-	local duration = UnitCastingDuration and UnitCastingDuration(state.durationUnit)
+	local duration
+	if state.castEvent == "UNIT_SPELLCAST_EMPOWER_START" and UnitEmpoweredChannelDuration then
+		duration = UnitEmpoweredChannelDuration(state.durationUnit)
+		if issecretvalue and issecretvalue(duration) then return end
+	end
+	if not duration then duration = UnitCastingDuration and UnitCastingDuration(state.durationUnit) end
 	if issecretvalue and issecretvalue(duration) then return end
-	if not duration then duration = UnitChannelDuration and UnitChannelDuration(state.durationUnit) end
+	if not duration then
+		duration = UnitChannelDuration and UnitChannelDuration(state.durationUnit)
+		state.durationChannel = true
+	end
 	if issecretvalue and issecretvalue(duration) then return end
 	if not duration or not duration.GetRemainingDuration then return end
 	state.duration = duration; UpdateAttachedCastDuration(state)
@@ -1921,10 +2045,14 @@ local function StyleUnitFrameCastBar(bar, isCompact)
 			timer:SetWidth(44); timer:SetJustifyH("RIGHT"); timer:SetJustifyV("MIDDLE")
 			SetBetterUIFont(timer, bar.Text)
 			state.timerLayer, state.timer = layer, timer
+			if C_CurveUtil and C_CurveUtil.EvaluateColorValueFromBoolean then CreateInterruptTick(bar, state) end
 			state.text:ClearAllPoints()
 			state.text:SetPoint("TOPLEFT", bar, "TOPLEFT", 4, 0)
 			state.text:SetPoint("BOTTOMRIGHT", bar, "BOTTOMRIGHT", -52, 0)
-			layer:SetScript("OnUpdate", function() UpdateAttachedCastDuration(state) end)
+			layer:SetScript("OnUpdate", function(_, elapsed)
+				UpdateAttachedCastDuration(state)
+				if UpdateInterruptTick then UpdateInterruptTick(bar, state, elapsed) end
+			end)
 			layer:SetScript("OnShow", function() RefreshAttachedCastDuration(state) end)
 			layer:SetScript("OnHide", function() ClearAttachedCastDuration(state) end)
 			for _, method in ipairs({ "HandleCastStop", "HandleCastDelayed", "HandleChannelUpdateDelayed", "SetUnit" }) do
@@ -1981,6 +2109,7 @@ local function StyleUnitFrameCastBar(bar, isCompact)
 				return
 			end
 			state.castKind = event == "UNIT_SPELLCAST_CHANNEL_START" and "channel" or "cast"
+			state.castEvent = event
 			local notInterruptible
 			if event == "UNIT_SPELLCAST_CHANNEL_START" or event == "UNIT_SPELLCAST_EMPOWER_START" then
 				notInterruptible = select(7, UnitChannelInfo(self.unit))
@@ -2428,6 +2557,75 @@ local function LayoutCompactBorder(frame, state)
 	right:SetWidth(size)
 end
 
+local function RestoreCompactClassDim(state, nativeUpdated)
+	if not state.dimApplied then return end
+	if not nativeUpdated then state.dimTexture:SetVertexColor(state.dimR, state.dimG, state.dimB, state.dimA) end
+	state.dimApplied = false
+end
+local function ApplyCompactClassDim(frame, state, nativeUpdated)
+	local bar = frame.healthBar
+	local texture = bar and bar:GetStatusBarTexture()
+	if state.dimApplied and texture ~= state.dimTexture then RestoreCompactClassDim(state) end
+	local enabled = Feature._enabled and (_G.BetterUIDB or NS.DB or {}).unitFramesDimClassColors == true
+	local name = frame.GetName and Scrub(frame:GetName())
+	if not enabled or IsEditModeActive() or type(name) ~= "string" or not name:match("^CompactPartyFrameMember%d+$") then
+		RestoreCompactClassDim(state, nativeUpdated); return
+	end
+	local unit = Scrub(frame.unit)
+	local options = Scrub(frame.optionTable)
+	local color = type(unit) == "string" and GetClassColor(unit) or nil
+	local npc = not color and type(unit) == "string" and Scrub(UnitIsPlayer(unit)) == false
+	-- Native selection retains priority. Player fills still require a confirmed
+	-- class-color result; NPC fills use their native fallback hue. Inherited
+	-- palettes are only resolved on legacy mirrors, never by this native path.
+	if not texture or type(unit) ~= "string" then RestoreCompactClassDim(state, nativeUpdated); return end
+	if not npc and (type(options) ~= "table"
+		or isforbiddentable and isforbiddentable(options)
+		or issecretvalue and issecretvalue(options.healthBarColorOverride) or options.healthBarColorOverride ~= nil
+		or not CompactUnitFrame_GetOptionUseClassColors or Scrub(CompactUnitFrame_GetOptionUseClassColors(frame)) ~= true) then
+		RestoreCompactClassDim(state, nativeUpdated); return
+	end
+	if not color and not npc then RestoreCompactClassDim(state, nativeUpdated); return end
+	local r, g, b, a
+	if state.dimApplied and not nativeUpdated then r, g, b, a = state.dimR, state.dimG, state.dimB, state.dimA
+	else r, g, b, a = texture:GetVertexColor() end
+	local pr, pg, pb = Scrub(r), Scrub(g), Scrub(b)
+	if type(pr) ~= "number" or type(pg) ~= "number" or type(pb) ~= "number" then RestoreCompactClassDim(state, nativeUpdated); return end
+	if color then
+		local cr, cg, cb = Scrub(color.r), Scrub(color.g), Scrub(color.b)
+		if type(cr) ~= "number" or type(cg) ~= "number" or type(cb) ~= "number"
+			-- Native texture getters can round public class RGB to float precision.
+			or math.abs(pr - cr) > .00001 or math.abs(pg - cg) > .00001 or math.abs(pb - cb) > .00001 then
+			RestoreCompactClassDim(state, nativeUpdated); return
+		end
+	end
+	if state.dimApplied and not nativeUpdated then return end
+	state.dimTexture, state.dimR, state.dimG, state.dimB, state.dimA = texture, r, g, b, a
+	state.dimApplied = true; texture:SetVertexColor(pr * .65, pg * .65, pb * .65, a)
+end
+local function RestoreCompactPowerDim(state, nativeUpdated)
+	if not state.powerDimApplied then return end
+	if not nativeUpdated then state.powerDimTexture:SetVertexColor(state.powerDimR, state.powerDimG, state.powerDimB, state.powerDimA) end
+	state.powerDimApplied = false
+end
+local function ApplyCompactPowerDim(frame, state, nativeUpdated)
+	local bar = frame.powerBar
+	local texture = bar and bar:GetStatusBarTexture()
+	if state.powerDimApplied and texture ~= state.powerDimTexture then RestoreCompactPowerDim(state) end
+	local name = frame.GetName and Scrub(frame:GetName())
+	if not Feature._enabled or (_G.BetterUIDB or NS.DB or {}).unitFramesDimPowerColors ~= true
+		or IsEditModeActive() or type(name) ~= "string" or not name:match("^CompactPartyFrameMember%d+$") or not texture then
+		RestoreCompactPowerDim(state, nativeUpdated); return
+	end
+	if state.powerDimApplied and not nativeUpdated then return end
+	-- Native power-color selection is complete. Tint only readable RGB; alpha
+	-- and restricted values remain opaque native-renderer inputs.
+	local r, g, b, a = texture:GetVertexColor()
+	local pr, pg, pb = Scrub(r), Scrub(g), Scrub(b)
+	if type(pr) ~= "number" or type(pg) ~= "number" or type(pb) ~= "number" then RestoreCompactPowerDim(state, nativeUpdated); return end
+	state.powerDimTexture, state.powerDimR, state.powerDimG, state.powerDimB, state.powerDimA = texture, r, g, b, a
+	state.powerDimApplied = true; texture:SetVertexColor(pr * .65, pg * .65, pb * .65, a)
+end
 local function StyleCompactFrame(frame)
 	if not IsSupportedCompactFrame(frame) or not frame.healthBar or not frame.powerBar then
 		return
@@ -2459,6 +2657,8 @@ local function StyleCompactFrame(frame)
 		state.powerBackground:SetColorTexture(unpack(BACKGROUND_COLOR))
 		compactStates[frame] = state
 	end
+	if (_G.BetterUIDB or NS.DB or {}).unitFramesDimClassColors == true or state.dimApplied then ApplyCompactClassDim(frame, state) end
+	if (_G.BetterUIDB or NS.DB or {}).unitFramesDimPowerColors == true or state.powerDimApplied then ApplyCompactPowerDim(frame, state) end
 	UpdatePartyPlayerFrameVisibility(frame)
 
 	healthTexture:SetTexture(NS.BarAppearance and NS.BarAppearance:Texture(BAR_TEXTURE) or BAR_TEXTURE)
@@ -2573,6 +2773,8 @@ local function RestoreCompactFrames()
 		region:SetShadowOffset(unpack(state.shadowOffset))
 	end
 	for frame, state in pairs(compactStates) do
+		if state.dimApplied then RestoreCompactClassDim(state) end
+		if state.powerDimApplied then RestoreCompactPowerDim(state) end
 		RestoreCompactPartyText(frame, state)
 		if state.overflowAbsorb then
 			state.overflowAbsorb.bar:Hide()
@@ -2691,6 +2893,24 @@ local function QueueApply()
 end
 
 local function InstallHooks()
+	if not Feature._partyPowerDimHooked and type(_G.CompactUnitFrame_UpdatePowerColor) == "function"
+		and (_G.BetterUIDB or NS.DB or {}).unitFramesDimPowerColors == true then
+		Feature._partyPowerDimHooked = true
+		hooksecurefunc("CompactUnitFrame_UpdatePowerColor", function(frame)
+			local state = frame and compactStates[frame]
+			if state then ApplyCompactPowerDim(frame, state, true) end
+		end)
+	end
+	if not Feature._partyClassDimHooked and type(_G.CompactUnitFrame_UpdateHealthColor) == "function"
+		and (_G.BetterUIDB or NS.DB or {}).unitFramesDimClassColors == true then
+		Feature._partyClassDimHooked = true
+		-- Observe the complete native color decision, including no-setter exits
+		-- (e.g. dimmed Priest white already equals a native gray override).
+		hooksecurefunc("CompactUnitFrame_UpdateHealthColor", function(frame)
+			local state = frame and compactStates[frame]
+			if state then ApplyCompactClassDim(frame, state, true) end
+		end)
+	end
 	if not Feature._absorbPredictionHooked and type(_G.UnitFrameHealPredictionBars_Update) == "function" then
 		Feature._absorbPredictionHooked = true
 		hooksecurefunc("UnitFrameHealPredictionBars_Update", function(frame)

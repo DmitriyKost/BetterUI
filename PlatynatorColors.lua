@@ -128,13 +128,11 @@ function Colors:GetBaseColor(unit)
 			elseif kind == "rarity" then
 				local classification = Public(UnitClassification(unit))
 				if classification == "rare" then color = palette.rare elseif classification == "rareelite" then color = palette.rareElite end
-			elseif kind == "inCombat" and UnitAffectingCombat and Public(UnitAffectingCombat(unit)) == true then
-				color = palette.inCombat
 			elseif kind == "reaction" then
 				color = palette[reaction]
 			end
 		end
-		-- Threat, quest, range, target emphasis and aura overrides are deliberately
+		-- Combat, threat, quest, range, target emphasis and aura overrides are deliberately
 		-- excluded: this is base-palette inheritance, not a second nameplate engine.
 		if Public(color) ~= nil then return RGB(color) end
 	end

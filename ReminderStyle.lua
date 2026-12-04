@@ -1,6 +1,6 @@
 local _, NS = ...
 
--- Presentation only; callers own visibility, layout and secure actions.
+-- Shared presentation/difficulty policy; callers own visibility and secure actions.
 local Style = {
 	HEADER_HEIGHT = 22,
 	HEADER_GAP = 2,
@@ -8,6 +8,15 @@ local Style = {
 	COUNTDOWN_FONT = "GameFontHighlightOutline",
 }
 NS.ReminderStyle = Style
+
+function Style.AllowsDifficulty()
+	local db = NS.DB or _G.BetterUIDB or {}
+	if db.remindersAllDifficulties == true then return true end
+	if not GetInstanceInfo then return false end
+	local _, kind, difficulty = GetInstanceInfo()
+	if issecretvalue and (issecretvalue(kind) or issecretvalue(difficulty)) then return false end
+	return kind == "party" and (difficulty == 23 or difficulty == 8)
+end
 
 function Style.CloseButton(parent, onClick)
 	local button = CreateFrame("Button", nil, parent, "UIPanelCloseButton")

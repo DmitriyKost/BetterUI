@@ -80,6 +80,7 @@ local function Drain() while #callbacks > 0 do local work = callbacks; callbacks
 Load("Core.lua"); local core = objects[#objects]; core.OnEvent(core, "ADDON_LOADED", "BetterUI"); Drain()
 ns.Print = function(message) shortcuts[#shortcuts + 1] = message end
 Load("ReminderStyle.lua")
+ns.DB.remindersAllDifficulties = true -- exercise the existing dungeon/raid rule matrix with the shared opt-in
 Load("TalentReminders.lua"); local feature, driver = ns.Features.TalentReminders, objects[#objects]
 feature:Disable(); assert(not next(driver.events) and not feature.frame)
 assert(#feature:GetInstances() == 2 and tier == 2, "Journal enumeration didn't restore selected tier")

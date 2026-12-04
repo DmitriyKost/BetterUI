@@ -125,6 +125,7 @@ assert(first.dungeonPrepMinimumMinutes == 0 and rawget(account, 'dungeonPrepMini
 	and account.characterDefaults.dungeonPrepMinimumMinutes == 38, 'Duration edits escaped character scope or changed its migration seed')
 
 account.enableTrackedBuffs = true
+account.personalResourceEnergyGradient = true
 account.trackedBuffsGroups = { { key = 'group1', alignment = 'right', fixed = false, opacity = 65,
 	entries = { { spellID = 123, glow = 'stacks', stacks = 6 } } } }
 assert(first.enableTrackedBuffs and first.trackedBuffsGroups[1].entries[1].stacks == 6
@@ -132,6 +133,7 @@ assert(first.enableTrackedBuffs and first.trackedBuffsGroups[1].entries[1].stack
 local savedAccount, savedFirst = Copy(account), Copy(first)
 local secondAccount, second = Login(Copy(savedAccount))
 assert(second.enableTrackedBuffs == false and second.trackedBuffsGroups == nil, 'Tracked buff definitions leaked to another character')
+assert(second.personalResourceEnergyGradient == false, 'Energy gradient opt-in leaked to a different character')
 assert(second.customUtilityGroups.left.entries[1].id == 100 and second.customUtilityGroups.left.position.x == 10,
 	'Custom utility entries or positions leaked across characters')
 assert(second.enableCooldownManager and second.personalResourceHealth == false and second.generalUtilityPosition.x == 12,
@@ -145,6 +147,7 @@ assert(second.dungeonPrepMinimumMinutes == 38, 'Duration target was inherited fr
 local reloadedAccount, reloadedFirst = Login(Copy(savedAccount), Copy(savedFirst))
 assert(reloadedFirst.enableTrackedBuffs and reloadedFirst.trackedBuffsGroups[1].entries[1].stacks == 6,
 	'Reload lost tracked buff rules')
+assert(reloadedFirst.personalResourceEnergyGradient == true, 'Energy gradient opt-in did not survive character reload')
 assert(reloadedFirst.trackedBuffsGroups[1].alignment == 'right' and reloadedFirst.trackedBuffsGroups[1].fixed == false
 	and reloadedFirst.trackedBuffsGroups[1].opacity == 65, 'Reload lost tracked-buff alignment, explicit compact mode or opacity')
 assert(reloadedFirst.customUtilityGroups.left.entries[1].id == 555 and reloadedFirst.customUtilityGroups.left.position.x == 90)

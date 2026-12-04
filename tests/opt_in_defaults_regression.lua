@@ -13,6 +13,8 @@ local featureDefaults = {
 	'enableMerchantAssistant', 'enableMythicPlusTweaks', 'enableMythicPlusTimer',
 	'enableObjectiveTracker', 'enableCharSecondaryStatRatings', 'enableCharacterEquipmentAudit',
 	'enableClassResourceBar', 'enablePersonalResourceBars',
+	'unitFramesDimClassColors',
+	'unitFramesDimPowerColors',
 }
 
 for _, key in ipairs(featureDefaults) do

@@ -72,7 +72,10 @@ local function Spec()
 	local index = GetSpecialization(); if not ID(index) then return nil end
 	local id = GetSpecializationInfo(index); return ID(id) and id or nil
 end
-function Feature:GetScopeText() return "Saved per specialization on this character. All instance difficulties are included." end
+function Feature:GetScopeText()
+	return "Saved per specialization on this character. " .. ((NS.DB or BetterUIDB or {}).remindersAllDifficulties == true
+		and "Other difficulties are allowed by the shared reminder setting." or "Reminders appear only in Mythic dungeons by default.")
+end
 function Feature:GetRules() return DB().talentReminderRules or {} end
 function Feature:ShowTalentShortcut()
 	if InCombatLockdown() then return end
@@ -355,6 +358,11 @@ function Feature:Check(force)
 	if ActiveKey() then
 		if root then root:Hide(); root:StopMovingOrSizing() end
 		return nil, "Talent reminders stay hidden after the Mythic+ key starts. Reset or leave the instance to check again."
+	end
+	if not NS.ReminderStyle.AllowsDifficulty() then
+		if root then root:Hide(); root:StopMovingOrSizing() end
+		self.lastMessages, self.lastWarnings = {}, {}
+		return {}, "Reminders are limited to Mythic dungeons. Enable other difficulties in Dungeon Preparation settings."
 	end
 	if force then self:ResetDismissals(); talentCache = {} end
 	local context = self:Context(); local messages, warnings, unmet = {}, {}, 0

@@ -145,6 +145,7 @@ Find('FontString', 'Target: Main hand'); Find('FontString', 'Target: Off hand')
 local enable
 for _, check in ipairs(panel._buiChecks) do
 	if check._key == 'enableDungeonPreparation' then enable = check
+	elseif check._key == 'remindersAllDifficulties' then assert(check.enabled and not check:GetChecked(), 'Shared difficulty opt-in should remain editable and default off')
 	else assert(not check.enabled, 'Dependent preparation control is enabled with feature off') end
 end
 enable:SetChecked(true); enable.scripts.OnClick(enable)

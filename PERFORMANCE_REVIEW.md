@@ -1,5 +1,44 @@
 # BetterUI performance reviews
 
+## Energy Color Gradient: incremental operation-count assessment
+
+`lua tests/energy_color_gradient_regression.lua .` runs the real personal-resource
+styling and bottom-row mirror together. The baseline is the same update workload
+with the new option disabled. One necessary `UpdatePower` post-observer is installed
+only on first opt-in; all mirror work uses its existing SetValue/SetStatusBarColor
+hooks. No gradient events, timers, polling, frames or per-update Lua tables are
+introduced. A single lazy linear ColorCurve is reused, including after toggling.
+UnitPowerPercent receives the curve as its fourth argument, performing evaluation
+inside the native query. Its returned ColorMixin is unpacked only for rendering;
+that native return object is required by the supported secret-safe API. The earlier
+EvaluateUnpacked(secretPercent) attempt failed live because that argument is only
+allowed during untainted execution. Restricted components are not compared.
+
+| Workload (100 native updates) | Baseline gradient work | Enabled incremental work |
+| --- | --- | --- |
+| Disabled, including after a previous opt-in | 0 | 0 queries/evaluations/writes |
+| Hidden PRD or hidden/alpha-zero bottom row, after one-time tint restoration | 0 | 0 queries/evaluations/writes |
+| Visible changed/restricted Energy, native or repositioned | 0 | 100 native curve queries + 100 returned colors + 100 texture writes |
+| Repeated identical readable color | 0 | 100 native curve queries; 0 texture writes |
+| Changing readable percent within native-color plateau | 0 | one native curve query per power update; 0 redundant writes |
+
+The visible cost is one visibility/type eligibility check and a percentage query
+per native Energy update. Hidden source plus visible mirror evaluates only once,
+not twice. Secret samples cannot safely participate in Lua equality caches, so
+each eligible native update requires evaluation/rendering; public repeated colors
+are deduplicated. No extra raw-percent query is added just to maintain an optional
+public-percentage cache. Gradient writes target textures, not SetStatusBarColor,
+so they do not trigger another mirror sync. Repeated full mirror refreshes also
+avoid copying unchanged native color; the preexisting duplicate initial value/range
+copy was removed from that same synchronization path.
+
+The fixture counts no extra synchronization calls, frames or queued work in the
+hot workload, and covers palette interpolation, native plateau, texture replacement,
+latest-native-color restoration, combat, spec/resource transitions and disabled
+cleanup. These are synthetic call counts, not measured in-game CPU/ms/frame or
+evidence about native C++ allocation cost. Live CPU and visual validation remain
+pending; no profiling timers or probes are retained in runtime code.
+
 ## 2026-11-26: current Dancingblade audit
 
 Only the latest three `Dancingblade-Shadowsong` challenge-mode snapshots were

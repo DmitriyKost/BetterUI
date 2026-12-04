@@ -180,6 +180,247 @@ empowered spells on other classes, or upgrade/package validation.
 
 ## Recent class-independent additions
 
+### Unit-frame power-color dimming (new; pending live)
+
+Dim Power Colors is a separate account-wide, default-off option beside Dim Class
+Colors. Legacy mirrors use the existing ApplyPowerColor selection (overrideInfo,
+token, numeric type, native status color), multiply only readable RGB by .65 for
+the requested unit scope, and preserve the existing selected-source guard/alpha
+rules. Target unit metadata stays in an addon-owned weak map; no native fields,
+power detection or visibility logic are changed. The source itself is never tinted,
+including when the Player power row reads from PRD through the existing routing.
+
+Compact-party fills observe native CompactUnitFrame_UpdatePowerColor only after
+first opt-in. That native method writes the selected color before the post-hook;
+external state stores its latest RGBA for restoration. Styling refreshes cannot
+compound an already-applied tint. Unknown RGB remains native; texture replacement,
+option/styling disable and Edit Mode restore the saved native tint. No polling,
+timer, frame, power-value hook or extra UpdatePowerType invocation is introduced.
+
+The fixture executes the real legacy resolver/hooks and compact power post-hook:
+tests default-off, .65 scaling across requested units, override/token/type/native
+priority, native alpha, opaque RGB/alpha, selected/unselected source isolation,
+unchanged existing setter frequency, native power hue changes, disconnected color,
+no compound updates or duplicate hooks, texture replacement and restoration.
+Settings tests verify dependency/default state and a Unit Frames-only callback;
+Meter refresh remains limited to the Class Colors option. Existing player power
+routing, pet resource, party/class-color and cast fixtures pass. These checks do
+not establish native rendering/taint behavior; live confirmation remains pending.
+
+- [ ] Enable Dim Power Colors on Player/Pet/Target/Focus/party and verify the
+      original power hues/alpha at 65% RGB. Toggle off and change power type/spec
+      during normal play; no compounded tint or stale color.
+- [ ] PRD/segmented resources, custom utility, casts, text and borders retain their
+      prior colors; health-class dimming remains controlled by its own checkbox.
+
+### OLED class-health dimming / external NPC palette (pending live)
+
+Latest scope update: renamed UI to **Dim Native Health Colors**, retaining the
+existing unitFramesDimClassColors key/value. Added ToT/focus-target class fills and
+native fallback NPC health tinting at .65. Legacy resolution remains class/pet →
+Platynator → BBP → native; inherited RGB returns before the native dimming branch,
+so no palette is scaled twice. Unknown/restricted NPC identity or RGB remains
+native. Compact party NPC native colors reuse the existing native health-color
+post-hook and tint/restoration storage, with no new hooks/events/timers.
+
+Friendly-NPC investigation: current DEFAULT assigns cannot-attack to BUI Friendly,
+whose saved bars table is empty (name-only design). No health palette exists on
+that matching route. The adapter correctly returns no color; using the hostile
+design's palette would change selection priority, so no inheritance fix or saved
+configuration change was made. Native fallback is now optionally dimmed instead.
+The real-adapter fixture models that saved assignment end-to-end, plus an actual
+friendly health palette, BBP fallback, unchanged inherited RGB/no native query,
+native fallback alpha and restricted NPC identity. Scope/compact fixtures cover
+nested class fills, private RGB, NPC non-compounding and restoration. Live checks
+for the expanded scope remain pending.
+
+Neutral-dummy follow-up: source tracing found the adapter honored the dynamic
+inCombat rule using UnitAffectingCombat(unit), whereas Platynator's live rule uses
+its player/group-engagement cache. The author clarified that inheritance is the
+saved base palette. The adapter now skips inCombat emphasis like its existing
+threat/target overrides, with no engagement engine, external cache reads or new
+events/hooks/timers. The real resolver fixture inserts red inCombat before neutral
+reaction and verifies neutral yellow remains selected even when the dummy is in
+combat; hostile base colors still resolve normally. Live dummy recheck pending.
+
+Latest author feedback confirms the final base-palette correction is good and
+approves the local commit. This confirms the reported dummy-color correction;
+the broader rare/restricted-state and multi-frame validation matrix remains open.
+
+Dim Native Health Colors is an account-wide, default-off Unit Frames appearance option.
+Legacy health mirrors multiply RGB by .65 only after the existing class-color
+branch wins, only for Player/Pet/Target/Focus/party tokens, and only if all RGB
+components are readable. NPC resolver priority and returned colors are untouched.
+Compact party uses one optional secure post-observer of the complete native
+CompactUnitFrame_UpdateHealthColor decision; no native lifecycle method is called.
+It verifies class-color eligibility and matching readable native RGB before tinting
+the fill alone. Latest native RGBA is stored externally and restored on disabling,
+Edit Mode handoff or texture replacement. No timers, frames, polling or text/
+cast/absorb/border/PRD changes are introduced.
+
+The fixture covers default-off behavior, exact RGB factor/hue, pet-owner priority,
+Platynator→BBP→reaction fallback without dimming, secret-class/RGB native fallback,
+compact-only scope, no compounded tint/duplicate hook, native explicit-override/
+custom/disconnected priority, alpha preservation, disable and replacement. It
+models the native no-setter transition from dim Priest white to an equal-valued
+native custom gray, so disabling cannot incorrectly restore white. Opt-in defaults are covered too.
+Actual restricted rendering/taint behavior still needs live confirmation.
+
+Platynator was closed-game edited after process verification and byte-identical
+backup to `SavedVariables/Platynator.lua.before-oled-palette-20261205`. Saved
+characters all select DEFAULT; its active design assignments identify BUI,
+BUI Simplified and BUI Friendly. Only BUI/BUI Simplified have health palettes:
+36 existing colors / 106 RGB scalar values were changed to the requested OLED
+palette. A full recursive comparison against the backup confirms all other
+settings, alpha, order, flags, casts, textures and designs are identical. Original
+line endings were preserved. No new Focus health rule was added per clarification;
+the existing focus highlight remains configured as before, and BetterUI Focus
+continues inheriting the selected NPC palette through its existing resolver.
+
+Follow-up: author requested 0.65 instead of 0.5, Damage Meter coverage and a
+bright-class-color audit. The latest saved file was backed up again, while WoW
+was confirmed closed, to `Platynator.lua.before-oled-065-20261205`. Its same 36
+existing BUI/BUI Simplified NPC colors now equal the ORIGINAL pre-OLED saved RGB
+multiplied by .65 (not a second multiplier on the darkened palette). A recursive
+comparison with the latest backup verifies exactly 106 RGB channel changes and
+no changes to alpha, rules/order, flags, Focus highlight, casts or other settings.
+
+Damage Meter uses the same default-off checkbox and .65 factor, with a targeted
+refresh only when that checkbox changes. Existing row acquisition/style paths and
+one optional post-observer per entry's native UpdateStatusBarColor cover native
+ColorMixin-cache no-ops, pooled class/source changes and detail rows. Selection is
+confirmed against the actual native class ColorMixin; creature/source/custom and
+restricted identities remain native. No native selection methods are invoked or
+cache fields written. Texture-only writes retain alpha and do not compound.
+The new fixture tests public/secret gates, native-cache no-ops, latest-class/source
+restoration, component secrecy, texture replacement and unitClassFilename detail
+rows. Settings coverage checks immediate targeted refresh and no meter refresh
+from unrelated Unit Frames controls. Live Damage Meter appearance remains pending.
+
+Audit: remaining full-bright class uses are PRD health (`PersonalResourceBars.lua`),
+opt-in class-mode tracked fills and Monk Unity text (`CooldownManager.lua`),
+Performance labels (`Performance.lua`), friend/social names (`SocialFriends.lua`),
+and health frames outside the dim scope (native compact raid/arena).
+Resource segments use their independent configured palettes. These were inspected
+and retain their prior scopes/appearance; no global class table is modified.
+
+- [ ] Enable Dim Native Health Colors and check class-colored Player/Pet/Target/Focus/ToT/focus-target and
+      party health fills; toggle off to restore original hue/brightness. Inherited
+      NPC palettes, native party-player non-class states and excluded regions retain their colors.
+- [ ] Friendly NPCs with no inherited health palette use dimmed native fallback;
+      successfully inherited Platynator/BBP palettes remain exactly their saved RGB.
+- [ ] Start WoW to load the updated external Platynator palette and verify normal
+      NPC health rendering, including BetterUI Target/Focus inheritance.
+
+### Energy Color Gradient (new; pending live validation)
+
+Optional Rogue/Monk Energy-only appearance in Continuous Resource Bars, default
+off. Fixed linear points 0/.20/.35/.50/.65/.80/1 use the requested palette and
+Blizzard's Energy color at the final two points. One lazy C_CurveUtil ColorCurve
+uses UnitPowerPercent with the curve as its fourth argument; returned RGB components
+only enter permitted native renderers. Existing native UpdatePower and mirror
+forwarding drive updates, with no new timers/polling/frames or layout passes.
+
+The real-module fixture verifies palette/midpoint, native plateau, disabled/hidden
+zero evaluation, public-color deduplication, secret sinks with failing
+arithmetic/comparisons, texture replacement, restoration of the latest native
+color and real bottom-row integration through combat/resource transitions.
+Settings tests cover Rogue/Monk-only controls, disabled dependencies and targeted
+toggle dispatch without global refresh. Character storage and shared-appearance
+allowlisting retain the setting. Incremental call counts are in PERFORMANCE_REVIEW.md;
+standalone fixtures cannot establish native visual/taint safety or live CPU cost.
+
+First live attempt failed: EvaluateUnpacked rejected a secret percentage from
+addon-tainted execution. The correction moves evaluation inside UnitPowerPercent,
+using its supported curve argument, and forwards the returned ColorMixin's RGBA
+components to the texture. The fixture now rejects secret direct curve inputs and
+requires a supplied curve on the native query. The necessary native color return
+is included in the revised overhead assessment; no extra raw-percent query is used.
+The corrected path was initially pending live validation.
+
+Subsequent author feedback confirmed the corrected Energy gradient works. The
+operation-count/automated coverage above remains distinct from live CPU profiling.
+
+- [ ] Rogue/Monk: opt in and verify smooth Energy palette/80% plateau both in
+      ordinary PRD placement and the repositioned bottom row during normal use.
+- [ ] Hide/show and spec switches retain native visibility; Mana and other power
+      keep native colors. Disabling gradient/styling restores native Energy tint.
+
+### Target/Focus interrupt-ready marker (new; pending live)
+
+Latest author feedback confirms the absolute-timestamp marker works correctly
+after the final tremor correction. Remaining less-common lifecycle cases below
+were not separately confirmed.
+
+Follow-up report: the marker trembled and became a spark at cooldown completion
+instead of restoring normal colors. Cached IsZero-only readiness did not account
+for a nonzero duration window that has expired. Native HasExpired is now folded
+alongside IsZero each update; active Target/Focus colors also refresh at 0.1s
+without extra spell-cooldown queries. The hidden fill textures and tick disable
+pixel snapping/texel bias and explicitly use immediate value interpolation.
+The fixture now reproduces expiry with IsZero still false and no cooldown event,
+verifying hidden marker plus gold/green recovery, and checks the unsnapped native
+setters. Live tremor/readiness recheck remains pending.
+
+Author next reported reduced but persisting tremor. The moving-fill projection
+has now been replaced: each marker is a single native StatusBar with cast
+GetStartTime/GetEndTime as its min/max and cooldown GetEndTime as its value.
+All three opaque timestamps pass directly to permitted native setters; no Lua
+timestamp arithmetic is performed. The bar anchors to the full live cast bounds,
+so there is no independently sampled moving edge or cached-width discrepancy.
+Channel reversal and the existing clipping/readiness gates remain in place.
+The strengthened fixture rejects elapsed/remaining/total projection samples and
+passes with opaque timestamp ranges, static ready point, resize, channel-duration
+updates and long-cooldown edge clipping. It fails on the previous moving-fill
+implementation. This models the geometry, not the native render engine; live
+stability still needs confirmation.
+
+### Reminder difficulty default (pending live)
+
+Preparation and Talent reminders now default to party-instance difficulties 23
+(Mythic) and 8 (Mythic+). The account-wide Allow reminders outside Mythic dungeons
+option restores their earlier contexts; existing key/combat and rule checks still
+apply. Per author clarification, Rogue Poison and Encounter Poison reminders are
+exempt and keep their original contexts. Edit Mode proxies remain available
+outside gameplay-allowed difficulties.
+
+The shared real policy and real Preparation/Talent entry guards are exercised
+against world, normal, heroic, timewalking, raid (including Mythic raid), unknown/
+secret context, Mythic and Mythic+. Tests verify forced checks cannot bypass the
+gate, blocked prep cancels its timer/visibility driver, opt-in restores the prior
+matrix, and poison modules do not use this gate. Existing reminder behavior
+fixtures explicitly opt into the prior all-context mode. Live defaults, opt-in
+and poison availability remain pending confirmation.
+
+### Interrupt marker source/implementation notes
+
+Boss-warning divider correction was committed as `ef7a426` after author
+confirmation. The cast-bar marker is part of the subsequent presentation work.
+
+The tick maps the fixed ready timestamp inside the native cast endpoint range,
+with BetterUI's shared GCD-free cooldown snapshots, existing colors and
+Target/Focus lifecycle. Installed/source 12.1.7.71263 exposes the used duration, status-bar
+secret-value setters and Boolean alpha/color APIs. No native control state is
+written and no restricted timestamp math/geometry readback is used.
+
+The fixture makes duration arithmetic/comparisons fail, verifies direct native
+timestamp value/min/max sinks and a stationary projected point across repeated
+updates, then checks resize, genuine deadline changes, channel mirroring and the native clip mask,
+and verifies secret-ready/uninterruptible gates, multiple interrupts, friendly/
+unknown isolation, combat reuse and end/disable cleanup. Existing cast-color and
+duration fixtures still pass; none models WoW's security or rendering engines.
+
+- [ ] Hostile Target and Focus: interrupt on cooldown shows a white marker when
+      it returns before cast end; it stays stable as the cast progresses. When
+      ready, marker disappears and normal gold/green returns. GCD alone has no effect.
+- [ ] Cooldown beyond cast end is clipped out. Channels drain with a mirrored
+      marker; delayed casts/channel updates refresh its geometry correctly.
+- [ ] Uninterruptible casts remain gray with no marker. Target/focus changes,
+      completion, interruption, pet/talent changes and disabling the option leave
+      no stale marker. Player/boss/pet bars are unaffected. Test normal combat use.
+
+### Earlier additions
+
 - Author confirmed the new interrupt-cooldown cast coloring "works fine" after
   testing. This records the requested behavior, not every class/priority case in
   the broader matrix below.

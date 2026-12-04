@@ -71,6 +71,13 @@ elite.instancesOnly = false; Check(palette.caster); elite.instancesOnly = true
 instance = 'party'; env.PLATYNATOR_LAST_INSTANCE = { inDungeon = true, level = 90 }
 instance = 'scenario'; Check(reactions.hostile); instance = 'party'
 selection = 2; Check(reactions.neutral)
+-- A dummy can be in combat with someone else. In-combat emphasis is not a
+-- static base-palette rule, just like the skipped threat/target overrides.
+table.insert(rules, #rules, { kind='inCombat', colors={inCombat=Color(.8,.05,.05)} })
+inCombat=true; Check(reactions.neutral); Check(reactions.neutral,'focus')
+selection=3; instance='none'; Check(reactions.hostile)
+inCombat=false; Check(reactions.hostile)
+instance='party'; table.remove(rules,#rules-1)
 selection, friendly = 3, true; Check(reactions.friendly)
 friendly, selection = false, 1; Check(palette.caster)
 selection = 3; tapped = true; Check(Color(.4, .4, .4))
@@ -94,6 +101,14 @@ profile.design_assignments = {
 }
 profile.designs.base = second.designs.other; Check(Color(.5, .3, .4))
 attackable = false; Check(nil); attackable = true
+-- Actual saved friendly setup: a valid name-only design has no health palette.
+-- It must not fall back to the hostile/base style or consume text colors.
+profile.designs.friendly = { bars = {}, texts = { { autoColors = { { kind='reaction', colors=reactions } } } } }
+profile.design_assignments[1].style='friendly'
+attackable,friendly=false,true; Check(nil)
+profile.designs.friendly.bars[1]={kind='health',autoColors={{kind='reaction',colors=reactions}}}
+Check(reactions.friendly)
+profile.designs.friendly.bars={}; attackable,friendly=true,false
 profile.design_assignments = nil
 -- Calling the resolver cannot persist computed colors or annotate third-party data.
 local function Snapshot(value)
@@ -135,4 +150,29 @@ local output = { SetStatusBarColor = function(self, ...) self.color = { ... } en
 apply({ unit = 'target' }, output); assert(output.color[1] == palette.caster.r and output.color[2] == palette.caster.g and output.color[3] == palette.caster.b and bbpCalls == 0)
 player = true; apply(env.PetFrameHealthBar, output); assert(classUnit == 'player' and output.color[1] == .8 and bbpCalls == 0)
 player, loaded = false, false; apply({ unit = 'focus' }, output); assert(output.color[1] == .3 and bbpCalls == 1)
+-- Reproduce the current saved BUI Friendly (name-only) assignment end-to-end.
+loaded, attackable, friendly = true, false, true
+profile.design_assignments = { { style='friendly', criteria={'cannot-attack'} }, { style='_custom', criteria={'can-attack'} } }
+profile.designs.friendly.bars = {}
+ns.DB = { unitFramesDimClassColors=true }
+env.Scrub = function(v) if v ~= secret then return v end end
+local nativeReads = 0
+env.UnitSelectionColor = function() nativeReads=nativeReads+1; return .12,.9,.12,.8 end
+env.GetBetterBlizzBaseColor = function() bbpCalls=bbpCalls+1 end
+apply({unit='focus'},output)
+assert(output.color[1]==.12*.65 and output.color[2]==.9*.65 and output.color[4]==.8 and nativeReads==1,
+	'Friendly name-only assignment did not retain native fallback with optional cosmetic dimming')
+local inherited = Color(.078,.585,.078)
+profile.designs.friendly.bars = { {kind='health',autoColors={{kind='reaction',colors={friendly=inherited}}}} }
+apply({unit='targettarget'},output)
+assert(output.color[1]==inherited.r and output.color[2]==inherited.g and nativeReads==1,
+	'Actual inherited friendly palette was dimmed twice or discarded for native fallback')
+profile.designs.friendly.bars = {}
+env.GetBetterBlizzBaseColor = function() return .2,.3,.4 end
+apply({unit='focustarget'},output)
+assert(output.color[1]==.2 and output.color[2]==.3 and nativeReads==1, 'BBP fallback palette was dimmed or lost priority')
+env.GetBetterBlizzBaseColor = function() end
+env.UnitIsPlayer = function() return secret end
+apply({unit='focus'},output)
+assert(output.color[1]==.12 and output.color[2]==.9, 'Restricted NPC identity was used to choose dimming')
 print('PASS Platynator colors: read-only profile/base-design palette, categories/reactions/tapping, raid/dungeon scaling, updates/fallback, secret isolation, class/pet priority and no nameplate access/polling')

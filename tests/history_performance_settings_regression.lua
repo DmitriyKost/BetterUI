@@ -54,6 +54,7 @@ db.enableUnitFrames, db.unitFramesHidePlayerName, db.unitFramesHidePlayerLevel =
 db.unitFramesHideHighLevels, db.unitFramesHidePlayerPartyFrame = true, true
 local calls = { SpellHistory = 0, Performance = 0, GeneralUtility = 0, PlayerCastBar = 0, EditModeStyle = 0 }
 local unitEnables, unitDisables = 0, 0
+local meterColorRefreshes = 0
 local ns = { DB = db, Features = {},
 	ApplySettings = function() error('Settings called addon-wide ApplySettings') end,
 	FireSettingChanged = function() error('Settings dispatched unrelated feature listeners') end,
@@ -67,6 +68,7 @@ ns.Features.UnitFrames = {
 	Enable = function() unitEnables = unitEnables + 1 end,
 	Disable = function() unitDisables = unitDisables + 1 end,
 }
+ns.Features.DamageMeter = { RefreshClassColors = function() meterColorRefreshes = meterColorRefreshes + 1 end }
 local env = setmetatable({ BetterUIDB = db,
 	InCombatLockdown = function() return false end,
 	UnitClassBase = function() return 'MONK' end,
@@ -128,6 +130,10 @@ assert(db.playerCastBarWidth == 207 and db.playerCastBarHeight == 21, 'Disabling
 assert(not settings:find('_buiPlayerCastBarSetWidthLabel', 1, true), 'OnShow still uses an unguarded cast-width callback')
 local unitKeys = { 'unitFramesHidePlayerName', 'unitFramesHidePlayerLevel', 'unitFramesHideHighLevels', 'unitFramesHidePlayerPartyFrame' }
 assert(unitEnables == 0 and unitDisables == 0, 'Building Unit Frames controls applied styling')
+assert(checks.unitFramesDimClassColors.Text:GetText() == 'Dim Native Health Colors',
+	'Native health rename did not retain the existing saved toggle key')
+assert(checks.unitFramesDimPowerColors and not checks.unitFramesDimPowerColors.checked and not checks.unitFramesDimPowerColors.enabled,
+	'Power-color dimming should default off alongside the disabled unit-frame appearance controls')
 for _, key in ipairs(unitKeys) do
 	assert(checks[key].enabled == false, 'Unit Frames child remains enabled with parent off: ' .. key)
 	assert(checks[key].checked == db[key], 'Unit Frames initial preference was lost: ' .. key)
@@ -145,6 +151,20 @@ assert(unitDisables == 1 and unitEnables == 2)
 for _, key in ipairs(unitKeys) do
 	assert(not checks[key].enabled and db[key] == true, 'Disabling Unit Frames reset a saved child choice')
 end
+assert(meterColorRefreshes == 0, 'Unrelated unit-frame edits refreshed Damage Meter colors')
+db.enableUnitFrames = true; panel._buiRefreshUnitFramesEnabledState()
+checks.unitFramesDimClassColors:SetChecked(true); checks.unitFramesDimClassColors.scripts.OnClick(checks.unitFramesDimClassColors)
+assert(db.unitFramesDimClassColors and meterColorRefreshes == 1, 'Dim Class Colors did not refresh existing Damage Meter rows')
+checks.unitFramesDimClassColors:SetChecked(false); checks.unitFramesDimClassColors.scripts.OnClick(checks.unitFramesDimClassColors)
+assert(db.unitFramesDimClassColors == false and meterColorRefreshes == 2)
+local beforePower, beforeMeter = unitEnables, meterColorRefreshes
+checks.unitFramesDimPowerColors:SetChecked(true); checks.unitFramesDimPowerColors.scripts.OnClick(checks.unitFramesDimPowerColors)
+assert(db.unitFramesDimPowerColors and unitEnables == beforePower + 1 and meterColorRefreshes == beforeMeter,
+	'Power-color toggle changed an unrelated feature or did not refresh unit frames')
+checks.unitFramesDimPowerColors:SetChecked(false); checks.unitFramesDimPowerColors.scripts.OnClick(checks.unitFramesDimPowerColors)
+assert(db.unitFramesDimPowerColors == false and meterColorRefreshes == beforeMeter)
+db.enableUnitFrames = false; panel._buiRefreshUnitFramesEnabledState()
+assert(not checks.unitFramesDimPowerColors.enabled)
 checks.cooldownManagerBloodlustLockout:SetChecked(false)
 checks.cooldownManagerBloodlustLockout.scripts.OnClick(checks.cooldownManagerBloodlustLockout)
 assert(db.cooldownManagerBloodlustLockout == false and calls.GeneralUtility == 2)

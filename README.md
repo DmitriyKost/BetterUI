@@ -69,8 +69,19 @@ power colors, vehicle/form changes, heal/absorb predictions, text, and Edit Mode
 position, opacity, and combat visibility.
 
 The styled health fill uses the player's class color. Power bars retain their
-native resource colors; disabling the skin restores the latest native health tint.
+native resource colors by default; disabling the skin restores native tints.
 Health and primary power use the same `Smooth.tga` fill as the unit-frame reskin.
+
+Rogue and Monk have an optional **Energy Color Gradient** checkbox in this section
+(off by default, saved per character). It applies whenever the displayed primary
+resource is Energy, including the bottom-aligned bar. The fixed linear palette is
+deep red `#9D2935` at 0%, terracotta `#BF573B` at 20%, burnt orange `#CE803C` at 35%,
+amber `#D9A13C` at 50%, muted gold `#E4CB36` at 65%, then Blizzard's native Energy
+color from 80–100%. Mana, Rage, Stagger and all other resource types are unchanged.
+Turning the option or primary-bar styling off restores native coloring.
+The curve is built once on first visible use; existing native power/mirror updates
+drive it, with no new polling, timers or frames. Hidden/disabled bars do not
+evaluate the curve.
 
 Primary and secondary bars share Blizzard's Edit Mode bar-width, power-height,
 and padding controls.
@@ -222,8 +233,12 @@ Instance checks run after entry, ready checks, talent changes and combat exit.
 Boss context is detected before combat from readable target/focus/boss names.
 When names are restricted or no boss is targeted, choose **Upcoming boss** in
 settings while inside the raid. That choice clears on leaving or ending an
-encounter. No boss identity is guessed from hidden information. All difficulty
-levels use the same rule.
+encounter. No boss identity is guessed from hidden information. Preparation and
+Talent reminders default to **Mythic/Mythic+ dungeons only**. Enable **Allow
+reminders outside Mythic dungeons** in Dungeon Preparation settings to use other
+difficulties and raid/world contexts where their existing rules apply. This
+account-wide setting does not restrict Rogue Poison or Encounter Poison reminders.
+Edit Mode previews remain available anywhere.
 
 The editor uses two visible icon lists: encounters on the left, talents or
 saved builds on the right. **Typing filters results immediately**; click a
@@ -1361,7 +1376,39 @@ cast bars retain their existing presentation.
 
 Names, levels, values, status labels, and attached cast names use white outlined text. Leader and combat indicators align within the bars' horizontal bounds, just above and below the content. When the Player frame's name and level are both hidden, its health readouts are vertically centered with symmetric left/right insets.
 
-Compact Party/Raid/Arena frames retain Blizzard's native health-color decisions. Their styling is queued after native setup and pauses during Edit Mode rebuilds; BetterUI does not override their native health-color update function.
+Compact Party/Raid/Arena frames retain Blizzard's native health-color decisions. Their styling is queued after native setup and pauses during Edit Mode rebuilds; BetterUI does not replace their native health-color update function.
+
+**Dim Native Health Colors** (formerly **Dim Class Colors**), under
+**Frames & Visuals → Unit Frames**, optionally scales class-colored health-fill
+RGB to **65%** on Player, Pet, Target, Focus, Target-of-Target, Focus-Target and party frames. It
+defaults off and uses the existing account-wide unit-frame appearance settings.
+Styled Damage Meter class-colored bar fills follow the same toggle and factor.
+Native fallback NPC health colors are also dimmed after palette inheritance fails;
+successfully inherited Platynator/BBP colors are never scaled again. Only readable
+RGB is multiplied; inaccessible components retain native rendering. Compact party
+player fills still require Blizzard's class-color result; native NPC fills retain
+their selected hue with the same cosmetic factor. Disabling restores native tint.
+PRD, text, cast bars, absorbs and borders are excluded. The existing saved toggle
+is retained across the rename.
+
+Friendly palette lookup follows the assigned friendly design. A name-only design
+with no health bar (such as the current **BUI Friendly**) supplies no health palette;
+the original Platynator → BBP → native fallback order still applies. BetterUI does
+not substitute the hostile design's palette or text colors for that missing bar.
+
+Alongside it, **Dim Power Colors** optionally applies the same **0.65 RGB** factor
+to existing Player, Pet, Target, Focus and party power-fill colors. It defaults off
+and preserves the original power-color resolver, override priority, alpha and
+selected-source routing. Only readable RGB is multiplied; restricted color
+components retain native rendering. Repeated updates do not compound the factor,
+and disabling restores the native tint. PRD, segmented resources, utility bars,
+cast bars, text and borders are excluded. It is independent of native health dimming.
+
+Other full-bright class-color uses remain in PRD health, CDM tracked bars explicitly
+set to **Class**, Performance labels, Friends/Social names and Monk Unity stack
+text. Native compact raid/arena health also keeps its previous scope.
+Resource-specific/custom segment colors are independent
+palettes, not raw Blizzard class colors.
 
 Optional portraitless styling for Blizzard's player, target, focus, target-of-target, focus-target, pet, party, boss, raid, and arena frames. Legacy frames use compact flat health and power bars while compact group frames retain their Blizzard-managed layout with matching textures, fonts, charcoal backgrounds, and four-pixel black borders. The Player frame's role icon is hidden. Legacy frames mirror Blizzard's damage-absorb fill with a pale blue overlay and a right-edge indicator for shields exceeding the available health-bar space, including at full health. Compact party/raid frames use matching flat blue shields, muted red heal absorbs, and small overflow indicators; Blizzard's debuff overlays render above character names. Attached Target, Focus, Boss, Pet, and Arena cast bars use the player cast bar's solid fill texture and color palette, minimalist chrome, and two-pixel borders. Non-interruptible casts render gray through Blizzard's secret-safe boolean color API. Unit binding, values, clicks, positioning, scaling, auras, and update timing remain Blizzard-owned; ornate heal-prediction artwork is suppressed on legacy frames.
 
@@ -1377,11 +1424,13 @@ instance-only restrictions. Player and own-pet class colors retain priority.
 
 This is original, read-only configuration interoperability. It does not invoke
 Platynator's private functions, inspect nameplate frames or add polling/hooks to
-their updates. Threat, quest, aura, execute and target-emphasis overrides are not
+their updates. Combat, threat, quest, aura, execute and target-emphasis overrides are not
 mirrored. Built-in designs without saved palette data or unavailable public unit
 metadata fall back to existing BBP/native rules. Compact Party/Raid colors remain
 native. Profile/color edits are read on the next native color refresh; retarget
 or reload to refresh an otherwise idle Target/Focus frame.
+An NPC being in combat with someone else does not replace its inherited neutral
+base color with an in-combat emphasis color; the adapter does not track engagement.
 
 The Pet frame's health fill uses **your player's class color**, independently
 of either nameplate addon's NPC/reaction palette. Pet power colors remain native.
@@ -1442,6 +1491,22 @@ casts stay gray, and confirmed interruptions retain their red finish. Friendly
 and player cast bars are unaffected. Readiness uses native Boolean color APIs,
 including restricted predicates; cooldown events repaint active bars without
 nameplate access, extra idle polling, or native action-button hooks.
+
+**Target/Focus interrupt-ready tick**, under `/bui → Frames & Visuals → Unit
+Frames → Cast bars`, adds a white marker at the point where your interrupt's
+cooldown ends during the enemy cast. The marker stays at that projected point as
+the cast progresses, mirrors direction for channels, and is clipped away if the
+cooldown ends after the cast. Ready interrupts and uninterruptible casts show no
+marker. Multiple learned interrupts can show separate markers; all disappear if
+any is ready. This account-wide option defaults on with Unit Frames styling and
+does not affect player, boss or pet cast bars. Native renderer geometry handles
+opaque durations without addon-side timestamp arithmetic.
+Readiness includes live expiration of a cached cooldown window, so a finished
+cooldown cannot leave the marker following the cast edge like a spark. Hidden
+fill/tick artwork uses unsnapped, immediate positioning. A single native bar maps
+the fixed ready timestamp within the cast's start/end timestamp range instead of
+adding two moving fill edges; readiness colors update during an active cast even
+without another cooldown event.
 
 ## Center-screen cross
 
@@ -1505,6 +1570,11 @@ controlled by Edit Mode. Latin and Cyrillic names use the same sizing rules;
 there are no alphabet-specific size boosts or per-name glyph measurements.
 
 Optional lightweight styling for every Blizzard Damage Meter window, including secondary meters and spell-detail windows. Bars use smooth textured class/source-color fills, exact-bounds charcoal row backgrounds, outlined text, and two-pixel black borders. Headers use the Objective Tracker's subtle charcoal-strip treatment, while the full-window background follows Blizzard Edit Mode's background setting. Blizzard Edit Mode continues to control default, bordered, and thin layouts; frame and bar sizes; spacing; opacity; number formats; icons; class colors; and visibility.
+
+When **Dim Native Health Colors** is enabled under Unit Frames, confirmed native
+class-colored Damage Meter fills use 65% RGB. Native creature, team/source and
+custom-color decisions keep priority; text and backgrounds are unaffected.
+Pooled entries restore their latest native color when dimming/styling is disabled.
 
 Secondary meter windows automatically inherit the primary Edit Mode frame's width and height when created and whenever the primary size changes. Their positions, tracked categories, sessions, lock state, and visibility remain independent.
 
@@ -2057,7 +2127,10 @@ are expected when all selected buffs meet the duration requirement. Saving an it
 required to activate a slot; selecting a matching buff alone is not enough.
 While a check is open,
 Player aura, inventory and enchant events update it; there is no repeating
-timer. A ready check can open the row outside dungeons, including in raids.
+timer. By default these checks appear only in Mythic/Mythic+ dungeons. With
+**Allow reminders outside Mythic dungeons** enabled, a ready check can also open
+the row outside dungeons, including in raids. Poison reminders are exempt from
+this shared Preparation/Talent difficulty setting.
 Leaving an instance, starting a key or clicking **X** ends the current check.
 
 Applied buffs meeting the duration requirement hide their reminder. Missing buffs show **!**; **0** means the

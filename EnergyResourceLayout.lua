@@ -45,9 +45,20 @@ local function RestoreEnergy()
 end
 local bound = setmetatable({}, { __mode = "k" })
 local visibilityUpdates = setmetatable({}, { __mode = "k" })
+local colorR, colorG, colorB, colorA
+local function SyncColor(bar)
+	local r, g, b, a
+	if NS.GetPRDNativePowerColor then r, g, b, a = NS.GetPRDNativePowerColor(bar)
+	else r, g, b, a = bar:GetStatusBarColor() end
+	local pr, pg, pb, pa = Public(r), Public(g), Public(b), Public(a)
+	if pr ~= nil and pg ~= nil and pb ~= nil and pa ~= nil and pr == colorR and pg == colorG and pb == colorB and pa == colorA then return false end
+	mirror:SetStatusBarColor(r, g, b, a)
+	colorR, colorG, colorB, colorA = pr, pg, pb, pa
+	return true
+end
 local function SyncValues(bar)
 	mirror:SetMinMaxValues(bar:GetMinMaxValues()); mirror:SetValue(bar:GetValue())
-	mirror:SetStatusBarColor(bar:GetStatusBarColor())
+	local colorChanged = SyncColor(bar)
 	for _, key in ipairs({ "TextString", "LeftText", "RightText" }) do
 		local text = bar[key]
 		if text and mirroredText[text] then
@@ -55,6 +66,7 @@ local function SyncValues(bar)
 			if visibilityUpdates[text] then visibilityUpdates[text]() end
 		end
 	end
+	return colorChanged
 end
 local function UpdateEnergy()
 	local visible = IsResourceMirrorVisible()
@@ -69,8 +81,9 @@ local function UpdateEnergy()
 		local bar = _G.PersonalResourceDisplayFrame.PowerBar
 		if mirror and source == bar and bound[bar] then
 			if nativeAlpha == nil then nativeAlpha = Public(bar:GetAlpha()) or 1 end
-			SyncValues(bar)
+			local colorChanged = SyncValues(bar)
 			mirror:SetAlpha(1)
+			if NS.ApplyPRDEnergyGradient then NS.ApplyPRDEnergyGradient(mirror, colorChanged, true) end
 			suppressing = true; bar:SetAlpha(0); suppressing = nil
 		end
 		return
@@ -102,7 +115,13 @@ local function UpdateEnergy()
 		bound[bar] = true
 		for _, method in ipairs({ "SetValue", "SetMinMaxValues", "SetStatusBarColor" }) do
 			hooksecurefunc(bar, method, function(_, ...)
-				if source == bar and nativeAlpha ~= nil then mirror[method](mirror, ...) end
+				if source == bar and nativeAlpha ~= nil then
+					mirror[method](mirror, ...)
+					if method == "SetStatusBarColor" then
+						local r, g, b, a = ...; colorR, colorG, colorB, colorA = Public(r), Public(g), Public(b), Public(a) or 1
+					end
+					if method ~= "SetMinMaxValues" and NS.ApplyPRDEnergyGradient then NS.ApplyPRDEnergyGradient(mirror, method == "SetStatusBarColor", method == "SetValue") end
+				end
 			end)
 		end
 		hooksecurefunc(bar, "SetAlpha", function(_, alpha)
@@ -133,8 +152,6 @@ local function UpdateEnergy()
 		mirror:SetSize(monkLayout.width, monkLayout.powerHeight)
 		mirror:SetPoint("BOTTOM", monkLayout.host, "BOTTOM", 0, 0)
 	else mirror:SetPoint("TOP", points or prd, "BOTTOM", 0, -4) end
-	mirror:SetMinMaxValues(bar:GetMinMaxValues()); mirror:SetValue(bar:GetValue())
-	mirror:SetStatusBarColor(bar:GetStatusBarColor())
 	for _, key in ipairs({ "TextString", "LeftText", "RightText" }) do
 		local text = bar[key]
 		if text and not (text.IsForbidden and text:IsForbidden()) and not mirroredText[text] then
@@ -178,10 +195,11 @@ local function UpdateEnergy()
 		end
 	end
 	if NS.StylePersonalResourceLabels then NS.StylePersonalResourceLabels(mirror, "power") end
-	SyncValues(bar)
+	local colorChanged = SyncValues(bar)
 	Feature.energyBar, Feature.powerBar = mirror, mirror
 	if not visible then RestoreEnergy(); return end
 	mirror:SetAlpha(1); mirror:Show()
+	if NS.ApplyPRDEnergyGradient then NS.ApplyPRDEnergyGradient(mirror, colorChanged, true) end
 	suppressing = true; bar:SetAlpha(0); suppressing = nil
 end
 function Feature:RefreshText()

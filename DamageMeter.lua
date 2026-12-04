@@ -25,6 +25,7 @@ local entryNameOwners = setmetatable({}, { __mode = "k" })
 local entryNameStates = setmetatable({}, { __mode = "k" })
 local ownerNameMaps = setmetatable({}, { __mode = "k" })
 local entryNameTooltipHooks = setmetatable({}, { __mode = "k" })
+local entryClassColorHooks = setmetatable({}, { __mode = "k" })
 local ownerHooked = false
 local syncingWindowSizes = false
 local sizedFontFamilies = setmetatable({}, { __mode = "k" })
@@ -539,6 +540,53 @@ local function UpdateEntryName(entry, syncScale, nativeNameUpdated)
 	RenderEntryName(entry, map, shortName, fullName, index, deathRecapID, syncScale, nativeNameUpdated)
 end
 
+local function PublicClassColorValue(value)
+	if not (issecretvalue and issecretvalue(value)) then return value end
+end
+local function RestoreEntryClassDim(entry, state)
+	if not state.classDimmed then return end
+	local texture = entry.StatusBar and entry.StatusBar:GetStatusBarTexture()
+	if texture ~= state.classDimTexture then
+		state.classDimTexture:SetVertexColor(state.classNativeR, state.classNativeG, state.classNativeB, state.classNativeA)
+	else
+		-- Native pools cache their chosen ColorMixin and may skip a redundant
+		-- setter on reuse. Restore the CURRENT chosen color, not the first class.
+		local color = PublicClassColorValue(entry.statusBarColor)
+		if type(color) == "table" then
+			local r, g, b = color.r, color.g, color.b
+			if type(r) ~= "nil" and type(g) ~= "nil" and type(b) ~= "nil" then
+				local _, _, _, alpha = texture:GetVertexColor()
+				texture:SetVertexColor(r, g, b, alpha)
+			end
+		end
+	end
+	state.classDimmed = false
+end
+local function ApplyEntryClassDim(entry, state)
+	local texture = entry.StatusBar and entry.StatusBar:GetStatusBarTexture()
+	if state.classDimmed and texture ~= state.classDimTexture then RestoreEntryClassDim(entry, state) end
+	if not Feature._enabled or (NS.DB or _G.BetterUIDB or {}).unitFramesDimClassColors ~= true
+		or PublicClassColorValue(entry.isClassColorDesired) ~= true
+		or type(entry.IsCreature) ~= "function" or PublicClassColorValue(entry:IsCreature()) ~= false then
+		RestoreEntryClassDim(entry, state); return
+	end
+	local token = PublicClassColorValue(entry.classFilename)
+	if issecretvalue and issecretvalue(entry.classFilename) then RestoreEntryClassDim(entry, state); return end
+	if token == nil or token == false then token = PublicClassColorValue(entry.unitClassFilename) end
+	local color = PublicClassColorValue(entry.statusBarColor)
+	-- Observe native selection, including source/creature/custom-color priority.
+	-- Never call GetDesiredBarColor from addon execution or write its cache field.
+	if not texture or type(token) ~= "string" or not RAID_CLASS_COLORS or type(color) ~= "table" or color ~= RAID_CLASS_COLORS[token] then
+		RestoreEntryClassDim(entry, state); return
+	end
+	local r, g, b = PublicClassColorValue(color.r), PublicClassColorValue(color.g), PublicClassColorValue(color.b)
+	if type(r) ~= "number" or type(g) ~= "number" or type(b) ~= "number" then RestoreEntryClassDim(entry, state); return end
+	if state.classDimmed and state.classDimColor == color and state.classNativeR == r and state.classNativeG == g and state.classNativeB == b then return end
+	local _, _, _, alpha = texture:GetVertexColor()
+	state.classDimTexture, state.classNativeR, state.classNativeG, state.classNativeB, state.classNativeA = texture, r, g, b, alpha
+	state.classDimColor = color
+	state.classDimmed = true; texture:SetVertexColor(r * .65, g * .65, b * .65, alpha)
+end
 local function StyleEntry(entry, refreshNativeStyle)
 	if not Feature._enabled or not entry or not entry.StatusBar then
 		return
@@ -554,6 +602,7 @@ local function StyleEntry(entry, refreshNativeStyle)
 	EnsureEntryNameTooltip(entry)
 	local fill = bar:GetStatusBarTexture()
 	SetSmoothAsset(fill)
+	ApplyEntryClassDim(entry, state)
 	if fill.SetSnapToPixelGrid then
 		fill:SetSnapToPixelGrid(false)
 	end
@@ -588,8 +637,8 @@ local function RestoreEntry(entry, state)
 	end
 	local bar = entry.StatusBar
 	local fill = bar:GetStatusBarTexture()
-	-- BetterUI never changes the native tint; pooled rows may have a different
-	-- class/source color now than when this visual snapshot was first captured.
+	RestoreEntryClassDim(entry, state)
+	-- Pooled rows may have a different class/source color now than at capture.
 	RestoreTextureAsset(fill, state.fill)
 	if state.fillSnapToPixelGrid ~= nil and fill.SetSnapToPixelGrid then
 		fill:SetSnapToPixelGrid(state.fillSnapToPixelGrid)
@@ -616,6 +665,14 @@ local function RestoreEntry(entry, state)
 end
 
 local function HookEntry(entry)
+	if entry and type(entry.UpdateStatusBarColor) == "function" and not entryClassColorHooks[entry]
+		and (NS.DB or _G.BetterUIDB or {}).unitFramesDimClassColors == true then
+		entryClassColorHooks[entry] = true
+		hooksecurefunc(entry, "UpdateStatusBarColor", function(frame)
+			local state = entryStates[frame]
+			if Feature._enabled and state then ApplyEntryClassDim(frame, state) end
+		end)
+	end
 	if not entry or hookedEntries[entry] then
 		return
 	end
@@ -1129,6 +1186,11 @@ function Feature:Disable()
 	-- made while the feature was disabled.
 	entryStates = setmetatable({}, { __mode = "k" })
 	windowStates = setmetatable({}, { __mode = "k" })
+end
+
+function Feature:RefreshClassColors()
+	if not self._enabled then return end
+	for entry, state in pairs(entryStates) do HookEntry(entry); ApplyEntryClassDim(entry, state) end
 end
 
 eventFrame:RegisterEvent("ADDON_LOADED")

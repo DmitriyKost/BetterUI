@@ -392,6 +392,14 @@ local function Refresh()
 		frame:UnregisterAllEvents()
 		return
 	end
+	if not NS.ReminderStyle.AllowsDifficulty() then
+		CancelDurationTimer(); Feature._checkResult = "Reminders are limited to Mythic dungeons. Enable other difficulties in Dungeon Preparation settings."
+		if root then
+			if Feature._driver then UnregisterStateDriver(root, "visibility"); Feature._driver = false end
+			root:Hide()
+		end
+		return
+	end
 	EnsureRoot()
 	if Feature._pendingPosition then Feature._pendingPosition = nil; RestorePosition() end
 	if not Feature._driver then RegisterStateDriver(root, "visibility", "[combat] hide; show"); Feature._driver = true end

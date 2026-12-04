@@ -1,5 +1,6 @@
 -- Presentation-only styling for native PRD bars. Blizzard retains all values,
--- colors, predictions, visibility, geometry, and unit/vehicle processing.
+-- predictions, visibility, geometry, and unit/vehicle processing. Optional Energy
+-- tint affects only the visible primary fill texture, never native power state.
 local _, NS = ...
 NS.Features = NS.Features or {}
 local Feature = {}
@@ -13,10 +14,82 @@ local hookedPRDs = setmetatable({}, { __mode = "k" })
 local queued, pending, retry = false, false, nil
 local requestedComponents
 local Apply, UpdateBalanceFormSuppression
+local energyCurve, energyGradientEnabled
+local energyStates = setmetatable({}, { __mode = "k" })
+local energyHooked = setmetatable({}, { __mode = "k" })
 
 local function Public(value)
 	if issecretvalue and issecretvalue(value) then return nil end
 	return value
+end
+
+local function RestoreEnergyTint(state, nativeUpdated)
+	if not state or not state.applied then return end
+	if not nativeUpdated then state.texture:SetVertexColor(state.nativeR, state.nativeG, state.nativeB, state.nativeA) end
+	state.applied = false
+end
+local function EnergyCurve()
+	if energyCurve then return energyCurve end
+	local native = PowerBarColor.ENERGY
+	energyCurve = C_CurveUtil.CreateColorCurve()
+	energyCurve:SetType(Enum.LuaCurveType.Linear)
+	energyCurve:AddPoint(0, CreateColor(157 / 255, 41 / 255, 53 / 255))
+	energyCurve:AddPoint(.20, CreateColor(191 / 255, 87 / 255, 59 / 255))
+	energyCurve:AddPoint(.35, CreateColor(206 / 255, 128 / 255, 60 / 255))
+	energyCurve:AddPoint(.50, CreateColor(217 / 255, 161 / 255, 60 / 255))
+	energyCurve:AddPoint(.65, CreateColor(228 / 255, 203 / 255, 54 / 255))
+	energyCurve:AddPoint(.80, CreateColor(native.r, native.g, native.b))
+	energyCurve:AddPoint(1, CreateColor(native.r, native.g, native.b))
+	return energyCurve
+end
+-- Shared by the native fill and the existing bottom-row mirror update paths.
+-- No new event listener, polling, synchronization pass or hot-path Lua table.
+function NS.ApplyPRDEnergyGradient(bar, nativeUpdated, powerUpdated)
+	if not energyGradientEnabled then return end
+	local state = energyStates[bar]
+	local alpha = Public(bar:GetEffectiveAlpha())
+	if Public(UnitPowerType("player")) ~= 3 or Public(bar:IsVisible()) ~= true or alpha == nil or alpha <= 0 then
+		RestoreEnergyTint(state, nativeUpdated); return
+	end
+	local texture = bar:GetStatusBarTexture(); if not texture then return end
+	if not state then state = {}; energyStates[bar] = state end
+	if state.texture ~= texture then RestoreEnergyTint(state); state.texture = texture end
+	if state.applied and not nativeUpdated and not powerUpdated then return end
+	if not state.applied or nativeUpdated then state.nativeR, state.nativeG, state.nativeB, state.nativeA = texture:GetVertexColor() end
+	-- Curve accessors cannot accept secret inputs from addon-tainted execution.
+	-- UnitPowerPercent evaluates the curve internally before returning the color.
+	local color = UnitPowerPercent("player", 3, false, EnergyCurve())
+	local r, g, b, a = color:GetRGBA()
+	local pr, pg, pb, pa = Public(r), Public(g), Public(b), Public(a)
+	if state.applied and not nativeUpdated and pr ~= nil and pg ~= nil and pb ~= nil and pa ~= nil
+		and pr == state.r and pg == state.g and pb == state.b and pa == state.a then return end
+	texture:SetVertexColor(r, g, b, a)
+	state.applied, state.r, state.g, state.b, state.a = true, pr, pg, pb, pa
+end
+-- Initial/reopen synchronization must copy native color, not an already-tinted
+-- source texture. Native SetStatusBarColor hooks still forward original arguments.
+function NS.GetPRDNativePowerColor(bar)
+	local state = energyStates[bar]
+	if state and state.applied then return state.nativeR, state.nativeG, state.nativeB, state.nativeA end
+	return bar:GetStatusBarColor()
+end
+local function ConfigureEnergyGradient()
+	local db = NS.DB or _G.BetterUIDB or {}
+	local requested = Feature._enabled and db.personalResourcePower ~= false and db.personalResourceEnergyGradient == true
+	if requested then
+		local class = UnitClassBase("player")
+		requested = class == "ROGUE" or class == "MONK"
+	end
+	energyGradientEnabled = requested and true or false
+	if not energyGradientEnabled then for _, state in pairs(energyStates) do RestoreEnergyTint(state) end end
+end
+local function HookEnergyPower(prd)
+	if energyGradientEnabled and prd and not energyHooked[prd] and type(prd.UpdatePower) == "function" then
+		energyHooked[prd] = true
+		hooksecurefunc(prd, "UpdatePower", function()
+			if energyGradientEnabled then NS.ApplyPRDEnergyGradient(prd.PowerBar, false, true) end
+		end)
+	end
 end
 
 local labelFonts = {}
@@ -206,9 +279,11 @@ local function Flatten(bar, state)
 		texture:SetTexCoord(0, 1, 0, 1)
 	end
 	TintHealth(bar, state)
+	if state.energyPower then NS.ApplyPRDEnergyGradient(bar) end
 end
 
 local function RestoreBar(bar, state)
+	RestoreEnergyTint(energyStates[bar])
 	SetBarSuppressed(bar, state, false)
 	state.active = false
 	state.chrome:Hide()
@@ -264,10 +339,12 @@ local function StyleBar(bar, kind, suppressed)
 			Flatten(bar, state)
 		end)
 		hooksecurefunc(bar, "SetStatusBarColor", function()
-			if not state.active or not state.classColored then return end
-			local texture = bar:GetStatusBarTexture()
-			if texture then state.nativeColor = { texture:GetVertexColor() } end
-			TintHealth(bar, state)
+			if not state.active then return end
+			if state.classColored then
+				local texture = bar:GetStatusBarTexture()
+				if texture then state.nativeColor = { texture:GetVertexColor() } end
+				TintHealth(bar, state)
+			elseif state.energyPower and energyGradientEnabled then NS.ApplyPRDEnergyGradient(bar, true) end
 		end)
 		hooksecurefunc(bar, "SetAlpha", function(_, alpha)
 			if not state.active or not state.suppressed or state.settingAlpha then return end
@@ -295,6 +372,7 @@ local function StyleBar(bar, kind, suppressed)
 		state.settingEffect = true; effect:SetAlpha(0); state.settingEffect = nil
 	end
 	state.classColored = kind == "health"
+	state.energyPower = kind == "power"
 	state.smoothFill = kind == "health" or kind == "power"
 	SetBarSuppressed(bar, state, suppressed == true)
 	-- Only the stock anonymous background is suppressed. Prediction/absorb
@@ -407,6 +485,7 @@ local function StartRetry()
 end
 
 Apply = function()
+	ConfigureEnergyGradient()
 	if InCombatLockdown() then pending = true; return end
 	pending = false
 	local prd = _G.PersonalResourceDisplayFrame
@@ -443,6 +522,7 @@ Apply = function()
 	end
 	local wanted = {}
 	if Feature._enabled and prd then
+		HookEnergyPower(prd)
 		if required.health and prd.HealthBarsContainer then wanted[prd.HealthBarsContainer.healthBar] = "health" end
 		if required.power and prd.PowerBar then wanted[prd.PowerBar] = "power" end
 		local stagger = NS.Features.StaggerBar
@@ -470,6 +550,16 @@ Apply = function()
 end
 
 function Feature:IsEnabled() return self._enabled == true end
+function Feature:RefreshEnergyGradient()
+	ConfigureEnergyGradient()
+	if energyGradientEnabled then
+		local prd = _G.PersonalResourceDisplayFrame
+		HookEnergyPower(prd)
+		if prd and prd.PowerBar then NS.ApplyPRDEnergyGradient(prd.PowerBar) end
+		local layout = NS.Features.EnergyResourceLayout
+		if layout and layout.powerBar then NS.ApplyPRDEnergyGradient(layout.powerBar) end
+	end
+end
 function Feature:RequestBlizzardComponents(key)
 	if not self._enabled then return end
 	local db = _G.BetterUIDB or NS.DB or {}
