@@ -2755,7 +2755,7 @@ local function BuildPanelUI(panel)
 		local manage = CreateFrame("Button", nil, content, "UIPanelButtonTemplate")
 		manage:SetPoint("TOPLEFT", 16, -42); manage:SetSize(260, 28); manage:SetText("Manage tracked-buff groups")
 		manage:SetScript("OnClick", function() feature:OpenManager() end)
-		ResourceNote(content, "Add independent groups, select icons or bars, and configure each buff's active/stack glow, color and pulse. Move/resize groups in Esc > Edit Mode. Time-remaining conditions are deferred.", -82, 64)
+		ResourceNote(content, "Add independent groups, select icons or bars, and configure each buff's active/stack glow, color and pulse. Move/resize groups in Esc > Edit Mode.", -82, 64)
 		section:SetContentHeight(156)
 	end
 

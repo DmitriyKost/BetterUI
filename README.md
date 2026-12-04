@@ -1467,6 +1467,9 @@ separate view. The nearest events stay there as they cross the normal 15-second
 boundary; completing/canceling one promotes the next event. Native Bars view is
 required; enable long countdowns to populate the original long-range queue.
 This option requires Boss Abilities styling and defaults off.
+The original upcoming-section divider is suppressed while the split is enabled.
+Finishing native warnings retain their presentation mask through outro/pool
+cleanup; native timer identity, layout and animation lifecycle stay Blizzard-owned.
 
 Move **BetterUI Upcoming Boss Abilities** in Blizzard Edit Mode. Its popup offers
 row count, bar width/height and text size, with Apply/Discard, Reset, and Advanced
@@ -1689,7 +1692,7 @@ and optional pulsing. Format, glow condition and color use named selection menus
 appearance and stack thresholds use sliders. Only empty groups can be removed.
 In bar mode the glow surrounds the buff icon. Countdown,
 stacks, presence, compact layout and glow gates are rendered natively; BetterUI
-does not inspect restricted aura values. Time-remaining glow rules are deferred.
+does not inspect restricted aura values.
 Countdown text uses compact numeric formatting for both formats: tenths below
 ten seconds (`5.0`, `4.9`), whole seconds above that, then minute/hour/day labels.
 Seconds have no `s` suffix.

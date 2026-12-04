@@ -7,6 +7,8 @@ local driver = CreateFrame("Frame")
 local host, rows, queued, generation = nil, {}, false, 0
 local layoutKey
 local masks = setmetatable({}, { __mode = "k" })
+local dividers = setmetatable({}, { __mode = "k" })
+local viewDeactivated = false
 local fonts = {}
 local events = { "ENCOUNTER_TIMELINE_EVENT_ADDED", "ENCOUNTER_TIMELINE_EVENT_REMOVED",
 	"ENCOUNTER_TIMELINE_EVENT_STATE_CHANGED", "ENCOUNTER_TIMELINE_EVENT_TRACK_CHANGED",
@@ -62,6 +64,30 @@ local function SetMasked(region, hidden)
 end
 local function RestoreNative()
 	for region in pairs(masks) do SetMasked(region, false) end
+end
+local function MaskDivider(region, hidden)
+	if not region or region.IsForbidden and region:IsForbidden() then return end
+	local state = dividers[region]
+	if not state then
+		if not hidden then return end
+		state = { shown = region:IsShown() }; dividers[region] = state
+		local function Requested(shown)
+			if not state.hidden or state.setting then return end
+			state.shown = shown
+			state.setting = true; region:Hide(); state.setting = false
+		end
+		hooksecurefunc(region, "Show", function() Requested(true) end)
+		hooksecurefunc(region, "SetShown", function(_, shown) if type(Public(shown)) == "boolean" then Requested(shown) end end)
+		hooksecurefunc(region, "Hide", function() if state.hidden and not state.setting then state.shown = false end end)
+		-- AnimateHide may return early because our cosmetic Hide already hid
+		-- the line. Still remember the native intent for eventual restoration.
+		if region.AnimateHide then hooksecurefunc(region, "AnimateHide", function() Requested(false) end) end
+	end
+	if state.hidden == hidden then return end
+	if hidden then state.shown = region:IsShown() end
+	state.hidden, state.setting = hidden, true
+	region:SetShown(not hidden and state.shown)
+	state.setting = false
 end
 local function ClearRows()
 	for _, row in ipairs(rows) do
@@ -159,6 +185,10 @@ end
 function Feature:Refresh()
 	if not self._enabled or not Create() then return end
 	Layout(); ClearRows()
+	local view = View()
+	-- Hide only the cosmetic Line, never its view or native layout lifecycle.
+	-- Neither frame nor vertex alpha reliably suppresses its animated output.
+	MaskDivider(view and view.TrackDivider, true)
 	local count = Count()
 	if Editing() then
 		RestoreNative()
@@ -170,9 +200,8 @@ function Feature:Refresh()
 		end
 		host:Show(); return
 	end
-	local view = View()
-	if not Available() or not C_EncounterTimeline.IsFeatureEnabled() or not view or not view:IsShown() then
-		RestoreNative(); host:Hide(); return
+	if viewDeactivated or not Available() or not C_EncounterTimeline.IsFeatureEnabled() or not view or not view:IsShown() then
+		host:Hide(); return
 	end
 	local ids = C_EncounterTimeline.GetSortedEventList(nil, nil, true, true)
 	local long, selected, used = {}, {}, 0
@@ -196,10 +225,12 @@ function Feature:Refresh()
 	for frame in view:EnumerateEventFrames() do
 		if not (frame.IsForbidden and frame:IsForbidden()) then
 			local id = Public(frame:GetEventID())
-			SetMasked(frame, used > 0 and (selected[id] == true or long[id] == false))
+			-- Terminal/removed events disappear from the API list before their
+			-- native outro frames disappear. Keep that identity's existing mask
+			-- until reuse; never reveal it merely because the live list emptied.
+			if long[id] ~= nil then SetMasked(frame, used > 0 and (selected[id] == true or long[id] == false)) end
 		end
 	end
-	SetMasked(view.TrackDivider, used > 0)
 	host:SetShown(used > 0)
 	if used > 0 then
 		host:SetScript("OnUpdate", function()
@@ -215,11 +246,18 @@ local function Queue()
 end
 function Feature:Enable()
 	if not self._enabled then
-		self._enabled = true
+		self._enabled = true; viewDeactivated = false
 		for _, event in ipairs(events) do driver:RegisterEvent(event) end
-		EventRegistry:RegisterCallback("EncounterTimeline.OnEventFrameAcquired", Queue, self)
+		EventRegistry:RegisterCallback("EncounterTimeline.OnEventFrameAcquired", function(_, view)
+			if view ~= View() then return end
+			-- Initialization is complete, but the native intro has not played.
+			-- Reclassify pooled identities synchronously before they can show.
+			self:Refresh(); Queue()
+		end, self)
 		EventRegistry:RegisterCallback("EncounterTimeline.OnViewSizeChanged", Queue, self)
-		EventRegistry:RegisterCallback("EncounterTimeline.OnEventFrameReleased", function(_, _, frame) SetMasked(frame, false); Queue() end, self)
+		-- The release callback runs BEFORE pool Reset/Hide. Leave masks intact
+		-- through that interval; acquisition owns their next identity decision.
+		EventRegistry:RegisterCallback("EncounterTimeline.OnEventFrameReleased", function(_, view) if view == View() then Queue() end end, self)
 	end
 	self:Refresh()
 end
@@ -230,13 +268,24 @@ function Feature:Disable()
 	EventRegistry:UnregisterCallback("EncounterTimeline.OnEventFrameReleased", self)
 	EventRegistry:UnregisterCallback("EncounterTimeline.OnViewSizeChanged", self)
 	RestoreNative(); ClearRows(); if host then host:Hide() end
+	for region in pairs(dividers) do MaskDivider(region, false) end
 end
 function Feature:RefreshSettings()
 	layoutKey = nil
 	if DB().enableBossAbilities and DB().bossAbilitiesSeparateUpcoming then self:Enable() else self:Disable() end
 	if NS.AddonEditMode then NS.AddonEditMode:RefreshEntries() end
 end
-driver:SetScript("OnEvent", function(_, event)
-	if event == "ENCOUNTER_TIMELINE_VIEW_DEACTIVATED" then RestoreNative(); ClearRows(); if host then host:Hide() end end
+driver:SetScript("OnEvent", function(_, event, viewType)
+	if event == "ENCOUNTER_TIMELINE_VIEW_DEACTIVATED" or event == "ENCOUNTER_TIMELINE_VIEW_ACTIVATED" then
+		local view = View()
+		if viewType and view and view.GetViewType and Public(viewType) ~= Public(view:GetViewType()) then return end
+		viewDeactivated = event == "ENCOUNTER_TIMELINE_VIEW_DEACTIVATED"
+		if viewDeactivated then
+			generation = generation + 1; queued = false
+			ClearRows(); if host then host:Hide() end
+			return
+		end
+	end
+	if event == "ENCOUNTER_TIMELINE_EVENT_REMOVED" or event == "ENCOUNTER_TIMELINE_EVENT_STATE_CHANGED" then Feature:Refresh() end
 	Queue()
 end)

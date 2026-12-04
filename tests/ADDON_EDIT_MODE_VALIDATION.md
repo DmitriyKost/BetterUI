@@ -17,6 +17,9 @@ still need live confirmation.
 
 ### Independent Tracked Buffs (new; pending live validation)
 
+Expiration-based glow conditions were explicitly abandoned by the author; they
+are no longer a deferred feature plan. Active/minimum-stack conditions remain.
+
 Latest author feedback: alignment/group behavior works in a limited live check,
 but was explicitly not thoroughly tested. Author approved the local commit and
 plans further testing later. The broader combat/rendering and mode/format matrix
@@ -190,6 +193,33 @@ nested-window ordering and disabled-grid edge case were not separately reconfirm
       The fixture covers restoration on close/exit/combat and a disabled grid.
 
 ### Upcoming Boss Abilities (new; pending live confirmation)
+
+Author reported warning flashes between the original and separate frames on boss
+kill, and requested removal of the old upcoming divider. Installed/source build
+12.1.7.71263 (`7e9910727`) confirms terminal event frames stay alive for outro
+animations after leaving the live sorted API list, and release callbacks precede
+pool Reset/Hide. Masks now persist through those intervals; acquisition reclassifies
+frames synchronously before their intro. Removal/state changes refresh addon rows
+synchronously, and view deactivation invalidates queued refreshes until activation.
+This changes presentation only, without invoking native layout or animation methods.
+
+The divider's native show animation can commit final frame alpha without passing
+through a Lua SetAlpha hook. The first vertex-alpha attempt also failed live: the
+author confirmed the thin gray line remained visible. That attempt was replaced
+with direct cosmetic Line hiding and Show/SetShown observations; native AnimateHide
+intent is remembered even if it returns early on an already-suppressed line.
+Native color, layout and animation lifecycle remain untouched. Disable restores
+the latest requested visibility rather than force-showing a natively hidden line.
+
+The strengthened fixture checks actual shown state against Show/SetShown/animation
+alpha requests and visibility restoration, plus detached outro frames,
+release-before-hide, pooled acquisition, stale deactivation queues, reactivation
+and empty-list boss-kill cleanup. These pass; actual encounter cleanup and the
+revised direct-hide approach remain pending live confirmation.
+
+Latest author feedback confirms the gray divider is now hidden correctly and
+approves the fix commit. Boss-kill cross-frame flash cleanup was not separately
+reconfirmed; the encounter-cleanup validation gap remains open.
 
 - [ ] Enable Boss Abilities styling and Separate upcoming abilities; native
       Boss Abilities must be in Bars view; enable Long countdowns for the

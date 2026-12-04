@@ -59,7 +59,7 @@
 - Independent Tracked Buffs: multiple player-buff icon/bar groups, native duration
   and stack rendering, per-buff active/minimum-stack glow with color presets and
   pulse, a dedicated manager, and shared Edit Mode placement/handoff. Per-character
-  configuration; time-remaining conditions are deferred.
+  configuration.
 - Configurable Custom Utility groups with per-specialization entries, native
   pings, equipment-slot tracking and a drag-and-drop arrangement editor.
 - Independent compact-party defensive/offensive aura displays, audited class
@@ -103,6 +103,10 @@
 - Shared resource layout and text appearance participate in profile copying.
 
 ### Fixes and removals
+- Boss upcoming split preserves native outro/pool masks through encounter cleanup,
+  synchronously reclassifies acquired frames and prevents stale queued refreshes
+  after view deactivation. The obsolete native upcoming divider stays suppressed
+  through its own fade animations while the split is enabled.
 - Tracked Buffs now uses the Custom Utility manager's icon boards, scrolling
   inspector/picker, sliders and named menus, with drag reorder/cross-group moves.
   Its catalogue no longer queries the settings-only HiddenPassive category.
