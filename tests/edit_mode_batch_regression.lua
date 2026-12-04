@@ -33,6 +33,11 @@ function custom:SetGroupPosition(key, x, y) ns.DB.customUtilityGroups[key].posit
 function custom:SaveGroupPosition(key) self:SetGroupPosition(key, 20, 30) end
 function custom:ResetPosition(key) ns.DB.customUtilityGroups[key].position = nil end
 function custom:ClearEditModePreview() end
+function custom:OpenEditor(key)
+ self.openedGroup = key
+ self.window = self.window or Object(ui)
+ self.window:Show(); editor:AdvancedWindowShown(self.window)
+end
 -- Use actual appearance capture/restore methods, retaining tracking definitions.
 local f = assert(io.open(root .. 'CustomUtility.lua')); local source = f:read('*a'); f:close()
 local a = assert(source:find('function Feature:CaptureGroupAppearance(key)', 1, true))
@@ -46,11 +51,18 @@ editor:Enter()
 assert(editor:IsEditing('skyriding') and editor:IsEditing('pullCountdown'))
 local left, right = editor.entries['customUtility:left'], editor.entries['customUtility:right']
 assert(left and right and left ~= right and left.frame ~= right.frame and editor:IsEditing(left.id))
+editor:Select(right); editor:OpenAdvanced(right)
+assert(custom.openedGroup == 'right' and editor.advanced and not editor.selectionRoot.shown and nativeGrid.alpha == 0,
+ 'Group Advanced did not open its manager under shared selection/grid suppression')
+ns.DB.customUtilityGroups.right.size = 49
+custom.window:Hide(); editor:AdvancedWindowHidden(custom.window)
+assert(not editor.advanced and right.panel.shown and editor.selectionRoot.shown and nativeGrid.alpha == .6)
+editor:Cancel(); assert(ns.DB.customUtilityGroups.right.size == 49, 'Manager appearance edits were treated as an unapplied draft')
 editor:Change(left, left.controls[1], 60)
 left.setPosition(100, -80); ns.DB.customUtilityGroups.left.entries[2] = { id = 99 }
 editor:Cancel()
 assert(ns.DB.customUtilityGroups.left.size == nil and ns.DB.customUtilityGroups.left.position == nil)
-assert(ns.DB.customUtilityGroups.left.entries[2].id == 99 and ns.DB.customUtilityGroups.right.size == nil)
+assert(ns.DB.customUtilityGroups.left.entries[2].id == 99 and ns.DB.customUtilityGroups.right.size == 49)
 custom.order = { 'right', 'left' }; ns.SyncCustomUtilityEditMode()
 assert(editor.entries['customUtility:left'] == left and left.label:find('Group 2', 1, true))
 custom.order[3] = 'group3'; ns.DB.customUtilityGroups.group3 = { entries = {} }; custom:Apply()

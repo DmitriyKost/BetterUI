@@ -279,15 +279,19 @@ assert(nativeSelection.alpha == 0 and not nativeSelection.mouse and not editor.s
 for _, callback in ipairs(callbacks['BetterUI.SettingsClosed']) do callback[1](callback[2]) end
 editor:Leave(); assert(ns.DB.perfFontSizes.fps == 27, 'Native Edit Mode exit reverted advanced settings')
 editor:Enter(); editor:Select(entry); editor:OpenAdvanced(entry); ns.DB.perfFontSizes.fps = 29
+local exitedWindow = Object(ui); editor:AdvancedWindowShown(exitedWindow)
 editor:Leave(); assert(ns.DB.perfFontSizes.fps == 29)
 assert(nativeSelection.alpha == .7 and nativeSelection.mouse, 'Editor exit left native outline presentation suppressed')
 assert(nativeGrid.alpha == .6, 'Editor exit retained Advanced grid suppression')
 for _, callback in ipairs(callbacks['BetterUI.SettingsClosed']) do callback[1](callback[2]) end
+editor:AdvancedWindowHidden(exitedWindow)
 assert(not editor.active and not editor.selectionRoot.shown, 'Advanced close reopened an already-exited editor')
 editor:Enter(); editor:Select(entry); editor:OpenAdvanced(entry); ns.DB.perfFontSizes.fps = 30
+local combatWindow = Object(ui); editor:AdvancedWindowShown(combatWindow)
 combat = true; driver.scripts.OnEvent(driver, 'PLAYER_REGEN_DISABLED')
 assert(not editor.active and not editor.advanced and ns.DB.perfFontSizes.fps == 30,
 	'Combat during advanced settings discarded normal settings changes')
+editor:AdvancedWindowHidden(combatWindow)
 combat = false; driver.scripts.OnEvent(driver, 'PLAYER_REGEN_ENABLED')
 assert(nativeSelection.alpha == .7 and nativeSelection.mouse, 'Combat recovery retained Advanced native outline suppression')
 assert(nativeGrid.alpha == .6, 'Combat recovery retained Advanced grid suppression')
@@ -295,6 +299,23 @@ nativeGrid.shown = false
 editor:Enter(); editor:OpenAdvanced(entry)
 for _, callback in ipairs(callbacks['BetterUI.SettingsClosed']) do callback[1](callback[2]) end
 assert(not nativeGrid.shown and nativeGrid.alpha == .6, 'Advanced enabled a previously disabled grid')
+-- Nested addon windows share one handoff; closing either first must not resume
+-- selections over the remaining window. Opening directly also commits the draft.
+editor:Select(entry); editor:Change(entry, font, 31)
+local settingsWindow, managerWindow = Object(ui), Object(ui)
+editor:AdvancedWindowShown(settingsWindow); editor:AdvancedWindowShown(managerWindow)
+assert(editor.advanced and not editor.selectionRoot.shown and nativeGrid.alpha == 0)
+editor:AdvancedWindowHidden(settingsWindow)
+for _, callback in ipairs(callbacks['BetterUI.SettingsClosed']) do callback[1](callback[2]) end
+assert(editor.advanced and not editor.selectionRoot.shown, 'Closing settings exposed selections over the manager')
+editor:AdvancedWindowHidden(managerWindow)
+assert(not editor.advanced and entry.panel.shown and editor.selectionRoot.shown)
+editor:Cancel(); assert(ns.DB.perfFontSizes.fps == 31, 'Direct advanced-window open lost committed draft')
+editor:AdvancedWindowShown(settingsWindow); editor:AdvancedWindowShown(managerWindow)
+editor:AdvancedWindowHidden(managerWindow)
+assert(editor.advanced and not editor.selectionRoot.shown, 'Manager close exposed selections over settings')
+editor:AdvancedWindowHidden(settingsWindow)
+assert(not editor.advanced and entry.panel.shown)
 ns.DB.enableTotemFrame, ns.DB.enableWhisperAlerts, ns.DB.whisperAlertVisual = true, true, false
 ns.FireSettingChanged()
 editor:Enter()

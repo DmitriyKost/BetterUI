@@ -341,7 +341,7 @@ local SETTINGS_GROUPS = {
 	},
 	{
 		title = "Combat & Tracking",
-		sections = { "playerAuras", "cooldownManager", "generalUtility", "customUtility", "dungeonPreparation", "talentReminders", "pullCountdown", "spellHistory", "mythicPlus" },
+		sections = { "playerAuras", "cooldownManager", "generalUtility", "customUtility", "trackedBuffs", "dungeonPreparation", "talentReminders", "pullCountdown", "spellHistory", "mythicPlus" },
 	},
 	{
 		title = "Personal Resources & Class Tools",
@@ -2747,6 +2747,17 @@ local function BuildPanelUI(panel)
 		panel._buiRefreshCustomUtility = RefreshControls
 		RefreshControls()
 	end
+	if NS.Features.TrackedBuffs then
+		local section = CreateCollapsibleSection(panel, root, "trackedBuffs", "Tracked Buffs")
+		local content, feature = section.Content, NS.Features.TrackedBuffs
+		local check = CreateCheckbox(content, "Enable independent tracked-buff views", "Player buffs in multiple icon/bar groups, independent of Blizzard's viewer. Saved per character.", "enableTrackedBuffs", -4, 16, function() feature:RefreshSettings() end)
+		panel._buiChecks[#panel._buiChecks + 1] = check
+		local manage = CreateFrame("Button", nil, content, "UIPanelButtonTemplate")
+		manage:SetPoint("TOPLEFT", 16, -42); manage:SetSize(260, 28); manage:SetText("Manage tracked-buff groups")
+		manage:SetScript("OnClick", function() feature:OpenManager() end)
+		ResourceNote(content, "Add independent groups, select icons or bars, and configure each buff's active/stack glow, color and pulse. Move/resize groups in Esc > Edit Mode. Time-remaining conditions are deferred.", -82, 64)
+		section:SetContentHeight(156)
+	end
 
 	do
 		local section = CreateCollapsibleSection(panel, root, "spellHistory", "Spell History")
@@ -3586,6 +3597,7 @@ local function OpenStandaloneSettings()
 			if InCombatLockdown() then self:Hide(); return end
 			self:EnableKeyboard(true); self:SetPropagateKeyboardInput(true)
 			self:RegisterEvent("PLAYER_REGEN_DISABLED"); panel:Show()
+			if NS.AddonEditMode then NS.AddonEditMode:AdvancedWindowShown(self) end
 		end)
 		window:SetScript("OnKeyDown", function(self, key)
 			if InCombatLockdown() then return end
@@ -3600,6 +3612,7 @@ local function OpenStandaloneSettings()
 			self._buiFocusRequest = (self._buiFocusRequest or 0) + 1
 			self:SetFrameStrata("HIGH")
 			if NS.SaveConfigSnapshot then NS.SaveConfigSnapshot() end
+			if NS.AddonEditMode then NS.AddonEditMode:AdvancedWindowHidden(self) end
 			if EventRegistry and EventRegistry.TriggerEvent then EventRegistry:TriggerEvent("BetterUI.SettingsClosed") end
 		end)
 		window:SetScript("OnEvent", function(self) self:Hide() end)

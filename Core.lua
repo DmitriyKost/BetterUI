@@ -200,6 +200,7 @@ local defaults = {
 	cooldownManagerBattleRes = true,
 	enableGeneralUtility = false,
 	enableCustomUtility = false,
+	enableTrackedBuffs = false,
 	customUtilityLocked = false,
 	customUtilityShowTooltips = false,
 	customUtilityModernPotionIcons = true,
@@ -297,6 +298,7 @@ local CHARACTER_ENABLE_KEYS = {
 	enableRoguePoisonReminder = true, enableStatueKill = true,
 	enableTotemFrame = true,
 	enableCustomUtility = true,
+	enableTrackedBuffs = true,
 	enableDungeonPreparation = true,
 	enableTalentReminders = true,
 }
@@ -310,6 +312,7 @@ local CHARACTER_PREFIXES = {
 	"assassinationEnemyCounter",
 	"monkResourceCastBar",
 	"customUtility",
+	"trackedBuffs",
 	"talentReminder",
 }
 local characterKeyCache = {}
@@ -614,6 +617,7 @@ function NS.ApplySettings()
 	ApplyFeature("CooldownManager", db.enableCooldownManager)
 	ApplyFeature("GeneralUtility", db.enableGeneralUtility)
 	ApplyFeature("CustomUtility", db.enableCustomUtility)
+	ApplyFeature("TrackedBuffs", db.enableTrackedBuffs)
 	ApplyFeature("ActionBarBorders", true)
 	ApplyFeature("ActionBarMacroText", true)
 	ApplyFeature("ActionBarClickThrough", true)

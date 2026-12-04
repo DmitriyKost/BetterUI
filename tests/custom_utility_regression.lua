@@ -34,6 +34,8 @@ local function Object(parent)
 	function o:SetFrameLevel(level) self.level = level end
 	function o:Raise() self.raised = true end
 	function o:EnableMouse(value) self.mouse = value end
+	function o:EnableKeyboard(value) self.keyboard = value end
+	function o:SetPropagateKeyboardInput(value) assert(not combat); self.propagate = value end
 	function o:EnableMouseMotion(value) self.motion = value end
 	function o:SetMouseClickEnabled(value) self.click = value end
 	function o:RegisterForClicks(...) self.clicks = { ... } end
@@ -457,7 +459,8 @@ combat = true
 local beforeBlockedOpen = #objects
 assert(feature:OpenEditor() == nil and #objects == beforeBlockedOpen, "Combat open allocated manager UI")
 combat = false
-local editor = feature:OpenEditor()
+local editor = feature:OpenEditor('right')
+assert(editor.selected == 'right' and editor.index == nil, 'Initial manager open ignored requested group')
 editor.viewport.mouseOver = true
 assert(scrollVisibilityPasses == 3 and not editor.viewport.barShown,
 	"Zero-range group scrollbar was not explicitly hidden after template OnLoad")
@@ -526,7 +529,7 @@ sourceButton.scripts.OnDragStart(); sourceButton.scripts.OnDragStop(); Drain()
 assert(ns.DB.customUtilityGroups == beforeCancel and not editor.ghost.shown and not editor.ghost.moving, "Outside drop changed setup or retained ghost")
 sourceButton.scripts.OnDragStart(); editor.window:Hide()
 assert(not editor.ghost.shown and not editor.ghost.moving and ns.DB.customUtilityGroups == beforeCancel, "Closing editor did not cancel drag")
-assert(feature:OpenEditor() == editor and #objects == allocatedEditor,
+assert(feature:OpenEditor('left') == editor and #objects == allocatedEditor and editor.selected == 'left' and editor.index == nil,
 	"Arrangement editor leaked frames on reuse")
 editor.boards.right.buttons[2].scripts.OnClick(editor.boards.right.buttons[2])
 assert(editor.selected == "right" and editor.index == 2)
@@ -543,6 +546,11 @@ assert(not editor.boards.right.buttons[2].selection.shown and editor.index == ni
 editor.boards.right.buttons[2].scripts.OnClick(editor.boards.right.buttons[2])
 local newGroup = assert(feature:AddGroup())
 assert(feature:GetGroupName(newGroup) == "Group 3" and editor.boards[newGroup])
+editor.viewport.height = 180
+feature:OpenEditor(newGroup)
+assert(editor.selected == newGroup and editor.index == nil and editor.viewport.offset > 0,
+	'Manager did not select/scroll to a requested group outside the current viewport')
+editor.viewport.height = 900
 assert(feature:AddEntry(newGroup, "spell", 11))
 assert(not feature:RemoveGroup(newGroup), "Removing nonempty group discarded entries")
 feature:SetGroupLayout(newGroup, { size = 48, columns = 1, spacing = 0 })
@@ -671,6 +679,23 @@ assert(not editor.window.shown and bagScans == beforeBurst, "Combat exit auto-op
 feature:OpenEditor()
 assert(editor.window.shown and bagScans == beforeBurst + 1, "Manual reopen did not load fresh inventory once")
 editor.window:Hide(); assert(not next(editor.window.events))
+local opened, closed = 0, 0
+ns.AddonEditMode = {
+ IsEditing = function() return false end,
+ AdvancedWindowShown = function(_, window) assert(window == editor.window); opened = opened + 1 end,
+ AdvancedWindowHidden = function(_, window) assert(window == editor.window); closed = closed + 1 end,
+}
+feature:OpenEditor('right')
+assert(opened == 1 and editor.selected == 'right' and editor.index == nil and editor.window.keyboard)
+editor.window.scripts.OnKeyDown(editor.window, 'A'); assert(editor.window.propagate and editor.window.shown)
+editor.window.scripts.OnKeyDown(editor.window, 'ESCAPE')
+assert(not editor.window.shown and not editor.window.propagate and not editor.window.keyboard and closed == 1,
+ 'Manager Escape did not consume the key and release its shared Edit Mode handoff')
+feature:OpenEditor('left'); assert(opened == 2 and editor.window.propagate)
+combat = true; editor.window.scripts.OnEvent(editor.window, 'PLAYER_REGEN_DISABLED')
+assert(not editor.window.shown and closed == 2 and not editor.window.keyboard)
+combat = false; driver.scripts.OnEvent(driver, 'PLAYER_REGEN_ENABLED')
+assert(not editor.window.shown and opened == 2, 'Combat recovery reopened the manager')
 local editMode = true
 ns.AddonEditMode = { IsEditing = function(_, id) return editMode and id:match('^customUtility:') end }
 local appearance = feature:CaptureGroupAppearance('left')
@@ -684,5 +709,34 @@ local emptyKey = assert(feature:AddGroup()); local empty = feature.groups[emptyK
 assert(empty and empty.host.shown and #empty.slots >= 4 and not empty.header.shown, 'Empty group lacks its Edit Mode selection preview')
 editMode = false; feature:Apply()
 assert(not empty.host.shown, 'Empty Edit Mode group remains visible during gameplay')
+ns.AddonEditMode = nil
+local talentKnown = false
+env.C_SpellBook.IsSpellKnownOrInSpellBook = function(id)
+ if id == 15 then return talentKnown end
+ if id == 16 then return secret end
+ if id == 17 then return nil end
+ if id == 18 then return false end
+ return true
+end
+env.C_Spell.GetOverrideSpell = function(id) return id == 18 and 19 or id end
+local savedSpells = { { kind = 'spell', id = 11 }, { kind = 'spell', id = 15, glow = 'always', pulse = true },
+ { kind = 'spell', id = 12 }, { kind = 'spell', id = 16 }, { kind = 'spell', id = 17 }, { kind = 'spell', id = 18 } }
+ns.DB.customUtilityGroups.left = { entries = savedSpells, columns = 2 }
+feature:Apply()
+assert(left.slots[1].entry.id == 11 and left.slots[2].entry.id == 12 and left.slots[3].entry.id == 16
+ and left.slots[4].entry.id == 17 and left.slots[5].entry.id == 18 and (not left.slots[6] or not left.slots[6].frame.shown),
+ 'Unavailable talent did not compact out, or unknown/overridden spells were incorrectly hidden')
+assert(ns.DB.customUtilityGroups.left.entries == savedSpells and #savedSpells == 6 and savedSpells[2].id == 15,
+ 'Display filtering changed the saved group')
+talentKnown = true; driver.scripts.OnEvent(driver, 'SPELLS_CHANGED')
+assert(left.slots[2].entry.id == 15 and left.slots[6].entry.id == 18 and left.slots[6].frame.shown,
+ 'Learning a talent did not restore its configured display order')
+talentKnown = false; driver.scripts.OnEvent(driver, 'SPELLS_CHANGED')
+assert(left.slots[2].entry.id == 12 and (not left.slots[2].pulse or not left.slots[2].pulse.playing)
+ and not left.slots[6].frame.shown, 'Talent removal retained its old slot/pulse')
+ns.DB.customUtilityGroups.left = { entries = { savedSpells[2] } }; feature:Apply()
+assert(not left.host.shown, 'Group containing only an unavailable talent remained visible')
+talentKnown = true; driver.scripts.OnEvent(driver, 'SPELLS_CHANGED')
+assert(left.host.shown and left.slots[1].entry.id == 15, 'All-hidden group did not return after learning its talent')
 ns.DB.enableCustomUtility = false; feature:RefreshSettings()
 print("PASS custom utility: items/spells/categories/equipment slots, combat gear swaps, secret guards, glow lifecycles, group/drag editor, spec cleanup/deferred recovery and picker tracking")

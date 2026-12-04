@@ -129,4 +129,20 @@ p._buiScrollFrame = { UpdateScrollChildRect = function() end, GetVerticalScrollR
 install()(p, function() return 260 end, 8); p._buiFocusSection('spellHistory')
 assert(section.collapsed == false and section.persisted and p._buiScrollFrame.offset == 74,
 	'Advanced jump did not expand the target or account for category/header spacing')
+local layoutStart = assert(source:find('local SETTINGS_GROUPS =', 1, true))
+local layoutEnd = assert(source:find('local function CreateCollapsibleSection', layoutStart, true))
+local layoutLoader = assert(loadstring(source:sub(layoutStart, layoutEnd - 1) .. '\nreturn BuildSettingsLayout, SETTINGS_GROUPS'))
+setfenv(layoutLoader, env)
+local buildLayout, groups = layoutLoader()
+local registered = {}
+for _, group in ipairs(groups) do for _, key in ipairs(group.sections) do registered[key] = true end end
+for key in source:gmatch('CreateCollapsibleSection%(panel, root, "([^"]+)"') do
+ assert(registered[key], 'Settings section is missing from layout order: ' .. key)
+end
+local layoutPanel = { _buiSections = { { key = 'customUtility' }, { key = 'trackedBuffs' }, { key = 'dungeonPreparation' } } }
+buildLayout(layoutPanel, Object())
+local positions = {}
+for index, entry in ipairs(layoutPanel._buiLayoutEntries) do if entry.key then positions[entry.key] = index end end
+assert(positions.trackedBuffs == positions.customUtility + 1 and positions.dungeonPreparation == positions.trackedBuffs + 1,
+ 'Tracked Buffs is not participating in ordered settings layout between Custom Utility and Dungeon Preparation')
 print("PASS standalone settings: lazy single editor, Blizzard launcher, independent parent, display bounds, Escape registration and panel visibility lifecycle")

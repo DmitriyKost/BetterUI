@@ -81,5 +81,6 @@ CooldownManager.lua
 CustomUtilityPotionAura.lua
 TricksOfTheTrade.lua
 CustomUtility.lua
+TrackedBuffs.lua
 EditModePilots.lua
 EditModeReminders.lua

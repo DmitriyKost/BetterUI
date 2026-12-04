@@ -124,8 +124,14 @@ assert(first.enableDungeonPreparation and first.dungeonPrepSlots.food.itemID == 
 assert(first.dungeonPrepMinimumMinutes == 0 and rawget(account, 'dungeonPrepMinimumMinutes') == nil
 	and account.characterDefaults.dungeonPrepMinimumMinutes == 38, 'Duration edits escaped character scope or changed its migration seed')
 
+account.enableTrackedBuffs = true
+account.trackedBuffsGroups = { { key = 'group1', alignment = 'right', fixed = false, opacity = 65,
+	entries = { { spellID = 123, glow = 'stacks', stacks = 6 } } } }
+assert(first.enableTrackedBuffs and first.trackedBuffsGroups[1].entries[1].stacks == 6
+	and rawget(account, 'trackedBuffsGroups') == nil, 'Tracked buff rules escaped character storage')
 local savedAccount, savedFirst = Copy(account), Copy(first)
 local secondAccount, second = Login(Copy(savedAccount))
+assert(second.enableTrackedBuffs == false and second.trackedBuffsGroups == nil, 'Tracked buff definitions leaked to another character')
 assert(second.customUtilityGroups.left.entries[1].id == 100 and second.customUtilityGroups.left.position.x == 10,
 	'Custom utility entries or positions leaked across characters')
 assert(second.enableCooldownManager and second.personalResourceHealth == false and second.generalUtilityPosition.x == 12,
@@ -137,6 +143,10 @@ assert(second.enableDungeonPreparation and second.dungeonPrepSlots.food.itemID =
 	'Another character inherited mutable preparation items')
 assert(second.dungeonPrepMinimumMinutes == 38, 'Duration target was inherited from another character instead of the legacy seed')
 local reloadedAccount, reloadedFirst = Login(Copy(savedAccount), Copy(savedFirst))
+assert(reloadedFirst.enableTrackedBuffs and reloadedFirst.trackedBuffsGroups[1].entries[1].stacks == 6,
+	'Reload lost tracked buff rules')
+assert(reloadedFirst.trackedBuffsGroups[1].alignment == 'right' and reloadedFirst.trackedBuffsGroups[1].fixed == false
+	and reloadedFirst.trackedBuffsGroups[1].opacity == 65, 'Reload lost tracked-buff alignment, explicit compact mode or opacity')
 assert(reloadedFirst.customUtilityGroups.left.entries[1].id == 555 and reloadedFirst.customUtilityGroups.left.position.x == 90)
 assert(not reloadedFirst.enableCooldownManager and reloadedFirst.generalUtilityPosition.x == 88,
 	'Existing character values were overwritten on reload')

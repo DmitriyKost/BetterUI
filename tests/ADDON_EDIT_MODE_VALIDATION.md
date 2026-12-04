@@ -15,6 +15,134 @@ still need live confirmation.
 
 ## Latest reported results
 
+### Independent Tracked Buffs (new; pending live validation)
+
+Latest author feedback: alignment/group behavior works in a limited live check,
+but was explicitly not thoroughly tested. Author approved the local commit and
+plans further testing later. The broader combat/rendering and mode/format matrix
+below remains open; this is not full release validation.
+
+Author reported a catalogue-open error for category `-2` and rejected the initial
+editor's visual/interaction mismatch. `HiddenPassive` is a settings pseudo-category,
+not an accepted GetCooldownViewerCategorySet argument. The fixture now uses the
+real enum values and rejects pseudo-categories (failed before the query correction).
+Queries use TrackedBuff/TrackedBar with allowUnlearned, like the native provider.
+
+The manager was rebuilt to match Custom Utility's 960-wide two-column icon boards,
+314-wide scrolling inspector, selected-icon border, sliders, checkboxes and native
+radio menus. Picker rows are virtualized and scroll beyond seven results. Drag
+supports reorder/transfers, duplicate/full rejection, clipped-viewport cancellation
+and close/combat cleanup. Tests cover controls/menus, linked metadata on picker add,
+scroll reuse, transfer/cancel, selected-group cached reopen and small-screen fit.
+Slider bursts coalesce native-provider rebuilds, commit on mouse release, and
+cancel queued changes when the view closes or enters combat; the fixture counts
+actual provider builds for this behavior rather than claiming in-game CPU savings.
+The revised appearance still needs live confirmation.
+
+Later author feedback found generic `5 s` duration text without tenths and a
+repeated nil RemoveAuraGroup call during Edit Mode column changes. That method
+does not exist on the public CustomAuraContainer API. The fixture removed the
+invented method and reproduced the exact failure before the correction. Refresh
+now uses SetAuraGroupEnabled and SetAuraGroupLayout, caching immutable native
+renderer variants for reuse without editing exported descendants. Columns/spacing
+changes reuse the existing artwork; format round trips reuse earlier providers.
+DurationText uses one native NumericRuleFormatter shared by icons/bars, with
+suffix-free tenths below ten, whole seconds, and compact minute/hour/day labels.
+Modeled formatter samples and API/layout reuse pass; live recheck pending.
+
+Author next reported `StartMoving(): Frame is not movable` on the tracked-buff
+selection. Its addon-owned host lacked SetMovable(true); host creation now sets
+that flag. The fixture rejects StartMoving on non-movable frames, reproduced the
+error before the correction, and verifies moving/stopping/saving the host position.
+Live drag recheck pending.
+
+Author subsequently reported thick live borders and a 16-column setting appearing
+as two columns while the preview stayed in one row. Source tracing of
+AnchorUtil.ApplyFlowLayout found that trailing elementSpacing carries between
+groups; setting both elementSpacing and groupSpacing doubled each inter-buff gap.
+For three configured buffs, that makes the third wrap despite 16 columns. Each
+one-buff group now has zero element spacing and uses group spacing once. Live and
+preview artwork share a one-physical-pixel inset/crop helper instead of applying
+the shared four-pixel optional icon border only to live regions.
+
+The fixture models the native cross-group spacing/wrapping boundary using actual
+registered layouts, covering three/16 configured buffs at 16 columns, two-column
+wraps, absent-buff compaction, renderer reuse after saved-order swaps, matching
+preview positions and the live/preview one-pixel edge. Final native rendering and
+sorting still require live confirmation; this does not model the taint engine.
+
+Follow-up author feedback found the one-pixel edge too thin. The shared live and
+preview inset is now two physical pixels; the fixture verifies both use that
+width. Final border appearance remains pending live confirmation.
+
+The author requested a slightly thicker edge again, now three physical pixels,
+and whole-group opacity. Manager/Edit Mode expose Group opacity (%) from 0–100;
+the addon-owned host controls alpha for artwork, bars, text, glow and previews,
+without touching exported descendants or rebuilding aura providers. Regression
+coverage verifies default/full, zero, appearance undo and manager/live application.
+The inspector content and picker offsets include the new slider. Live check pending.
+
+Alignment/fixed-position request: manager now provides Left/Center/Right alignment
+and Fixed positions (keep empty slots), defaulting to the existing left/compact
+behavior. Compact mode anchors native live bounds to the matching addon-owned
+root edge/center, without inspecting native secret geometry or aura visibility.
+Fixed mode uses public AddAuraSlot/SetAuraSlotEnabled; positions are set during
+initialization before native export and returned forbidden buttons are discarded.
+Compact groups and fixed slots are mutually disabled when switching mode; cached
+variants are reused on round trips. Appearance undo includes alignment/fixed state.
+
+Fixtures verify menu selection, modeled two-buff left/center/right anchoring,
+saved slot positions/order, compact/fixed round-trip reuse, a right-aligned partial
+fixed row matching preview, appearance undo, and per-character reload persistence
+including explicit false. Live check remains pending for actual buff appearance/
+removal in combat under all alignments and fixed/compact modes.
+
+Source checked against the installed 12.1.7 API/source: CustomAuraContainer groups
+own dynamic layout; CustomAuraButton owns icon, duration bar/text/cooldown and
+application count. Minimum-stack glow uses native SetApplicationBar; pulse uses
+native aura-shown animations. All descendants are constructed before export, with
+later enable/preview gates outside exported subtrees. No raw aura queries/readback.
+
+The fixture forbids entire initialized aura-button subtrees, verifies icon/bar
+setup, stack threshold, stable refresh/position reuse, non-actionable Edit Mode
+previews, appearance-only undo and manager Escape/combat closure. Character-storage
+coverage verifies rules remain local and survive reload. Mocks do not establish
+native taint safety or final appearance.
+
+- [ ] Full client restart, enable Tracked Buffs and add two groups; select icons
+      for one and bars for another. Add buffs through CDM search and verify names,
+      linked aura identities, countdown, stacks and compact layout during gameplay.
+- [ ] Active glow and minimum-stack glow (e.g. Opportunity at six) appear at the
+      correct times; color/pulse choices apply and stop on aura removal.
+- [ ] Edit Mode placement/appearance, Advanced handoff, Escape and saved reopen
+      work across both formats. No exported-subtree/secret-value errors in combat.
+- [ ] Removed/disabled groups stop rendering. Re-enable, reload and spec changes
+      retain character-owned lists without modifying Blizzard's tracked buffs.
+
+### Custom Utility manager handoff and unavailable spells (pending live check)
+
+Author subsequently confirmed using the updated manager to customize layouts
+without issues. Unavailable talent icon restoration was not separately described.
+
+- [ ] A group's Advanced options opens the manager directly, selecting and
+      scrolling to that stable group ID on first open and cached reopen.
+- [ ] Manager open during Edit Mode preserves previews and suppresses native/addon
+      outlines and the grid. Escape/close returns to the selected group; manager
+      edits remain committed. Nested BetterUI settings/manager windows keep the
+      session suppressed until both close, regardless of closing order.
+- [ ] Combat closes the manager and cancels focus/drag without reopening it on
+      recovery. Native Edit Mode exit followed by manager close cannot revive it.
+- [ ] Removing Shiv/Gouge (or another configured talent spell) hides its live icon
+      and closes the gap. Relearning restores its saved order. The manager retains
+      all saved entries. An entirely unavailable group hides outside Edit Mode.
+
+Automated coverage runs the actual manager for initial/cached group selection,
+scrolling, Escape forwarding/close notification and combat closure. Shared editor
+fixtures cover nested window order, draft commit/manager appearance persistence,
+native exit and combat recovery. Availability cases cover learn/unlearn events,
+unknown/secret results, known overrides, all-hidden groups and reused-slot pulse
+cleanup; none constitutes live native security/rendering validation.
+
 ### Advanced outline suppression (confirmed); compact-party taint recheck pending
 
 The author reported repeated `CompactUnitFrame.lua:1205` secret `maxHealth`

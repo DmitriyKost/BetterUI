@@ -417,6 +417,21 @@ local function Glow(slot, available, predicate, invert, desaturated, unknown)
 	else slot.glowHost:SetAlphaFromBoolean(predicate, invert and 0 or 1, invert and 1 or 0) end
 end
 
+local function KnownSpell(spellID)
+	local known = C_SpellBook.IsSpellKnownOrInSpellBook(spellID)
+	if Secret(known) then return nil end
+	if known == true then return true end
+	if C_Spell.GetOverrideSpell then
+		local override = C_Spell.GetOverrideSpell(spellID)
+		if Secret(override) then return nil end
+		if Number(override) and override > 0 and override <= 2147483647 and override == math.floor(override) and override ~= spellID then
+			local overrideKnown = C_SpellBook.IsSpellKnownOrInSpellBook(override)
+			if Secret(overrideKnown) or overrideKnown == nil then return nil end
+			if overrideKnown == true then return true end
+		end
+	end
+	return known
+end
 local function UpdateSlot(slot)
 	local entry = slot.entry; if not entry then return end
 	-- Reset on reuse too: an item/category must not retain a spell's faint
@@ -474,8 +489,7 @@ local function UpdateSlot(slot)
 			Glow(slot, owned, not Secret(enabled) and (enabled == true or enabled == 1) and ready)
 		else slot.cooldown:SetCooldown(0, 0); Glow(slot, owned, false, false, nil, true) end
 	else
-		local known = C_SpellBook.IsSpellKnownOrInSpellBook(entry.id)
-		local available = not Secret(known) and known and true or false
+		local available = KnownSpell(entry.id) == true
 		slot.icon:SetDesaturated(not available)
 		local spellID = entry.id
 		if C_Spell.GetOverrideSpell then
@@ -582,8 +596,15 @@ function Feature:Apply()
 		local definition, config = definitions[key], self:GetGroup(key)
 		local layout = self:GetGroupLayout(key)
 		local enabled = layout.enabled
-		local entries = type(config.entries) == "table" and config.entries or {}
-		local count = math.min(MAX_ENTRIES, #entries)
+		-- Filter the display, never the saved setup or manager boards. A talent
+		-- can return later; unknown/restricted availability is not proof of absence.
+		local savedEntries = type(config.entries) == "table" and config.entries or {}
+		local entries = {}
+		for index = 1, math.min(MAX_ENTRIES, #savedEntries) do
+			local entry = savedEntries[index]
+			if entry.kind ~= "spell" or KnownSpell(entry.id) ~= false then entries[#entries + 1] = entry end
+		end
+		local count = #entries
 		local editing = NS.AddonEditMode and NS.AddonEditMode:IsEditing("customUtility:" .. key)
 		local locked = NS.AddonEditMode or DB().customUtilityLocked
 		local preview = editing or not locked
@@ -791,16 +812,29 @@ local function FitEditorWindow(window)
 	window:SetScale(scale)
 	window:SetSize(960, math.min(720, math.max(1, UIParent:GetHeight() - 40) / scale))
 end
-function Feature:OpenEditor()
+local function ScrollToEditorGroup(state, key)
+	if not key then return end
+	for index, candidate in ipairs(Feature:GetGroupKeys()) do if candidate == key then
+		state.viewport:SetVerticalScroll(math.min(state.viewport:GetVerticalScrollRange(), math.floor((index - 1) / 2) * 236))
+		return
+	end end
+end
+function Feature:OpenEditor(groupKey)
 	if InCombatLockdown() then
 		if NS.Print then NS.Print("Settings are unavailable during combat.") end
 		return
 	end
+	if not self:HasGroup(groupKey) then groupKey = nil end
 	if arrangement then
+		if groupKey then
+			arrangement.selected, arrangement.index = groupKey, nil
+			arrangement.inspectorScroll:SetVerticalScroll(0)
+		end
 		FitEditorWindow(arrangement.window); arrangement.window:Show(); arrangement.window:Raise(); arrangement.refresh()
+		ScrollToEditorGroup(arrangement, groupKey)
 		arrangement.loadChoices(arrangement.sourceKind or "item"); return arrangement
 	end
-	local state = { boards = {}, selected = self:GetGroupKeys()[1] }
+	local state = { boards = {}, selected = groupKey or self:GetGroupKeys()[1] }
 	arrangement = state
 	local window = CreateFrame("Frame", "BetterUICustomUtilityArrange", UIParent)
 	window:Hide()
@@ -1144,12 +1178,21 @@ function Feature:OpenEditor()
 	end
 	window:SetScript("OnShow", function(self)
 		if InCombatLockdown() then self:Hide(); return end
+		self:EnableKeyboard(true); self:SetPropagateKeyboardInput(true)
 		self:RegisterEvent("PLAYER_REGEN_DISABLED")
+		if NS.AddonEditMode then NS.AddonEditMode:AdvancedWindowShown(self) end
+	end)
+	window:SetScript("OnKeyDown", function(self, key)
+		if InCombatLockdown() then return end
+		self:SetPropagateKeyboardInput(key ~= "ESCAPE")
+		if key == "ESCAPE" then self:Hide() end
 	end)
 	window:SetScript("OnHide", function(self)
+		self:EnableKeyboard(false)
 		self:UnregisterEvent("PLAYER_REGEN_DISABLED"); self:StopMovingOrSizing()
 		search:ClearFocus(); Cancel()
 		if NS.SaveConfigSnapshot then NS.SaveConfigSnapshot() end
+		if NS.AddonEditMode then NS.AddonEditMode:AdvancedWindowHidden(self) end
 	end)
 	window:SetScript("OnEvent", function(self) self:Hide() end)
 	self.editorRefresh = state.refresh
@@ -1159,6 +1202,7 @@ function Feature:OpenEditor()
 	end
 	UISpecialFrames[#UISpecialFrames + 1] = "BetterUICustomUtilityArrange"
 	window:Show(); window:Raise(); state.refresh(); LoadChoices("item")
+	ScrollToEditorGroup(state, groupKey)
 	-- Templates run OnLoad before caller-set hideability is available. Perform
 	-- their initial range/visibility pass now, including zero-range panes.
 	if ScrollFrame_OnScrollRangeChanged then

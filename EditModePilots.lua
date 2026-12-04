@@ -121,7 +121,7 @@ NS.SyncCustomUtilityEditMode = function()
 					set = function(value) custom:SetGroupLayout(key, { [field] = value }, true) end }
 			end
 			groupEntry = { id = id, keys = {}, controls = controls, specScoped = true,
-				openAdvanced = function() if NS.OpenSettingsSection then NS.OpenSettingsSection("customUtility") end end,
+				openAdvanced = function() custom:OpenEditor(key) end,
 				enabled = function() return DB().enableCustomUtility == true and custom._enabled and custom:HasGroup(key) and custom:GetGroupLayout(key).enabled end,
 				getFrame = function() return custom:GetEditModeFrame(key) end,
 				refresh = function() custom:Apply() end,

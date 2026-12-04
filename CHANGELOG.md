@@ -56,6 +56,10 @@
 - Optional chat scrollbar hiding; Damage Meter rows reclaim the hidden scrollbar gutter.
 
 ### Resources and tracking
+- Independent Tracked Buffs: multiple player-buff icon/bar groups, native duration
+  and stack rendering, per-buff active/minimum-stack glow with color presets and
+  pulse, a dedicated manager, and shared Edit Mode placement/handoff. Per-character
+  configuration; time-remaining conditions are deferred.
 - Configurable Custom Utility groups with per-specialization entries, native
   pings, equipment-slot tracking and a drag-and-drop arrangement editor.
 - Independent compact-party defensive/offensive aura displays, audited class
@@ -99,6 +103,22 @@
 - Shared resource layout and text appearance participate in profile copying.
 
 ### Fixes and removals
+- Tracked Buffs now uses the Custom Utility manager's icon boards, scrolling
+  inspector/picker, sliders and named menus, with drag reorder/cross-group moves.
+  Its catalogue no longer queries the settings-only HiddenPassive category.
+  Countdown text now uses numeric seconds with tenths below ten rather than the
+  generic `5 s` duration format. Layout changes use supported native delegates;
+  cached immutable renderer variants replace the nonexistent RemoveAuraGroup call.
+  Fixed doubled live inter-buff spacing that wrapped icons before the configured
+  column limit, and unified live/preview icons with a three-pixel edge.
+  Added whole-group opacity (0–100%) in its manager and Edit Mode controls.
+  Added left/center/right alignment for dynamic growth and a fixed-position mode
+  that reserves configured buff slots instead of closing absent-buff gaps.
+- Custom Utility group Advanced options opens the manager with the selected
+  group in view. The manager shares Edit Mode outline/grid suppression and
+  Escape-to-selection behavior, including nested settings-window handling.
+- Unlearned Custom Utility spells hide and the live layout compacts; saved entries
+  remain available in the manager and return when the talent is learned again.
 - BetterUI Edit Mode outlines now follow native temporary selection suppression
   for settings/CDM menus. Advanced options cosmetically suppresses native outlines
   without invoking native hide/lock/show methods that rebuild party-frame previews

@@ -22,6 +22,7 @@ for _, pair in ipairs({
 	{ 'ConfigSharing.lua', 'EditModeProfiles.lua' }, { 'EditModeProfiles.lua', 'EditModePilots.lua' },
 	{ 'Performance.lua', 'EditModePilots.lua' }, { 'SpellHistory.lua', 'EditModePilots.lua' }, { 'CooldownManager.lua', 'EditModePilots.lua' },
 	{ 'TotemFrame.lua', 'EditModePilots.lua' }, { 'WhisperAlerts.lua', 'EditModePilots.lua' },
+	{ 'AddonEditMode.lua', 'TrackedBuffs.lua' }, { 'SquareCooldownIcons.lua', 'TrackedBuffs.lua' }, { 'ReminderStyle.lua', 'TrackedBuffs.lua' },
 	{ 'AddonEditMode.lua', 'EditModeReminders.lua' }, { 'ReminderStyle.lua', 'EditModeReminders.lua' },
 	{ 'TalentReminders.lua', 'EditModeReminders.lua' }, { 'DungeonPreparation.lua', 'EditModeReminders.lua' }, { 'EncounterPoisonReminder.lua', 'EditModeReminders.lua' },
 	{ 'PlatynatorColors.lua', 'UnitFrames.lua' },

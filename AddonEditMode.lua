@@ -5,6 +5,7 @@ local Editor = { entries = {}, active = false }
 NS.AddonEditMode = Editor
 local driver = CreateFrame("Frame")
 local nativeSelectionAppearance = setmetatable({}, { __mode = "k" })
+local advancedWindows = setmetatable({}, { __mode = "k" })
 local function DB() return NS.DB or BetterUIDB or {} end
 local function Public(value) if not (issecretvalue and issecretvalue(value)) then return value end end
 local function Number(value) value = Public(value); return type(value) == "number" and value == value and math.abs(value) < math.huge and value end
@@ -199,7 +200,7 @@ function Editor:PauseForAdvanced(entry)
 	self:UpdateSelectionVisibility()
 end
 function Editor:ResumeAdvanced()
-	if not self.advanced then return end
+	if not self.advanced or next(advancedWindows) then return end
 	for _, entry in pairs(self.entries) do if entry.participating then Snapshot(entry) end end
 	if NS.EditModeProfiles then NS.EditModeProfiles:SaveCurrent() end
 	local selected = self.advancedEntry
@@ -210,6 +211,15 @@ function Editor:ResumeAdvanced()
 	self:UpdateSelectionVisibility()
 	if selected and self:IsEditing(selected.id) then self:Select(selected) end
 	self:UpdateDirty()
+end
+function Editor:AdvancedWindowShown(window)
+	if not self.active or InCombatLockdown() then return end
+	advancedWindows[window] = true
+	if not self.advanced then self:Save(); self:PauseForAdvanced(self.selected) end
+end
+function Editor:AdvancedWindowHidden(window)
+	advancedWindows[window] = nil
+	self:ResumeAdvanced()
 end
 local function Text(parent, text, x, y)
 	local label = parent:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
@@ -406,6 +416,7 @@ function Editor:Leave(reason)
 		self.combatWarning = true
 	end
 	self.active, self.selected = false, nil
+	for window in pairs(advancedWindows) do advancedWindows[window] = nil end
 	self:UpdateNativeSelectionAppearance()
 	if self.selectionRoot then self.selectionRoot:Hide() end
 	for _, entry in pairs(self.entries) do

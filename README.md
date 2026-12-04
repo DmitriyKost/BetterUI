@@ -1671,6 +1671,48 @@ existing protected/renderer-owned regions are not rearranged in combat.
 
 ---
 
+## Independent Tracked Buffs
+
+Under **Combat & Tracking → Tracked Buffs**, enable the feature and open
+**Manage tracked-buff groups**. Add up to eight independent player-buff groups,
+each containing up to 16 configured buffs. Choose **icons** or **bars** for each
+group; Blizzard's regular buff viewers remain independent. Preferences and buff
+definitions are saved per character (shared across that character's specs).
+
+Search the current CDM buff catalogue by name, or enter an aura spell ID. Click
+a result to add it. The manager uses the same two-column icon boards and scrolling
+inspector as Custom Utility: click a group header or icon, drag to reorder/transfer,
+and use **+** to browse the picker for that group. Search results scroll through
+the full catalogue. Select a configured buff to choose **off**, **active**, or
+**stacks** glow. Stack rules use an adjustable minimum, with six color presets
+and optional pulsing. Format, glow condition and color use named selection menus;
+appearance and stack thresholds use sliders. Only empty groups can be removed.
+In bar mode the glow surrounds the buff icon. Countdown,
+stacks, presence, compact layout and glow gates are rendered natively; BetterUI
+does not inspect restricted aura values. Time-remaining glow rules are deferred.
+Countdown text uses compact numeric formatting for both formats: tenths below
+ten seconds (`5.0`, `4.9`), whole seconds above that, then minute/hour/day labels.
+Seconds have no `s` suffix.
+Live icons and Edit Mode previews share a cropped icon with a three-physical-
+pixel black edge. Saved buff order controls the compact live layout; absent buffs
+do not occupy a slot. Columns and spacing use the same footprint as the preview.
+Each group's **Group opacity (%)** slider, available in the manager and Edit Mode,
+fades its entire display (icons, bars, text and glows) from 0–100%, defaulting to 100%.
+The manager's **Alignment: Left / Center / Right** menu chooses where the compact
+live display stays anchored as buffs appear or disappear. Left grows rightward,
+right grows leftward, and center expands around the group's center. Rows retain
+the configured buff order. **Fixed positions (keep empty slots)** instead reserves
+each buff's configured slot, so absent buffs leave gaps and other icons stay put.
+The default remains left-aligned and compact. Fixed-position partial rows and
+Edit Mode previews use the chosen alignment too.
+
+Each group has its own **Edit Mode** selection, size/spacing/column or bar-width
+controls, position and Advanced route back to its manager. Edit Mode uses plain
+previews rather than fake aura state. Closing the manager or pressing Escape
+returns to the session; combat closes it without reopening it afterward.
+Configured lists and glow rules are destination-owned, outside shared layout
+profile copying. A **full client restart** is required to load this new module.
+
 ## Custom Utility Displays
 
 ### Active combat-potion overlay
@@ -1706,6 +1748,12 @@ spellbook, or **CDM presets**; bag/spellbook drag-and-drop is also supported. Th
 picker searches names or IDs, shows icons/quantities/equipped labels and native
 tooltips, and reuses six visible rows when scrolling. Use **Refresh** to reload
 bag/spellbook choices. External ID lookups are unnecessary.
+
+Spells you have not learned (for example, an unselected Shiv or Gouge talent)
+are hidden from the live display, and remaining icons close the gap. The saved
+entry stays in the manager and returns in its original order when learned again.
+Known spell overrides remain eligible; unknown/restricted availability alone does
+not remove an icon. A group with no available entries hides outside Edit Mode.
 
 The **Items** list includes **Trinket 1 / Trinket 2** equipment-slot choices,
 even when a slot is empty. These track inventory slots 13/14: swapping gear
@@ -1752,6 +1800,11 @@ offsets. Reset position restores that placement. The content manager still edits
 entries, order and glow rules; appearance Discard never undoes those definitions.
 Changing specialization ends an active group-editing draft before switching
 profiles, preventing old-spec appearance from leaking into the new profile.
+Each group's **Advanced options** opens the manager directly, selecting and
+scrolling to that group. During Edit Mode, the manager preserves previews while
+suppressing outlines and the grid. Closing it with Escape or its close button
+returns to selection mode; if BetterUI settings is still open, selection mode
+waits until that window closes too. Manager changes are immediate saved edits.
 
 There is no separate Left/Right switch or duplicate list editor. Group boards,
 search, appearance and selected-icon glow controls live together in one manager.
@@ -1871,7 +1924,7 @@ Native settings/CDM menus likewise suppress BetterUI outlines until Blizzard
 restores its selections; this does not discard an unapplied BetterUI draft.
 Advanced edits are normal immediate settings and remain saved, including if
 combat or native Edit Mode exit interrupts the handoff. Custom Utility groups
-route to Custom Utility's settings/manager entry.
+open their group directly in the manager instead of the general settings section.
 
 The adapter reuses native selection/dialog artwork on addon-owned widgets and
 does not insert fake systems into Blizzard's protected layout registries. It has
