@@ -1861,9 +1861,14 @@ the draft. Reverting all values disables them again; selecting a segment or
 moving a popup does not count as an edit.
 Each popup also offers **Advanced options...** (or **Apply & advanced options...**
 when edits are pending). It saves pending drafts and opens/expands the matching
-`/bui` section. Previews and selection outlines stay visible; outlines are
-temporarily non-interactive beneath the settings window, and the popup is hidden.
-Closing advanced settings restores dragging and the same selected popup.
+`/bui` section. Previews remain visible, but selection outlines and the popup are
+temporarily suppressed. Native outlines are cosmetically hidden and made
+non-interactive without invoking Blizzard's frame setup/reset or lock lifecycle.
+The native grid is temporarily suppressed too, preserving its saved setting.
+Closing advanced settings, including with Escape, restores dragging and the same
+selected popup if the native editing session is still active.
+Native settings/CDM menus likewise suppress BetterUI outlines until Blizzard
+restores its selections; this does not discard an unapplied BetterUI draft.
 Advanced edits are normal immediate settings and remain saved, including if
 combat or native Edit Mode exit interrupts the handoff. Custom Utility groups
 route to Custom Utility's settings/manager entry.

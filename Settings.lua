@@ -3584,9 +3584,18 @@ local function OpenStandaloneSettings()
 		window._buiPanel = panel
 		window:SetScript("OnShow", function(self)
 			if InCombatLockdown() then self:Hide(); return end
+			self:EnableKeyboard(true); self:SetPropagateKeyboardInput(true)
 			self:RegisterEvent("PLAYER_REGEN_DISABLED"); panel:Show()
 		end)
+		window:SetScript("OnKeyDown", function(self, key)
+			if InCombatLockdown() then return end
+			-- Consume Escape before the native binding can also exit Edit Mode.
+			-- OnHide emits SettingsClosed, which resumes our selection session.
+			self:SetPropagateKeyboardInput(key ~= "ESCAPE")
+			if key == "ESCAPE" then self:Hide() end
+		end)
 		window:SetScript("OnHide", function(self)
+			self:EnableKeyboard(false)
 			self:UnregisterEvent("PLAYER_REGEN_DISABLED"); self:StopMovingOrSizing(); panel:Hide()
 			self._buiFocusRequest = (self._buiFocusRequest or 0) + 1
 			self:SetFrameStrata("HIGH")

@@ -4,6 +4,7 @@ local _, NS = ...
 local Editor = { entries = {}, active = false }
 NS.AddonEditMode = Editor
 local driver = CreateFrame("Frame")
+local nativeSelectionAppearance = setmetatable({}, { __mode = "k" })
 local function DB() return NS.DB or BetterUIDB or {} end
 local function Public(value) if not (issecretvalue and issecretvalue(value)) then return value end end
 local function Number(value) value = Public(value); return type(value) == "number" and value == value and math.abs(value) < math.huge and value end
@@ -58,6 +59,74 @@ function Editor:UpdateSelectionInteraction(entry)
 	-- for settings windows. A DIALOG outline can render over HUD Edit Mode.
 	entry.selection:SetFrameStrata("MEDIUM")
 	entry.selection:SetFrameLevel(1000)
+end
+function Editor:UpdateNativeSelectionAppearance()
+	if InCombatLockdown() then return end
+	if self.active and self.advanced then
+		local manager = _G.EditModeManagerFrame
+		-- Cosmetic regions only: the native hide/lock/show methods also rebuild
+		-- party/raid previews and can install a tainted CompactUnitFrame OnUpdate.
+		-- Keep all snapshots external and leave native selection/layout state alone.
+		local function Suppress(selection)
+			if selection and not (selection.IsForbidden and selection:IsForbidden())
+				and not nativeSelectionAppearance[selection] then
+				local alpha, mouse = Number(selection:GetAlpha()), Public(selection:IsMouseEnabled())
+				if alpha and type(mouse) == "boolean" then
+					nativeSelectionAppearance[selection] = { alpha = alpha, mouse = mouse }
+					selection:SetAlpha(0); selection:EnableMouse(false)
+				end
+			end
+		end
+		-- Do not Hide/Show the grid: those scripts mutate native magnetism state.
+		if manager then Suppress(manager.Grid) end
+		-- The registry table can be protected. Use the same public lookup as
+		-- EditModeStyle, including singleton and indexed systems.
+		if manager and manager.GetRegisteredSystemFrame and Enum and Enum.EditModeSystem then
+			local function Find(system, index)
+				local frame = manager:GetRegisteredSystemFrame(system, index)
+				if frame and not (frame.IsForbidden and frame:IsForbidden()) then Suppress(frame.Selection) end
+			end
+			local indices = { [0] = true }
+			for index = 1, NUM_CHAT_WINDOWS or 10 do indices[index] = true end
+			for name, values in pairs(Enum) do
+				if type(name) == "string" and name:match("^EditMode.*SystemIndices$") and type(values) == "table" then
+					for _, index in pairs(values) do if type(index) == "number" then indices[index] = true end end
+				end
+			end
+			for _, system in pairs(Enum.EditModeSystem) do
+				Find(system)
+				for index in pairs(indices) do Find(system, index) end
+			end
+		end
+	else
+		for selection, state in pairs(nativeSelectionAppearance) do
+			if not (selection.IsForbidden and selection:IsForbidden()) then
+				selection:SetAlpha(state.alpha); selection:EnableMouse(state.mouse)
+			end
+			nativeSelectionAppearance[selection] = nil
+		end
+	end
+end
+function Editor:UpdateSelectionVisibility()
+	self:UpdateNativeSelectionAppearance()
+	if self.selectionRoot then
+		self.selectionRoot:SetShown(self.active and not self.advanced and not self.nativeSelectionsHidden and not InCombatLockdown())
+	end
+end
+function Editor:NativeSelectionsChanged(hidden)
+	self.nativeSelectionsHidden = hidden or nil
+	if hidden and self.active then
+		self.selected = nil
+		for _, entry in pairs(self.entries) do
+			if entry.dragging then
+				entry.frame:StopMovingOrSizing(); entry.dragging = nil
+				if not InCombatLockdown() then entry.savePosition() end
+			end
+			if entry.panel then entry.panel:Hide() end
+		end
+		self:UpdateDirty()
+	end
+	self:UpdateSelectionVisibility()
 end
 function Editor:UpdateDirty()
 	local dirty = false
@@ -127,6 +196,7 @@ function Editor:PauseForAdvanced(entry)
 		if target.panel then target.panel:Hide() end
 	end
 	self:UpdateDirty()
+	self:UpdateSelectionVisibility()
 end
 function Editor:ResumeAdvanced()
 	if not self.advanced then return end
@@ -137,7 +207,7 @@ function Editor:ResumeAdvanced()
 	if not self.active or InCombatLockdown() then return end
 	self:RefreshEntries()
 	for _, entry in pairs(self.entries) do self:UpdateSelectionInteraction(entry) end
-	if self.selectionRoot then self.selectionRoot:Show() end
+	self:UpdateSelectionVisibility()
 	if selected and self:IsEditing(selected.id) then self:Select(selected) end
 	self:UpdateDirty()
 end
@@ -238,7 +308,7 @@ function Editor:CreatePanel(entry)
 	return panel
 end
 function Editor:Select(entry)
-	if not self:IsEditing(entry.id) or self.advanced or InCombatLockdown() or not entry.selection then return end
+	if not self:IsEditing(entry.id) or self.advanced or self.nativeSelectionsHidden or InCombatLockdown() or not entry.selection then return end
 	for _, other in pairs(self.entries) do
 		if other.panel then other.panel:Hide() end
 		if other.selection and other.participating then other.selection:ShowHighlighted(); PaintSelection(other.selection) end
@@ -271,13 +341,14 @@ function Editor:Selection(entry)
 	if not self.selectionRoot then
 		self.selectionRoot = CreateFrame("Frame", nil, UIParent)
 		self.selectionRoot:SetAllPoints(UIParent); self.selectionRoot:EnableMouse(false)
+		self:UpdateSelectionVisibility()
 	end
 	local selection = CreateFrame("Frame", nil, self.selectionRoot, "EditModeSystemSelectionTemplate")
 	entry.selection = selection; AnchorSelection(entry)
 	selection:SetSystem({ GetSystemName = function() return entry.label end })
 	selection:SetScript("OnMouseDown", function(_, button) if button == "LeftButton" then self:Select(entry) end end)
 	selection:SetScript("OnDragStart", function()
-		if not self:IsEditing(entry.id) or self.advanced or InCombatLockdown() then return end
+		if not self:IsEditing(entry.id) or self.advanced or self.nativeSelectionsHidden or InCombatLockdown() then return end
 		self:Select(entry); entry.dragging = true; entry.frame:StartMoving()
 	end)
 	selection:SetScript("OnDragStop", function()
@@ -317,7 +388,7 @@ function Editor:Enter()
 	for _, entry in pairs(self.entries) do if entry.enabled() then enabled = true; break end end
 	if not enabled then return end
 	self.active, self.dirty = true, false
-	if self.selectionRoot then self.selectionRoot:Show() end
+	self:UpdateSelectionVisibility()
 	driver:RegisterEvent("PLAYER_REGEN_DISABLED"); driver:RegisterEvent("PLAYER_LOGOUT")
 	for _, entry in pairs(self.entries) do if entry.enabled() then self:Prepare(entry) end end
 end
@@ -335,6 +406,7 @@ function Editor:Leave(reason)
 		self.combatWarning = true
 	end
 	self.active, self.selected = false, nil
+	self:UpdateNativeSelectionAppearance()
 	if self.selectionRoot then self.selectionRoot:Hide() end
 	for _, entry in pairs(self.entries) do
 		if entry.participating then
@@ -355,6 +427,7 @@ function Editor:Leave(reason)
 end
 function Editor:FinishRestore()
 	if InCombatLockdown() then return end
+	self:UpdateNativeSelectionAppearance()
 	self.combatWarning = nil
 	for _, entry in pairs(self.entries) do if entry.restorePending then
 		entry.restorePending = nil; entry.refresh(); entry.restorePosition()
@@ -371,9 +444,10 @@ driver:SetScript("OnEvent", function(_, event)
 	elseif event == "PLAYER_REGEN_DISABLED" then Editor:Leave("combat")
 	else Editor.resumeAfterCombat = nil; Editor:Leave("logout") end
 end)
-EventRegistry:RegisterCallback("EditMode.Enter", function() Editor.nativeActive = true; Editor:Enter() end, Editor)
+EventRegistry:RegisterCallback("EditMode.Enter", function() Editor.nativeActive = true; Editor.nativeSelectionsHidden = nil; Editor:Enter() end, Editor)
 EventRegistry:RegisterCallback("EditMode.Exit", function()
 	Editor.nativeActive, Editor.resumeAfterCombat = false, nil
+	Editor.nativeSelectionsHidden = nil
 	Editor:Leave()
 end, Editor)
 EventRegistry:RegisterCallback("EditMode.SavedLayouts", function() Editor:Save() end, Editor)
@@ -389,10 +463,24 @@ end
 EventRegistry:RegisterCallback("EditModeExternal.hideDialog", ClearSelection, Editor)
 local hookedManagers = setmetatable({}, { __mode = "k" })
 EventRegistry:RegisterCallback("EditMode.Enter", function()
-	if not Editor.active then return end
+	-- Callback owners are unordered. Install observers even when this runs
+	-- before the callback that activates our editor; hooks only observe native UI.
 	local manager = _G.EditModeManagerFrame
 	if manager and manager.SelectSystem and not hookedManagers[manager] then
 		hookedManagers[manager] = true; hooksecurefunc(manager, "SelectSystem", ClearSelection)
+		if manager.HideSystemSelections then
+			hooksecurefunc(manager, "HideSystemSelections", function() Editor:NativeSelectionsChanged(true) end)
+		end
+		if manager.ShowSystemSelections then
+			hooksecurefunc(manager, "ShowSystemSelections", function()
+				Editor:NativeSelectionsChanged(false)
+			end)
+		end
+		if manager.RegisterSystemFrame then
+			hooksecurefunc(manager, "RegisterSystemFrame", function()
+				if Editor.active and Editor.advanced then Editor:UpdateNativeSelectionAppearance() end
+			end)
+		end
 	end
 end, driver)
 function Editor:RefreshEntries()

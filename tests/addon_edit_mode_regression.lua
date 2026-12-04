@@ -24,6 +24,9 @@ local function Object(parent)
 	function o:SetSize(width, height) self.width, self.height = width, height end
 	function o:SetEnabled(value) self.enabled = value end
 	function o:EnableMouse(value) self.mouse = value end
+	function o:IsMouseEnabled() return self.mouse == true end
+	function o:GetAlpha() return self.alpha or 1 end
+	function o:SetAlpha(value) self.alpha = value end
 	function o:SetFrameStrata(value) self.strata = value end
 	function o:Raise() self.raised = true end
 	function o:SetFrameLevel(value) self.level = value end
@@ -57,7 +60,31 @@ local env = setmetatable({ UIParent = ui, InCombatLockdown = function() return c
 		local old = object[method]; object[method] = function(...) old(...); fn(...) end
 	end,
 }, { __index = _G }); env._G = env
-env.EditModeManagerFrame = { SelectSystem = function() end }
+env.EditModeManagerFrame = {
+	SelectSystem = function() end,
+	HideSystemSelections = function(self) self.nativeHidden = true end,
+	ShowSystemSelections = function(self) self.nativeHidden = false end,
+	CheckHideAndLockEditMode = function() error('Addon entered native Edit Mode lock/preview lifecycle') end,
+	ShowIfActive = function() error('Addon entered native Edit Mode show/preview lifecycle') end,
+}
+local nativeSelection = Object(ui)
+nativeSelection:SetAlpha(.7); nativeSelection:EnableMouse(true)
+local passiveSelection = Object(ui)
+passiveSelection:SetAlpha(.4); passiveSelection:EnableMouse(false)
+local nativeGrid = Object(ui)
+nativeGrid:SetAlpha(.6); nativeGrid:EnableMouse(false)
+nativeGrid:SetScript('OnHide', function() error('Addon invoked native grid teardown') end)
+nativeGrid:SetScript('OnShow', function() error('Addon invoked native grid setup') end)
+env.EditModeManagerFrame.Grid = nativeGrid
+env.Enum = { EditModeSystem = { Party = 1, Chat = 2 }, EditModeChatFrameSystemIndices = { ChatFrame1 = 1 } }
+local nativeSystems = { { Selection = nativeSelection }, { Selection = passiveSelection } }
+env.EditModeManagerFrame.GetRegisteredSystemFrame = function(_, system, index)
+	if system == 1 and index == nil then return nativeSystems[1] end
+	if system == 2 and index == 1 then return nativeSystems[2] end
+end
+setmetatable(env.EditModeManagerFrame, { __index = function(_, key)
+	if key == 'registeredSystemFrames' then error('Read protected native registry table') end
+end })
 env.UIErrorsFrame = { AddMessage = function(self, message) self.last = message end }
 local ns = { DB = { enablePerformanceMonitor = true, enableSpellHistory = true, enableGeneralUtility = false,
 	perfShowFPS = true, perfFontSizes = { fps = 12 }, perfSegmentOrder = { 'fps', 'home', 'world', 'time' } }, Features = {},
@@ -98,7 +125,11 @@ Load('EditModePilots.lua')
 local initial = #objects
 combat = true; editor:Enter(); assert(not editor.active and #objects == initial, 'Combat enter allocated UI')
 editor:Enter(); assert(#messages == 1, 'Repeated blocked entry spammed combat warnings')
-combat = false; for _, callback in ipairs(callbacks['EditMode.Enter']) do callback[1](callback[2]) end
+combat = false
+-- Native callback registries are keyed by owner, not registration order.
+for index = #callbacks['EditMode.Enter'], 1, -1 do
+	local callback = callbacks['EditMode.Enter'][index]; callback[1](callback[2])
+end
 assert(editor:IsEditing('performance') and editor:IsEditing('spellHistory') and not editor:IsEditing('generalUtility'))
 assert(not ns.Features.GeneralUtility.frame, 'Disabled pilot was allocated for the editor')
 ns.DB.enableGeneralUtility = true; ns.FireSettingChanged(); assert(editor:IsEditing('generalUtility'))
@@ -130,6 +161,14 @@ for _, option in ipairs(entry.controls) do if option.kind == 'order' then
 end end
 assert(not editor.dirty and not entry.panel.Apply.enabled, 'Selecting a segment dirties saved settings')
 editor:Change(entry, font, 18)
+env.EditModeManagerFrame:HideSystemSelections()
+assert(editor.active and entry.frame.preview and not editor.selectionRoot.shown and not entry.panel.shown
+	and ns.DB.perfFontSizes.fps == 18 and editor.dirty, 'Native settings suppression discarded draft or left addon outlines active')
+editor:Select(entry); assert(not entry.panel.shown, 'Hidden native selections can still open addon popups')
+entry.selection.scripts.OnDragStart(); assert(not entry.frame.moving)
+env.EditModeManagerFrame:ShowSystemSelections()
+assert(editor.selectionRoot.shown and not entry.panel.shown and editor.dirty, 'Native return did not restore outlines without reopening popup')
+editor:Select(entry)
 editor:Cancel(); assert(ns.DB.perfFontSizes.fps == 12, 'Cancel did not deeply restore font settings')
 assert(not entry.panel.Apply.enabled and not entry.panel.Discard.enabled)
 entry.setPosition(25, -30); assert(ns.DB.perfX == 25); editor:Cancel(); assert(ns.DB.perfX == nil)
@@ -206,8 +245,13 @@ editor:Enter(); editor:Select(entry); editor:Change(entry, font, 25)
 assert(entry.panel.Advanced, 'Popup has no advanced-options route')
 entry.panel.Advanced.scripts.OnClick()
 assert(advanced == 'performance' and ns.DB.perfFontSizes.fps == 25, 'Advanced handoff lost edits or opened the wrong section')
-assert(editor.selectionRoot.shown and entry.selection.shown and not entry.selection.mouse and entry.selection.strata == 'MEDIUM'
-	and editor:IsEditing('spellHistory'), 'Advanced handoff hid the Edit Mode outline or left it interactive over settings')
+assert(not editor.selectionRoot.shown and not env.EditModeManagerFrame.nativeHidden and entry.selection.shown and not entry.selection.mouse and entry.selection.strata == 'MEDIUM'
+	and editor:IsEditing('spellHistory'), 'Advanced handoff left addon outlines interactive or entered native lifecycle')
+assert(nativeSelection.alpha == 0 and not nativeSelection.mouse and nativeSelection.shown
+	and passiveSelection.alpha == 0 and not passiveSelection.mouse,
+	'Advanced did not cosmetically suppress native outlines without hiding their frames')
+assert(env.EditModeManagerFrame.editModeLockState == nil, 'Advanced tainted native lock state')
+assert(nativeGrid.shown and nativeGrid.alpha == 0, 'Advanced left the grid visible or invoked native grid lifecycle')
 ns.DB.perfFontSizes.fps = 27 -- normal advanced edits persist immediately
 for _, callback in ipairs(callbacks['BetterUI.SettingsClosed']) do callback[1](callback[2]) end
 assert(editor.active and not editor.advanced and editor.selectionRoot.shown and entry.panel.shown and not editor.dirty,
@@ -215,9 +259,29 @@ assert(editor.active and not editor.advanced and editor.selectionRoot.shown and 
 assert(not entry.panel.Apply.enabled and not entry.panel.Discard.enabled)
 assert(entry.selection.mouse and entry.selection.strata == 'MEDIUM' and entry.selection.level == 1000,
 	'Advanced close raised the outline above native Edit Mode windows')
+assert(nativeSelection.alpha == .7 and nativeSelection.mouse and passiveSelection.alpha == .4 and not passiveSelection.mouse,
+	'Advanced close lost native outline alpha/mouse snapshots')
+assert(nativeGrid.shown and nativeGrid.alpha == .6, 'Advanced close lost grid presentation')
+editor:OpenAdvanced(entry)
+env.CooldownViewerSettings = { IsShown = function() return true end }
+env.EditModeManagerFrame:HideSystemSelections() -- native CDM owns its lifecycle
+for _, callback in ipairs(callbacks['BetterUI.SettingsClosed']) do callback[1](callback[2]) end
+assert(not editor.selectionRoot.shown and not entry.panel.shown and env.EditModeManagerFrame.nativeHidden,
+	'Closing BetterUI settings restored outlines over a nested native CDM editor')
+env.CooldownViewerSettings = nil
+env.EditModeManagerFrame:ShowSystemSelections()
+assert(editor.selectionRoot.shown and not entry.panel.shown,
+	'Native nested-editor return did not release temporary suppression')
+editor:OpenAdvanced(entry)
+env.EditModeManagerFrame:ShowSystemSelections()
+assert(nativeSelection.alpha == 0 and not nativeSelection.mouse and not editor.selectionRoot.shown,
+	'Native selection refresh exposed outlines over Advanced settings')
+for _, callback in ipairs(callbacks['BetterUI.SettingsClosed']) do callback[1](callback[2]) end
 editor:Leave(); assert(ns.DB.perfFontSizes.fps == 27, 'Native Edit Mode exit reverted advanced settings')
 editor:Enter(); editor:Select(entry); editor:OpenAdvanced(entry); ns.DB.perfFontSizes.fps = 29
 editor:Leave(); assert(ns.DB.perfFontSizes.fps == 29)
+assert(nativeSelection.alpha == .7 and nativeSelection.mouse, 'Editor exit left native outline presentation suppressed')
+assert(nativeGrid.alpha == .6, 'Editor exit retained Advanced grid suppression')
 for _, callback in ipairs(callbacks['BetterUI.SettingsClosed']) do callback[1](callback[2]) end
 assert(not editor.active and not editor.selectionRoot.shown, 'Advanced close reopened an already-exited editor')
 editor:Enter(); editor:Select(entry); editor:OpenAdvanced(entry); ns.DB.perfFontSizes.fps = 30
@@ -225,6 +289,12 @@ combat = true; driver.scripts.OnEvent(driver, 'PLAYER_REGEN_DISABLED')
 assert(not editor.active and not editor.advanced and ns.DB.perfFontSizes.fps == 30,
 	'Combat during advanced settings discarded normal settings changes')
 combat = false; driver.scripts.OnEvent(driver, 'PLAYER_REGEN_ENABLED')
+assert(nativeSelection.alpha == .7 and nativeSelection.mouse, 'Combat recovery retained Advanced native outline suppression')
+assert(nativeGrid.alpha == .6, 'Combat recovery retained Advanced grid suppression')
+nativeGrid.shown = false
+editor:Enter(); editor:OpenAdvanced(entry)
+for _, callback in ipairs(callbacks['BetterUI.SettingsClosed']) do callback[1](callback[2]) end
+assert(not nativeGrid.shown and nativeGrid.alpha == .6, 'Advanced enabled a previously disabled grid')
 ns.DB.enableTotemFrame, ns.DB.enableWhisperAlerts, ns.DB.whisperAlertVisual = true, true, false
 ns.FireSettingChanged()
 editor:Enter()

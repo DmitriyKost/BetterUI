@@ -47,6 +47,10 @@ update the existing clean checkout with `git pull --ff-only` instead of reclonin
 - Store addon state externally to Blizzard frames. Do not write native control
   fields such as cast-bar `playCastFX`: this caused secret-value taint. Keep
   cosmetic mutation separate from native frame/layout state.
+- Advanced Edit Mode handoff must not call native hide/lock/show lifecycle methods:
+  they write native lock state and rebuild compact-party previews, exposing later
+  secret-health comparisons to addon execution. Suppress selection presentation
+  only; discover systems through the public lookup, not the protected registry.
 - `ObjectiveTracker.lua` must not invoke native `BeginLayout`, `LayoutBlock`, or
   dirty/update methods to inject a preview. Those calls entered restricted aura
   code. Use only existing geometry and addon-owned presentation.

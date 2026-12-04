@@ -8,6 +8,8 @@ local function Object(parent)
 	function o:RegisterEvent(event) self.events[event] = true end
 	function o:UnregisterEvent(event) self.events[event] = nil end
 	function o:SetScript(key, fn) self.scripts[key] = fn end
+	function o:EnableKeyboard(value) self.keyboard = value end
+	function o:SetPropagateKeyboardInput(value) assert(not combat); self.propagate = value end
 	function o:SetSize(w, h) self.width, self.height = w, h end
 	function o:SetScale(value) self.scale = value end
 	function o:GetWidth() return self.width or 700 end
@@ -98,6 +100,16 @@ assert(window.width == 760 and window.height == 760 and window.scale == 1,
 assert(not source:sub(first):find("UIPanelWindows", 1, true), "Standalone window registered as exclusive UIPanel")
 ns.OpenSettingsSection('spellHistory')
 assert(editorPanel.focused == 'spellHistory' and window.raised and #jobs == 1)
+local nativeEditing, closedBeforeEscape = true, closeEvents
+window.scripts.OnKeyDown(window, 'A')
+assert(window.shown and window.propagate, 'Settings swallowed ordinary key bindings')
+window.scripts.OnKeyDown(window, 'ESCAPE')
+if window.propagate then nativeEditing = false end -- native Escape binding
+assert(not window.shown and not window.keyboard and not window.propagate and nativeEditing
+	and closeEvents == closedBeforeEscape + 1,
+	'Escape did not close settings and notify the editor before native Exit Edit Mode')
+ns.OpenSettingsSection('spellHistory')
+assert(window.keyboard and window.propagate, 'Reopening retained the previous Escape key suppression')
 local focused = editorPanel.focusCalls; window:Hide(); ns.OpenSettings()
 jobs[1](); assert(editorPanel.focusCalls == focused, 'Late focus request overrode a different reopen')
 jobs = {}; combat = true; local count = #objects; ns.OpenSettingsSection('performance')

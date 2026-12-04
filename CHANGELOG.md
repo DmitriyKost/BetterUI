@@ -99,6 +99,12 @@
 - Shared resource layout and text appearance participate in profile copying.
 
 ### Fixes and removals
+- BetterUI Edit Mode outlines now follow native temporary selection suppression
+  for settings/CDM menus. Advanced options cosmetically suppresses native outlines
+  without invoking native hide/lock/show methods that rebuild party-frame previews
+  in addon execution. Previews/drafts survive; only an active editor resumes.
+  The grid is temporarily suppressed too; Escape closes BetterUI settings and
+  returns to selection mode without also exiting native Edit Mode.
 - Hostile unit-frame cast bars turn red while the player's known interrupts are
   all cooling down (GCD excluded), retaining gray non-interruptible casts and
   normal friendly/player colors. Updates are event-driven and secret-safe.
