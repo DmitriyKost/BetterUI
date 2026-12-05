@@ -453,14 +453,15 @@ matrix, and poison modules do not use this gate. Existing reminder behavior
 fixtures explicitly opt into the prior all-context mode. Live defaults, opt-in
 and poison availability remain pending confirmation.
 
-### Interrupt marker source/implementation notes
+### Interrupt marker implementation
 
 Boss-warning divider correction was committed as `ef7a426` after author
 confirmation. The cast-bar marker is part of the subsequent presentation work.
 
-The tick maps the fixed ready timestamp inside the native cast endpoint range,
+The marker maps the fixed ready timestamp inside the native cast endpoint range,
 with BetterUI's shared GCD-free cooldown snapshots, existing colors and
-Target/Focus lifecycle. Installed/source 12.1.7.71263 exposes the used duration, status-bar
+Target/Focus lifecycle.
+Installed/source 12.1.7.71263 exposes the used duration, status-bar
 secret-value setters and Boolean alpha/color APIs. No native control state is
 written and no restricted timestamp math/geometry readback is used.
 
