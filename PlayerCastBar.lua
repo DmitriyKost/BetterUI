@@ -601,6 +601,7 @@ local function ApplyTextLayout(frame, width)
 end
 
 local castTimeHooks = setmetatable({}, { __mode = "k" })
+local castFinishHooks = setmetatable({}, { __mode = "k" })
 local function FormatPlayerCastTime(frame)
 	if not Feature._enabled or not Feature._savedState or IsEditModeActive() or not frame.CastTimeText then return end
 	local text = frame.CastTimeText:GetText()
@@ -1118,6 +1119,14 @@ function Feature:TryAttach()
 	if frame.UpdateCastTimeText and not castTimeHooks[frame] then
 		castTimeHooks[frame] = true
 		hooksecurefunc(frame, "UpdateCastTimeText", FormatPlayerCastTime)
+	end
+	if frame.PlayFinishAnim and not castFinishHooks[frame] then
+		castFinishHooks[frame] = true
+		-- Both FinishSpell (native OnUpdate) and HandleCastStop restore the
+		-- full atlas/white tint and show FX before calling this method. Repair
+		-- after those native writes, in the same call stack, not next frame.
+		-- Observe only: never call/stop animations or write native cast state.
+		hooksecurefunc(frame, "PlayFinishAnim", ApplyRuntimeCosmetics)
 	end
 
 	if IsStructuralUpdateBlocked(frame) then

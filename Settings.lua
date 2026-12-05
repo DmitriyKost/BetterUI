@@ -1201,7 +1201,7 @@ local function BuildPanelUI(panel)
 			panel._buiChecks[#panel._buiChecks + 1] = check
 			y = y - 30
 		end
-		AddOption("unitFramesDimClassColors", "Dim Native Health Colors", "Uses 65% of native class-color RGB on Player, Pet, Target, Focus, Target-of-Target, Focus-Target and party health fills, plus native fallback NPC health colors and styled Damage Meter class fills. Successfully inherited Platynator/BBP colors are not dimmed again. PRD, text, cast bars, shields and borders are unchanged. Restricted RGB retains native rendering. Off by default.", function()
+		AddOption("unitFramesDimClassColors", "Dim Native Health Colors", "Uses 65% of native class-color RGB on Player, Pet, Target, Focus, Target-of-Target and Focus-Target health fills, native fallback NPC colors, and styled Damage Meter class fills. Compact party and raid health fills are dimmed in both class-color and native reaction/custom-color modes. Successfully inherited Platynator/BBP colors are not dimmed again. PRD, text, cast bars, shields and borders are unchanged. Restricted RGB retains native rendering. Off by default.", function()
 			ApplyUnitFrames()
 			local meter = NS.Features and NS.Features.DamageMeter
 			if meter and meter.RefreshClassColors then meter:RefreshClassColors() end
@@ -1749,7 +1749,7 @@ local function BuildPanelUI(panel)
 		)
 		panel._buiChecks[#panel._buiChecks + 1] = panel._buiDamageMeterEnable
 		y = y - 34
-		y = ResourceNote(content, "Class-colored bar fills follow Dim Native Health Colors under Unit Frames (65% RGB). Native source/creature colors and text retain their own presentation.", y, 44)
+		y = ResourceNote(content, "Class fills follow Dim Native Health Colors under Unit Frames (65% RGB). Enemy Damage Taken uses a fixed dimmed-red fill. Other source colors and text are unchanged.", y, 44)
 		section:SetContentHeight(-y + 4)
 	end
 

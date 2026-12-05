@@ -9,7 +9,7 @@ local db, entries, writes, hooks, ns = {}, {}, 0, 0, { Features = {} }
 ns.DB = db
 local feature = { _enabled = true }
 local env = setmetatable({ NS = ns, Feature = feature, entryStates = entries, RAID_CLASS_COLORS = colors,
-	entryClassColorHooks = {}, hookedEntries = {}, issecretvalue = function(v) return v == secret end,
+	entryClassColorHooks = {}, hookedEntries = {}, enemyEntries = {}, issecretvalue = function(v) return v == secret end,
 	hooksecurefunc = function(entry, method, fn)
 		hooks = hooks + 1; local old = entry[method]; entry[method] = function(self, ...) old(self, ...); fn(self, ...) end
 	end,
@@ -29,7 +29,7 @@ local function Entry(class)
 	local color = colors[class]; local entry = { classFilename=class, isClassColorDesired=true, statusBarColor=color }
 	local bar = { fill=Texture(color.r,color.g,color.b,.8) }; entry.StatusBar = bar
 	function bar:GetStatusBarTexture() return self.fill end
-	function entry:IsCreature() if self.creature == nil then return false end; return self.creature end
+	function entry:IsCreature() error('Native spell IsCreature evaluated secret pet/mob flags in addon execution') end
 	function entry:UpdateStatusBarColor()
 		local chosen = self.nextColor or colors[self.classFilename] or self.statusBarColor
 		if chosen ~= self.statusBarColor then
@@ -40,7 +40,7 @@ local function Entry(class)
 	entries[entry] = {}; return entry,entries[entry]
 end
 local entry,state = Entry('ROGUE'); hook(entry); apply(entry,state)
-assert(writes==0 and hooks==0, 'Disabled dimming added row hooks or changed native tint')
+assert(writes==0 and hooks==1, 'Default class dimming changed native tint or duplicated the shared meter color hook')
 db.unitFramesDimClassColors=true; feature:RefreshClassColors()
 assert(hooks==1 and entry.StatusBar.fill.r==.65 and entry.StatusBar.fill.g==.96*.65 and entry.StatusBar.fill.a==.8)
 local before=writes
@@ -57,7 +57,7 @@ assert(entry.StatusBar.fill.r==.25 and entry.StatusBar.fill.a==1, 'Toggle restor
 db.unitFramesDimClassColors=true; feature:RefreshClassColors()
 entry.isClassColorDesired=false; entry.nextColor={r=.9,g=.2,b=.1}; entry:UpdateStatusBarColor()
 assert(entry.StatusBar.fill.r==.9 and not state.classDimmed, 'Native source/team colors were dimmed')
-entry.isClassColorDesired=true; entry.nextColor=colors.MAGE; entry.creature=true; entry:UpdateStatusBarColor()
+entry.isClassColorDesired=true; entry.nextColor={r=.25,g=.78,b=.92}; entry.creature=true; entry:UpdateStatusBarColor()
 assert(entry.StatusBar.fill.r==.25 and not state.classDimmed, 'Creature color selection was treated as player-class color')
 entry.creature=false; entry.nextColor={r=.25,g=.78,b=.92}; entry:UpdateStatusBarColor()
 assert(entry.StatusBar.fill.r==.25 and not state.classDimmed, 'Equal-RGB custom selection lost native source priority')
@@ -66,8 +66,8 @@ entry.classFilename=secret; apply(entry,state); assert(entry.StatusBar.fill.r==.
 entry.classFilename='MAGE'; apply(entry,state)
 entry.isClassColorDesired=secret; apply(entry,state); assert(entry.StatusBar.fill.r==.25 and not state.classDimmed)
 entry.isClassColorDesired=true; apply(entry,state)
-entry.creature=secret; apply(entry,state); assert(entry.StatusBar.fill.r==.25 and not state.classDimmed)
-entry.creature=false; apply(entry,state)
+entry.isPet,entry.isMob=secret,secret; apply(entry,state)
+assert(entry.StatusBar.fill.r==.25*.65 and state.classDimmed, 'Private detail flags blocked tinting an already-selected public native class color')
 colors.MAGE.r=secret; apply(entry,state)
 assert(entry.StatusBar.fill.r==secret and not state.classDimmed, 'Restricted components were multiplied or failed native rendering fallback')
 colors.MAGE.r=.25; entry.StatusBar.fill.r=.25; apply(entry,state)

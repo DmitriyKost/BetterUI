@@ -180,6 +180,54 @@ empowered spells on other classes, or upgrade/package validation.
 
 ## Recent class-independent additions
 
+### Player cast completion flash (pending live recheck)
+
+Author reports occasional finish animation/flash leakage. Installed Retail
+12.1.7.71319 matches source `440c243e0`, updated via the existing clean checkout.
+Native FinishSpell (OnUpdate) and HandleCastStop both restore the full atlas and
+white fill, show Flash, then play fade/finish FX. StandardFinish's OnPlay also
+shows its animation targets. Those native writes can follow BetterUI's event or
+runtime cosmetic pass in the same frame; a later repair cannot prevent that frame.
+
+TryAttach now installs one deduplicated secure PlayFinishAnim post-observer that
+reuses ApplyRuntimeCosmetics after native fill/FX writes. Native playCastFX,
+casting/channel state, animation Play/Stop and lifecycle methods are not changed
+or invoked by the observer. Existing enable/snapshot/Edit Mode gates still apply;
+the fix adds no frame, polling or timer and preserves resource placement geometry.
+
+The new fixture executes the actual cosmetic and attachment functions, models
+native completion after the addon pass, and checks the result immediately without
+advancing another frame. It fails against the pre-fix implementation with the
+native full atlas still visible; the correction passes for normal/craft/channel,
+native stop, combat and resource-height reuse. It verifies native animation/control
+ownership, latest-native-fill capture, single hook, disabled/Edit Mode and no-snapshot
+isolation. Related timer/font/Monk placement fixtures pass. These mocks do not prove
+native rendering or taint safety; actual completion appearance remains pending.
+
+### Enemy Damage Taken: fixed dimmed red; inheritance abandoned
+
+Author diagnostics confirmed `cache=0; target=restricted` before combat and three
+enemy rows with three restricted IDs in combat. No permitted identity key existed
+for joining frame colors to those rows. The author explicitly abandoned this
+feature and requested removal while retaining dimmed red. All observation/cache,
+creature-ID matching, acquisition events, shared resolver bridge, diagnostic
+command and experiment fixture were removed. Existing unit-frame Platynator/BBP
+inheritance remains independent and unchanged.
+
+Enemy Damage Taken source rows now use a fixed `.585, .078, .078` RGB (`#951414`)
+with native alpha, independent of the optional class dimmer. Only public tab
+metadata and source-row kind are read. Creature IDs, names, pet/mob flags and
+native IsCreature methods are not queried. The secret-predicate correction for
+class-colored spell details is retained. Row style/color/Init callbacks and the
+existing ScrollBox lifecycle apply/restore this simple tint without new events,
+polling, frames or timers.
+
+The replacement fixture covers fixed red, no compound writes, native alpha,
+opaque/forbidden metadata, other-tab/detail/player isolation, texture changes,
+class-color reuse and native restoration. It rejects identity/nameplate/timer/
+frame access. The fixed red was accepted in the earlier live feedback; the
+simplified code and rare restricted-state transitions still need a live recheck.
+
 ### Unit-frame power-color dimming (new; pending live)
 
 Dim Power Colors is a separate account-wide, default-off option beside Dim Class
@@ -214,6 +262,19 @@ not establish native rendering/taint behavior; live confirmation remains pending
       prior colors; health-class dimming remains controlled by its own checkbox.
 
 ### OLED class-health dimming / external NPC palette (pending live)
+
+Latest party/raid report: removed native-class eligibility/lookup from compact
+health tinting; all readable final native health colors now use .65 in compact
+party and raid frames, including class-off custom/reaction/disconnected hues.
+Raid standalone/grouped member names are explicitly covered; arena and pet-frame
+scope remains unchanged. The existing native health-color post-hook is reused.
+Native color-chooser no-setter exits and float-rounded already-tinted getters are
+recognized without compounding; public explicit-override changes invalidate that
+deduplication and preserve the new native hue for disable restoration.
+Fixtures cover all native modes, both raid naming families, private unit/class
+metadata with readable RGB, no-setter repeated calls, float rounding, alpha,
+texture/setting/Edit Mode restoration. Inaccessible RGB remains native. Live
+party/raid appearance and secret-state validation remain pending.
 
 Latest scope update: renamed UI to **Dim Native Health Colors**, retaining the
 existing unitFramesDimClassColors key/value. Added ToT/focus-target class fills and

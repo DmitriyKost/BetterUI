@@ -71,6 +71,7 @@ local states = { [frame] = state }; env.compactStates = states
 for _, name in ipairs({ 'UpdatePartyPlayerFrameVisibility', 'HideNativeRegion', 'StyleCompactAbsorbs', 'UpdateCompactPartyText', 'LayoutCompactBorder', 'StyleUnitFrameCastBar' }) do env[name] = function() end end
 env.IsSupportedCompactFrame = function() return true end; env.InCombatLockdown = function() return false end
 env.CompactUnitFrame_UpdateHealthColor = function(frame)
+	if env.skipNativeHealthSetter then return end
 	local r,g,b = frame.nativeR or .8, frame.nativeG or .6, frame.nativeB or .2
 	-- Like native code, an unchanged color need not call SetStatusBarColor.
 	if r ~= texture.r or g ~= texture.g or b ~= texture.b then frame.healthBar:SetStatusBarColor(r,g,b) end
@@ -86,12 +87,12 @@ frame.nativeR,frame.nativeG,frame.nativeB = .800000011920929, .600000023841858, 
 env.CompactUnitFrame_UpdateHealthColor(frame)
 assert(texture.r == frame.nativeR * .65 and texture.g == frame.nativeG * .65, 'Native float-rounded class colors were not recognized')
 frame.nativeR,frame.nativeG,frame.nativeB = .5,.5,.5; env.CompactUnitFrame_UpdateHealthColor(frame)
-assert(texture.r == .5 and texture.g == .5 and not state.dimApplied, 'Native disconnected/threat gray was dimmed')
+assert(texture.r == .5*.65 and texture.g == .5*.65 and state.dimApplied, 'Native disconnected/threat gray did not retain its hue under dimming')
 frame.nativeR,frame.nativeG,frame.nativeB = .8,.6,.2
 frame.optionTable.healthBarColorOverride = classColor; env.CompactUnitFrame_UpdateHealthColor(frame)
-assert(texture.r == .8, 'An explicit native color override was treated as class color')
+assert(texture.r == .52, 'An explicit native color override was not dimmed after native selection')
 frame.optionTable.healthBarColorOverride = nil; frame.classColors = false; env.CompactUnitFrame_UpdateHealthColor(frame)
-assert(texture.r == .8, 'Native reaction/custom mode was recolored')
+assert(texture.r == .52, 'Native reaction/custom mode was not dimmed')
 frame.classColors = true; texture.r,texture.g,texture.b = secret,secret,secret; compact(frame,state,true)
 assert(texture.r == secret and not state.dimApplied, 'Restricted native RGB did not remain native')
 env.CompactUnitFrame_UpdateHealthColor(frame)
@@ -99,7 +100,10 @@ db.unitFramesDimClassColors = false; style(frame); assert(texture.r == .8 and te
 db.unitFramesDimClassColors = true; style(frame); feature._enabled = false; compact(frame,state)
 assert(texture.r == .8 and texture.a == .7, 'Disable failed to restore native fill/alpha')
 feature._enabled = true
-for _, name in ipairs({ 'CompactRaidGroup1Member1', 'CompactArenaFrameMember1', 'CompactPartyFramePet1' }) do
+for _, name in ipairs({ 'CompactRaidGroup1Member1', 'CompactRaidFrame1' }) do
+	frame.nameToken = name; compact(frame,state); assert(texture.r == .52 and state.dimApplied, 'Raid native health tint is outside dimming scope')
+end
+for _, name in ipairs({ 'CompactArenaFrameMember1', 'CompactPartyFramePet1' }) do
 	frame.nameToken = name; compact(frame,state); assert(texture.r == .8 and not state.dimApplied)
 end
 frame.nameToken = 'CompactPartyFrameMember1'; compact(frame,state); editing = true; compact(frame,state)
@@ -112,7 +116,7 @@ env.CompactUnitFrame_UpdateHealthColor(frame); assert(texture.r == .65 and state
 frame.nativeR,frame.nativeG,frame.nativeB = .65,.65,.65
 frame.optionTable.healthBarColorOverride = { r = .65, g = .65, b = .65 }
 env.CompactUnitFrame_UpdateHealthColor(frame)
-assert(texture.r == .65 and not state.dimApplied, 'Native no-setter transition to custom gray retained stale Priest dim state')
+assert(texture.r == .65*.65 and state.dimApplied, 'Native no-setter transition to custom gray retained stale Priest dim state')
 db.unitFramesDimClassColors = false; style(frame); assert(texture.r == .65, 'Disabling dimming overwrote native custom gray')
 db.unitFramesDimClassColors=true; npcs.party1=true; frame.classColors=false
 frame.nativeR,frame.nativeG,frame.nativeB=.4,.5,.6
@@ -120,4 +124,20 @@ env.CompactUnitFrame_UpdateHealthColor(frame)
 assert(texture.r==.4*.65 and texture.g==.5*.65 and texture.a==.7, 'Native compact-party NPC fallback was not dimmed independently of class mode')
 local npcWrites=writes; style(frame); assert(writes==npcWrites, 'NPC fallback styling compounded native dimming')
 db.unitFramesDimClassColors=false; style(frame); assert(texture.r==.4 and texture.a==.7, 'Native NPC fallback did not restore')
-print('PASS native health dimming: class/pet/ToT scope, inherited NPC palettes untouched, native NPC-only fallback, opaque RGB passthrough, compact-party native priority/alpha, no compounding and restoration')
+db.unitFramesDimClassColors=true; style(frame)
+local noOpWrites=writes
+env.skipNativeHealthSetter=true
+for _=1,20 do env.CompactUnitFrame_UpdateHealthColor(frame) end
+assert(writes==noOpWrites and texture.r==.4*.65 and state.dimR==.4, 'Native no-setter updates compounded the current fill tint')
+-- Native texture getters round to float; treat our own tint as already applied.
+texture.r,texture.g,texture.b=.260000005,.324999988,.390000015
+env.CompactUnitFrame_UpdateHealthColor(frame)
+assert(writes==noOpWrites and state.dimR==.4, 'Float rounding made the no-setter path compound tint')
+db.unitFramesDimClassColors=false; style(frame); assert(texture.r==.4 and texture.a==.7)
+env.skipNativeHealthSetter=false
+db.unitFramesDimClassColors=true; frame.unit=secret; frame.classColors=secret
+frame.optionTable=secret; frame.nativeR,frame.nativeG,frame.nativeB=.2,.4,.6
+env.CompactUnitFrame_GetOptionUseClassColors=function() error('Addon entered native class-color option logic') end
+env.CompactUnitFrame_UpdateHealthColor(frame)
+assert(texture.r==.2*.65 and texture.g==.4*.65 and texture.a==.7, 'Private unit/class-mode metadata blocked a readable finished native color')
+print('PASS native health dimming: legacy class/pet/ToT, inherited NPC untouched, party/raid native class/custom/reaction hues, private metadata/RGB isolation, no-setter float stability and restoration')

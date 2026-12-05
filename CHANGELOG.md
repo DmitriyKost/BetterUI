@@ -107,6 +107,16 @@
 - Shared resource layout and text appearance participate in profile copying.
 
 ### Fixes and removals
+- Player cast-bar completion repairs the flat fill/tint and hidden FX immediately
+  after the native finish call, preventing late full-atlas/white flashes between
+  cosmetic repair frames. Uses one secure post-observer without changing native
+  cast-FX flags or animation lifecycle.
+- Damage Meter tinting no longer calls native IsCreature predicates, avoiding
+  secret pet/mob Boolean tests in spell-detail rows. Enemy Damage Taken keeps a
+  fixed dimmed-red fill; the abandoned NPC palette-matching/cache experiment and
+  its events/diagnostics were removed.
+- Compact party/raid health dimming applies to final native class, reaction and
+  custom colors; no-setter/float-rounded refreshes cannot compound the multiplier.
 - Platynator base-palette inheritance skips dynamic in-combat emphasis, matching
   its existing threat/target-override exclusions. Neutral training dummies no
   longer inherit red merely because they are fighting someone else.

@@ -2568,39 +2568,34 @@ local function ApplyCompactClassDim(frame, state, nativeUpdated)
 	if state.dimApplied and texture ~= state.dimTexture then RestoreCompactClassDim(state) end
 	local enabled = Feature._enabled and (_G.BetterUIDB or NS.DB or {}).unitFramesDimClassColors == true
 	local name = frame.GetName and Scrub(frame:GetName())
-	if not enabled or IsEditModeActive() or type(name) ~= "string" or not name:match("^CompactPartyFrameMember%d+$") then
+	local supported = type(name) == "string" and (name:match("^CompactPartyFrameMember%d+$")
+		or name:match("^CompactRaidFrame%d+$") or name:match("^CompactRaidGroup%d+Member%d+$"))
+	if not enabled or IsEditModeActive() or not supported then
 		RestoreCompactClassDim(state, nativeUpdated); return
 	end
-	local unit = Scrub(frame.unit)
 	local options = Scrub(frame.optionTable)
-	local color = type(unit) == "string" and GetClassColor(unit) or nil
-	local npc = not color and type(unit) == "string" and Scrub(UnitIsPlayer(unit)) == false
-	-- Native selection retains priority. Player fills still require a confirmed
-	-- class-color result; NPC fills use their native fallback hue. Inherited
-	-- palettes are only resolved on legacy mirrors, never by this native path.
-	if not texture or type(unit) ~= "string" then RestoreCompactClassDim(state, nativeUpdated); return end
-	if not npc and (type(options) ~= "table"
-		or isforbiddentable and isforbiddentable(options)
-		or issecretvalue and issecretvalue(options.healthBarColorOverride) or options.healthBarColorOverride ~= nil
-		or not CompactUnitFrame_GetOptionUseClassColors or Scrub(CompactUnitFrame_GetOptionUseClassColors(frame)) ~= true) then
-		RestoreCompactClassDim(state, nativeUpdated); return
+	local override
+	if type(options) == "table" and not (isforbiddentable and isforbiddentable(options)) then
+		override = Scrub(options.healthBarColorOverride)
 	end
-	if not color and not npc then RestoreCompactClassDim(state, nativeUpdated); return end
+	if not texture then RestoreCompactClassDim(state, nativeUpdated); return end
+	-- Native selection is authoritative in class AND reaction/custom modes.
+	-- Read only its finished fill color, not class/unit/threat predicates.
 	local r, g, b, a
 	if state.dimApplied and not nativeUpdated then r, g, b, a = state.dimR, state.dimG, state.dimB, state.dimA
 	else r, g, b, a = texture:GetVertexColor() end
 	local pr, pg, pb = Scrub(r), Scrub(g), Scrub(b)
 	if type(pr) ~= "number" or type(pg) ~= "number" or type(pb) ~= "number" then RestoreCompactClassDim(state, nativeUpdated); return end
-	if color then
-		local cr, cg, cb = Scrub(color.r), Scrub(color.g), Scrub(color.b)
-		if type(cr) ~= "number" or type(cg) ~= "number" or type(cb) ~= "number"
-			-- Native texture getters can round public class RGB to float precision.
-			or math.abs(pr - cr) > .00001 or math.abs(pg - cg) > .00001 or math.abs(pb - cb) > .00001 then
-			RestoreCompactClassDim(state, nativeUpdated); return
-		end
+	if state.dimApplied and nativeUpdated and state.dimOverride == override
+		and math.abs(pr - state.dimR * .65) <= .00001 and math.abs(pg - state.dimG * .65) <= .00001
+		and math.abs(pb - state.dimB * .65) <= .00001 then
+		-- The native color chooser may legitimately skip its setter. Its post-
+		-- hook must not dim our already-tinted output a second time.
+		state.dimA = a; return
 	end
 	if state.dimApplied and not nativeUpdated then return end
 	state.dimTexture, state.dimR, state.dimG, state.dimB, state.dimA = texture, r, g, b, a
+	state.dimOverride = override
 	state.dimApplied = true; texture:SetVertexColor(pr * .65, pg * .65, pb * .65, a)
 end
 local function RestoreCompactPowerDim(state, nativeUpdated)

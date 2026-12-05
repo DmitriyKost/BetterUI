@@ -26,6 +26,7 @@ local entryNameStates = setmetatable({}, { __mode = "k" })
 local ownerNameMaps = setmetatable({}, { __mode = "k" })
 local entryNameTooltipHooks = setmetatable({}, { __mode = "k" })
 local entryClassColorHooks = setmetatable({}, { __mode = "k" })
+local enemyEntries = setmetatable({}, { __mode = "k" })
 local ownerHooked = false
 local syncingWindowSizes = false
 local sizedFontFamilies = setmetatable({}, { __mode = "k" })
@@ -566,15 +567,15 @@ local function ApplyEntryClassDim(entry, state)
 	local texture = entry.StatusBar and entry.StatusBar:GetStatusBarTexture()
 	if state.classDimmed and texture ~= state.classDimTexture then RestoreEntryClassDim(entry, state) end
 	if not Feature._enabled or (NS.DB or _G.BetterUIDB or {}).unitFramesDimClassColors ~= true
-		or PublicClassColorValue(entry.isClassColorDesired) ~= true
-		or type(entry.IsCreature) ~= "function" or PublicClassColorValue(entry:IsCreature()) ~= false then
+		or PublicClassColorValue(entry.isClassColorDesired) ~= true then
 		RestoreEntryClassDim(entry, state); return
 	end
 	local token = PublicClassColorValue(entry.classFilename)
 	if issecretvalue and issecretvalue(entry.classFilename) then RestoreEntryClassDim(entry, state); return end
 	if token == nil or token == false then token = PublicClassColorValue(entry.unitClassFilename) end
 	local color = PublicClassColorValue(entry.statusBarColor)
-	-- Observe native selection, including source/creature/custom-color priority.
+	-- The native selected-color identity is sufficient; do not call IsCreature.
+	-- Spell rows implement that method with secret isPet/isMob Boolean tests.
 	-- Never call GetDesiredBarColor from addon execution or write its cache field.
 	if not texture or type(token) ~= "string" or not RAID_CLASS_COLORS or type(color) ~= "table" or color ~= RAID_CLASS_COLORS[token] then
 		RestoreEntryClassDim(entry, state); return
@@ -586,6 +587,52 @@ local function ApplyEntryClassDim(entry, state)
 	state.classDimTexture, state.classNativeR, state.classNativeG, state.classNativeB, state.classNativeA = texture, r, g, b, alpha
 	state.classDimColor = color
 	state.classDimmed = true; texture:SetVertexColor(r * .65, g * .65, b * .65, alpha)
+end
+local function CaptureEnemyRow(entry, data)
+	enemyEntries[entry] = nil
+	data = PublicClassColorValue(data)
+	if type(data) ~= "table" or isforbiddentable and isforbiddentable(data) then return end
+	if not Enum or not Enum.DamageMeterType or PublicClassColorValue(data.damageMeterType) ~= Enum.DamageMeterType.EnemyDamageTaken then return end
+	enemyEntries[entry] = true
+end
+local function RestoreEntryEnemyColor(entry, state)
+	if not state.enemyPainted then return end
+	local texture = entry.StatusBar and entry.StatusBar:GetStatusBarTexture()
+	if texture ~= state.enemyTexture then
+		state.enemyTexture:SetVertexColor(state.enemyNativeR, state.enemyNativeG, state.enemyNativeB, state.enemyNativeA)
+	else
+		local color = PublicClassColorValue(entry.statusBarColor)
+		if type(color) == "table" and not (isforbiddentable and isforbiddentable(color)) then
+			local r, g, b = color.r, color.g, color.b
+			if type(r) ~= "nil" and type(g) ~= "nil" and type(b) ~= "nil" then
+				local _, _, _, alpha = texture:GetVertexColor()
+				texture:SetVertexColor(r, g, b, alpha)
+			end
+		end
+	end
+	state.enemyPainted = false
+end
+local function ApplyEntryColors(entry, state)
+	-- A public tab choice and source-row kind are enough for a fixed color.
+	-- No creature identity, name, classification or secret pet/mob test is used.
+	local enemy = enemyEntries[entry] and type(entry.GetSpellID) ~= "function"
+		and PublicClassColorValue(entry.classFilename) == ""
+	if not Feature._enabled or not enemy then
+		RestoreEntryEnemyColor(entry, state); ApplyEntryClassDim(entry, state); return
+	end
+	ApplyEntryClassDim(entry, state) -- drops any old pooled class tint before enemy coloring
+	local texture = entry.StatusBar and entry.StatusBar:GetStatusBarTexture()
+	if state.enemyPainted and state.enemyTexture ~= texture then RestoreEntryEnemyColor(entry, state) end
+	if not texture then return end
+	local base = PublicClassColorValue(entry.statusBarColor)
+	if type(base) ~= "table" or isforbiddentable and isforbiddentable(base) then RestoreEntryEnemyColor(entry, state); return end
+	if state.enemyPainted and state.enemyBase == base then return end
+	local _, _, _, alpha = texture:GetVertexColor()
+	state.enemyTexture, state.enemyNativeR, state.enemyNativeG, state.enemyNativeB, state.enemyNativeA = texture, base.r, base.g, base.b, alpha
+	state.enemyBase = base
+	-- Retain the accepted dimmed-red fallback (#951414), independently of
+	-- external palettes and the optional class-health multiplier.
+	state.enemyPainted = true; texture:SetVertexColor(.585, .078, .078, alpha)
 end
 local function StyleEntry(entry, refreshNativeStyle)
 	if not Feature._enabled or not entry or not entry.StatusBar then
@@ -602,7 +649,7 @@ local function StyleEntry(entry, refreshNativeStyle)
 	EnsureEntryNameTooltip(entry)
 	local fill = bar:GetStatusBarTexture()
 	SetSmoothAsset(fill)
-	ApplyEntryClassDim(entry, state)
+	ApplyEntryColors(entry, state)
 	if fill.SetSnapToPixelGrid then
 		fill:SetSnapToPixelGrid(false)
 	end
@@ -638,6 +685,7 @@ local function RestoreEntry(entry, state)
 	local bar = entry.StatusBar
 	local fill = bar:GetStatusBarTexture()
 	RestoreEntryClassDim(entry, state)
+	RestoreEntryEnemyColor(entry, state)
 	-- Pooled rows may have a different class/source color now than at capture.
 	RestoreTextureAsset(fill, state.fill)
 	if state.fillSnapToPixelGrid ~= nil and fill.SetSnapToPixelGrid then
@@ -665,18 +713,25 @@ local function RestoreEntry(entry, state)
 end
 
 local function HookEntry(entry)
-	if entry and type(entry.UpdateStatusBarColor) == "function" and not entryClassColorHooks[entry]
-		and (NS.DB or _G.BetterUIDB or {}).unitFramesDimClassColors == true then
+	if entry and type(entry.UpdateStatusBarColor) == "function" and not entryClassColorHooks[entry] then
 		entryClassColorHooks[entry] = true
 		hooksecurefunc(entry, "UpdateStatusBarColor", function(frame)
 			local state = entryStates[frame]
-			if Feature._enabled and state then ApplyEntryClassDim(frame, state) end
+			if Feature._enabled and state then ApplyEntryColors(frame, state) end
 		end)
 	end
 	if not entry or hookedEntries[entry] then
 		return
 	end
 	hookedEntries[entry] = true
+	if type(entry.Init) == "function" then
+		hooksecurefunc(entry, "Init", function(frame, data)
+			if not Feature._enabled then return end
+			CaptureEnemyRow(frame, data)
+			local state = entryStates[frame]
+			if state then ApplyEntryColors(frame, state) end
+		end)
+	end
 	if type(entry.UpdateStyle) == "function" then
 		hooksecurefunc(entry, "UpdateStyle", function(frame)
 			StyleEntry(frame, true)
@@ -731,9 +786,13 @@ local function HookScrollBox(scrollBox)
 			end
 		end)
 		if ScrollUtil.AddInitializedFrameCallback then
-			ScrollUtil.AddInitializedFrameCallback(scrollBox, function(_, frame)
+			ScrollUtil.AddInitializedFrameCallback(scrollBox, function(_, frame, data)
 				if Feature._enabled then
 					entryNameOwners[frame] = scrollBox
+					if PublicClassColorValue(data) ~= nil then
+						CaptureEnemyRow(frame, data)
+						local state = entryStates[frame]; if state then ApplyEntryColors(frame, state) end
+					end
 					UpdateEntryName(frame, true)
 				end
 			end)
@@ -742,12 +801,17 @@ local function HookScrollBox(scrollBox)
 			ScrollUtil.AddReleasedFrameCallback(scrollBox, function(_, frame)
 				RemoveEntryName(frame)
 				entryNameOwners[frame] = nil
+				local state = entryStates[frame]; if state then RestoreEntryEnemyColor(frame, state) end
+				enemyEntries[frame] = nil
 			end)
 		end
 	end
 	if scrollBox.ForEachFrame then
-		scrollBox:ForEachFrame(function(frame)
+		scrollBox:ForEachFrame(function(frame, data)
 			entryNameOwners[frame] = scrollBox
+			data = PublicClassColorValue(data)
+			if data == nil and frame.GetElementData then data = PublicClassColorValue(frame:GetElementData()) end
+			if data then CaptureEnemyRow(frame, data) end
 			TrackEntry(frame)
 		end)
 	end
@@ -1185,12 +1249,13 @@ function Feature:Disable()
 	-- Capture the current native presentation again after any settings changes
 	-- made while the feature was disabled.
 	entryStates = setmetatable({}, { __mode = "k" })
+	enemyEntries = setmetatable({}, { __mode = "k" })
 	windowStates = setmetatable({}, { __mode = "k" })
 end
 
 function Feature:RefreshClassColors()
 	if not self._enabled then return end
-	for entry, state in pairs(entryStates) do HookEntry(entry); ApplyEntryClassDim(entry, state) end
+	for entry, state in pairs(entryStates) do HookEntry(entry); ApplyEntryColors(entry, state) end
 end
 
 eventFrame:RegisterEvent("ADDON_LOADED")

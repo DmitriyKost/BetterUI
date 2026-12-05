@@ -163,7 +163,7 @@ env.Feature._enabled = true
 env.ApplyEntryNameFont = applyNameFont
 env.CaptureEntry = function(entry) return env.entryStates[entry] end
 env.EnsureEntryNameTooltip, env.SetSmoothAsset = function() end, function() end
-env.ApplyEntryClassDim = function() end -- color behavior has its own real-helper fixture
+env.ApplyEntryColors = function() end -- color behavior has its own real-helper fixture
 env.LayoutEdges, env.SetEdgesShown = function() end, function() end
 env.EnsureEntryRegions = function() return { background = { Show = function() end }, edges = {} } end
 firstAlice.StatusBar.GetStatusBarTexture = function() return {} end

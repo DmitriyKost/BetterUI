@@ -578,6 +578,12 @@ deferral, and native fonts restore with the cast-bar skin.
 
 Optional rectangular styling for Blizzard's player cast bar. The spell name and remaining cast time are placed inside the bar, ornate artwork and the moving spark are removed, and flat semantic cast/channel colors are shown over a charcoal background. Width and height can be adjusted independently. Position and overall scale remain controlled by Blizzard Edit Mode.
 
+Completion cosmetics are reapplied synchronously after the native finish-FX call,
+covering native OnUpdate completion and spell-stop ordering. This keeps the full
+atlas/white tint or completion glows from flashing through between repair frames,
+including in Monk resource placement. Native animation/control state stays owned
+by Blizzard; no extra polling or timer is added.
+
 Account-wide controls under **Frames & Visuals → Player Cast Bar** are grouped
 into **Appearance** and **Placement**, with a shortcut to Blizzard Edit Mode.
 Size controls disable when styling is off without clearing saved dimensions.
@@ -1380,14 +1386,15 @@ Compact Party/Raid/Arena frames retain Blizzard's native health-color decisions.
 
 **Dim Native Health Colors** (formerly **Dim Class Colors**), under
 **Frames & Visuals → Unit Frames**, optionally scales class-colored health-fill
-RGB to **65%** on Player, Pet, Target, Focus, Target-of-Target, Focus-Target and party frames. It
+RGB to **65%** on Player, Pet, Target, Focus, Target-of-Target and Focus-Target frames. It
 defaults off and uses the existing account-wide unit-frame appearance settings.
 Styled Damage Meter class-colored bar fills follow the same toggle and factor.
 Native fallback NPC health colors are also dimmed after palette inheritance fails;
 successfully inherited Platynator/BBP colors are never scaled again. Only readable
 RGB is multiplied; inaccessible components retain native rendering. Compact party
-player fills still require Blizzard's class-color result; native NPC fills retain
-their selected hue with the same cosmetic factor. Disabling restores native tint.
+and raid health fills use the same factor on Blizzard's final chosen hue, including
+class, reaction, custom/override and disconnected colors, without rerunning native
+color selection. No-setter native updates cannot compound the tint. Disabling restores native tint.
 PRD, text, cast bars, absorbs and borders are excluded. The existing saved toggle
 is retained across the rename.
 
@@ -1406,7 +1413,7 @@ cast bars, text and borders are excluded. It is independent of native health dim
 
 Other full-bright class-color uses remain in PRD health, CDM tracked bars explicitly
 set to **Class**, Performance labels, Friends/Social names and Monk Unity stack
-text. Native compact raid/arena health also keeps its previous scope.
+text. Native compact arena health also keeps its previous scope.
 Resource-specific/custom segment colors are independent
 palettes, not raw Blizzard class colors.
 
@@ -1575,6 +1582,13 @@ When **Dim Native Health Colors** is enabled under Unit Frames, confirmed native
 class-colored Damage Meter fills use 65% RGB. Native creature, team/source and
 custom-color decisions keep priority; text and backgrounds are unaffected.
 Pooled entries restore their latest native color when dimming/styling is disabled.
+
+**Enemy Damage Taken** uses a fixed dimmed-red fill (`#951414`) with native alpha,
+independently of the class-health dim toggle. Other tabs and player/spell-detail
+colors retain their existing behavior. The fixed tint reads only the public tab
+and source-row kind; no creature identity, nameplate palette or secret pet/mob
+predicate is involved. Switching tabs, reusing rows or disabling styling restores
+the current native color.
 
 Secondary meter windows automatically inherit the primary Edit Mode frame's width and height when created and whenever the primary size changes. Their positions, tracked categories, sessions, lock state, and visibility remain independent.
 
