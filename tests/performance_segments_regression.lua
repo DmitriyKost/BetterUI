@@ -45,7 +45,7 @@ local env = setmetatable({
 		return timer
 	end },
 }, { __index = _G })
-local loader = assert(loadfile(root .. 'Performance.lua')); setfenv(loader, env); loader('BetterUI', ns)
+local loader = assert(loadfile(root .. 'Core/Performance.lua')); setfenv(loader, env); loader('BetterUI', ns)
 local perf = ns.Features.Performance
 perf:Disable(); assert(not perf.frame and #timers == 0)
 perf:Enable()

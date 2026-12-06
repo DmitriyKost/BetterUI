@@ -26,9 +26,9 @@ local function Client(account, character, name, class, specID, layouts)
 	}, { __index = _G }); env._G = env
 	local ns = { Features = {} }
 	local function Load(name) local f = assert(loadfile(root .. name)); setfenv(f, env); f('BetterUI', ns) end
-	Load('Core.lua'); local core = frames[1]; core.event(core, 'ADDON_LOADED', 'BetterUI')
+	Load('Core/Core.lua'); local core = frames[1]; core.event(core, 'ADDON_LOADED', 'BetterUI')
 	ns.ApplySettings = function() assert(not combat, 'Applied protected appearance during combat'); applies = applies + 1 end
-	Load('ConfigSharing.lua'); Load('EditModeProfiles.lua'); local driver = frames[#frames]
+	Load('Core/ConfigSharing.lua'); Load('Modules/EditMode/EditModeProfiles.lua'); local driver = frames[#frames]
 	local c = { ns = ns, env = env, core = core, profile = ns.EditModeProfiles, db = ns.DB }
 	function c:Drain() for _ = 1, 20 do if #jobs == 0 then return end; local work = jobs; jobs = {}; for _, fn in ipairs(work) do fn() end end; error('Unbounded layout callbacks') end
 	function c:Combat(value) combat = value end

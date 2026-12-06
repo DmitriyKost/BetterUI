@@ -74,7 +74,7 @@ env.ChatFrame1 = Object(); env.ChatFrame1.name = 'ChatFrame1'
 env.ChatFrame1Tab, env.ChatFrame1EditBox = Object(), Object()
 env.QuickJoinToastButton, env.ChatFrameMenuButton, env.ChatFrame1ButtonFrame = Object(), Object(), Object()
 env.ChatFrame1EditBox.HasFocus = function(self) return self.focused or false end
-local fn = assert(loadfile(root .. 'MouseoverFrames.lua')); setfenv(fn, env); fn('BetterUI', ns)
+local fn = assert(loadfile(root .. 'Core/MouseoverFrames.lua')); setfenv(fn, env); fn('BetterUI', ns)
 local feature, driver = ns.Features.MouseoverFrames, objects[#objects]
 local function Step(seconds, fps)
 	fps = fps or 60

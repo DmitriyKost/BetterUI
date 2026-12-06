@@ -13,7 +13,7 @@ local function Case(available)
 		end }
 	end
 	if available then Install() end
-	local loader = assert(loadfile(root .. 'SharedMedia.lua')); setfenv(loader, env); loader('BetterUI', {})
+	local loader = assert(loadfile(root .. 'Core/SharedMedia.lua')); setfenv(loader, env); loader('BetterUI', {})
 	if not available then
 		assert(events.ADDON_LOADED and #calls == 0)
 		driver.callback(driver, 'ADDON_LOADED', 'OtherAddon'); assert(#calls == 0)

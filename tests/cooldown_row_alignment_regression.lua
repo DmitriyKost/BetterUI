@@ -57,7 +57,7 @@ local function Case(direction, stride, count, scale)
 			local work = queued; queued = {}; for _, fn in ipairs(work) do fn() end
 		end
 	end
-	local loader = assert(loadfile(root .. 'CooldownRowAlignment.lua')); setfenv(loader, env); loader('BetterUI', ns)
+	local loader = assert(loadfile(root .. 'Modules/Cooldowns/CooldownRowAlignment.lua')); setfenv(loader, env); loader('BetterUI', ns)
 	local feature = ns.Features.CooldownRowAlignment
 	feature:Disable(); assert(writes == 0 and not next(driver.events), 'Disabled startup modified native layout')
 	viewer:Layout(); feature:Enable(); Drain()

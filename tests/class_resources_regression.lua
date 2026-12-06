@@ -87,9 +87,9 @@ local function Case(class, spec, powerType, current, maximum, expected, runeAlph
 		EnsurePersonalResourceDisplay = function() attachCalls = attachCalls + 1; return true end,
 		OnSettingChanged = function(callback) settingsChanged = callback end,
 	}
-	local appearanceLoader = assert(loadfile(root .. 'BarAppearance.lua'))
+	local appearanceLoader = assert(loadfile(root .. 'Modules/Appearance/BarAppearance.lua'))
 	setfenv(appearanceLoader, env); appearanceLoader('BetterUI', ns)
-	local loader = assert(loadfile(root .. 'ClassResourceBars.lua'))
+	local loader = assert(loadfile(root .. 'Modules/Resources/ClassResourceBars.lua'))
 	setfenv(loader, env); loader('BetterUI', ns)
 	local feature = ns.Features[powerType == enum.Chi and 'ChiBar'
 		or powerType == enum.ComboPoints and 'ComboPointBar' or 'ClassResourceBar']

@@ -74,17 +74,17 @@ The hover case runs at 60 FPS with the existing ~12 Hz hover scan:
 | CDM pool traversals during 20 coverage-only updates | 20 | 0 |
 | Coverage callbacks from 20 unrelated public death events | 20 | 0 |
 
-`MouseoverFrames.lua` skips hit testing when reveal is already forced, checks
+`Core/MouseoverFrames.lua` skips hit testing when reveal is already forced, checks
 overlapping hit/fade targets once and retains the actual stored alpha instead of
 repeatedly submitting an equivalent quantized value. Native alpha changes are
 still detected. Fade timing, ready checks, linked groups, secret-value handling
 and restoration remain covered.
 
-`BleedCoverageIcons.lua` separates count repainting from discovery/layout. Only
+`Modules/ClassFeatures/BleedCoverageIcons.lua` separates count repainting from discovery/layout. Only
 attached labels update when counts change. Native viewer data/acquisition,
 cooldown-ID assignment and combat-exit events still handle pooling, missing or
 late countdowns, specialization changes and retrying deferred allocations.
-`BleedPrediction.lua` ignores deaths that affect neither a current identity nor
+`Modules/ClassFeatures/BleedPrediction.lua` ignores deaths that affect neither a current identity nor
 a retained prediction; tracked deaths still clear coverage and notify listeners.
 
 ### Retained recurring work and limits
@@ -284,7 +284,7 @@ window. Neither FPS improvements nor a new CPU percentage are claimed.
 
 ## Confirmed findings and changes
 
-### UnitFrames.lua — targeted compact styling
+### Modules/UnitFrames/UnitFrames.lua — targeted compact styling
 
 `CompactUnitFrame_SetUpFrame` in Blizzard's `CompactUnitFrame.lua` calls
 `CompactUnitFrame_UpdateAll(frame)` synchronously after its setup function.
@@ -303,7 +303,7 @@ Structural work still runs when a real native setup/update resets it. Borders,
 fonts, absorbs and cast-bar restoration are not assumed permanently valid just
 because a frame was decorated once.
 
-### CooldownManager.lua — distinguish settled refreshes from initialization
+### Modules/Cooldowns/CooldownManager.lua — distinguish settled refreshes from initialization
 
 `QueueScan` previously scheduled the same 0, 0.2 and 1-second scan wave for
 color edits and `CooldownViewerSettings.OnDataChanged` as for initial loading.
@@ -324,9 +324,9 @@ in this baseline; they do not trigger full CDM scans. No change was needed there
 
 The standalone overlay was optimized during this audit, then removed during
 2.1 release scope cleanup. Its old synthetic fixtures are no longer maintained.
-Current player text and absorb presentation belong to `UnitFrames.lua`.
+Current player text and absorb presentation belong to `Modules/UnitFrames/UnitFrames.lua`.
 
-### ActionBarBorderHider.lua / ActionBarMacroTextHider.lua
+### Modules/ActionBars/ActionBarBorderHider.lua / Modules/ActionBars/ActionBarMacroTextHider.lua
 
 Every slot/layout/scale event previously created its own 0.3-second callback.
 The modules now coalesce those callbacks while retaining the delayed native
@@ -345,10 +345,10 @@ suppression during paging. In-game combat-toggle validation is still required.
 
 ### Resource bars
 
-* `ClassResourceBars.lua`: the shared Chi/Combo engine ignores explicitly
+* `Modules/Resources/ClassResourceBars.lua`: the shared Chi/Combo engine ignores explicitly
   unrelated power tokens while retaining missing/secret tokens, native update
   hooks, charged points, and form/spec recovery.
-* `StaggerBar.lua`: the native PRD calls SetValue every rendered frame, while
+* `Modules/ClassFeatures/StaggerBar.lua`: the native PRD calls SetValue every rendered frame, while
   UnitStagger publishes server-confirmed samples. After the existing secrecy
   check, equal Stagger/max-health samples skip repeated formatting, status value
   setters and tint. Geometry/visibility/native-art reconciliation and data reads
@@ -356,15 +356,15 @@ suppression during paging. In-game combat-toggle validation is still required.
 
 ### Other confirmed duplicate work
 
-* `MythicPlusTweaks.lua`: spell-cooldown events refresh portal cooldown widgets
+* `Modules/MythicPlus/MythicPlusTweaks.lua`: spell-cooldown events refresh portal cooldown widgets
   without restyling stats, keystone borders or secure portal attributes. Spell
   knowledge/map/settings updates retain full refreshes; bag changes use
   `BAG_UPDATE_DELAYED`. Combat recovery still performs a full pending refresh.
-* `DamageMeter.lua`: remove the second source-window row traversal already
+* `Modules/Combat/DamageMeter.lua`: remove the second source-window row traversal already
   performed by `HookScrollBox`; pooling, row-setting hooks and size sync remain.
-* `ObjectiveTracker.lua`: visit the main container once even when it is also in
+* `Modules/MythicPlus/ObjectiveTracker.lua`: visit the main container once even when it is also in
   the manager registry. Native text/marker/visibility and layout hooks remain.
-* `CharacterEquipmentAudit.lua`: hide its addon-owned driver when disabled so
+* `Modules/Character/CharacterEquipmentAudit.lua`: hide its addon-owned driver when disabled so
   its OnUpdate does not execute at all. Hidden frames still receive events.
   Enabled 0.2-second visibility polling is unchanged.
 
@@ -379,7 +379,7 @@ suppression during paging. In-game combat-toggle validation is still required.
 * **Compact UpdateAll hook:** native UpdateAll resets absorb/health visuals.
   Removing it or observing only setup would miss subsequent resets. Its callback
   remains targeted and outside the native stack, not a new per-unit event engine.
-* **PlayerCastBar.lua:** runtime cosmetics do run each active cast/channel frame.
+* **Modules/CastBars/PlayerCastBar.lua:** runtime cosmetics do run each active cast/channel frame.
   Native OnUpdate changes finish fills, colors, textures and glows after event
   processing; historical one-shot approaches produced visible flashes. A cached
   addon state alone would not detect those native resets. The driver stops when
@@ -397,21 +397,21 @@ suppression during paging. In-game combat-toggle validation is still required.
   per-visible-cast-bar OnUpdate to preserve the interrupt color after BBP's
   animation passes. Subsequently removed for release at the author's request;
   read-only unit-frame palette inheritance remains independent and supported.
-* **Performance.lua:** configurable FPS/latency polling is intrinsic to the
+* **Core/Performance.lua:** configurable FPS/latency polling is intrinsic to the
   display; it already caches rendered text and stops its ticker when disabled
   or when no metrics are selected.
-* **RoguePoisonReminder.lua:** Rogue-only 10-second polling catches the
+* **Modules/Reminders/RoguePoisonReminder.lua:** Rogue-only 10-second polling catches the
   time-based five-minute warning threshold without an aura event; secure-button
   and combat deferrals remain. A replacement needs expiry/secret-aura evidence.
-* **SpellHistory.lua:** already has one cancellable expiration timer, not a
+* **Modules/Combat/SpellHistory.lua:** already has one cancellable expiration timer, not a
   recurring poll. Player initiation/success correlation remains unchanged.
-* **PlayerAuraBlacklist.lua:** native CustomAuraContainer handles debuff
+* **Modules/Auras/PlayerAuraBlacklist.lua:** native CustomAuraContainer handles debuff
   filtering. Existing coalescing and restriction/Edit Mode events are needed;
   indexed aura restrictions make speculative callback replacements unsafe.
 * **BossAbilities / SocialFriends / TotemFrame / secondary ratings:** focused
   native acquisition/display hooks or coalesced layout notifications; no
   demonstrated high-frequency redundant global scan requiring a rewrite.
-* **ActionBarClickThrough.lua:** already coalesces delayed work and defers combat
+* **Modules/ActionBars/ActionBarClickThrough.lua:** already coalesces delayed work and defers combat
   mutation. Its restore/reapply path affects mouse interaction, so it was not
   changed merely to match the cosmetic-only action-bar modules.
 * **MerchantAssistant / statue removal:** user interaction/login/settings-driven

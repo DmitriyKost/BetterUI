@@ -1,5 +1,5 @@
 local root = (arg[1] or '.') .. '/'
-local file = assert(io.open(root .. 'DamageMeter.lua')); local source = file:read('*a'); file:close()
+local file = assert(io.open(root .. 'Modules/Combat/DamageMeter.lua')); local source = file:read('*a'); file:close()
 local start = assert(source:find('local function SetScrollBarMargin(', 1, true))
 local stop = assert(source:find('local function StyleSourceWindow(', start, true))
 local feature, hooks, secret = { _enabled = false }, 0, {}

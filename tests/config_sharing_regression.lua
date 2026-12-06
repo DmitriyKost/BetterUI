@@ -19,8 +19,8 @@ local env = setmetatable({
 }, { __index = _G }); env._G = env
 local function Load(path) local fn = assert(loadstring(Read(path))); setfenv(fn, env); fn("BetterUI", ns) end
 local function Drain() while #callbacks > 0 do local todo = callbacks; callbacks = {}; for _, fn in ipairs(todo) do fn() end end end
-Load("Core.lua"); local core = objects[1]; core.event(core, "ADDON_LOADED", "BetterUI"); Drain()
-Load("ConfigSharing.lua"); local sharing, driver, db = ns.ConfigSharing, objects[#objects], ns.DB
+Load("Core/Core.lua"); local core = objects[1]; core.event(core, "ADDON_LOADED", "BetterUI"); Drain()
+Load("Core/ConfigSharing.lua"); local sharing, driver, db = ns.ConfigSharing, objects[#objects], ns.DB
 db.generalUtilityIconSize, db.generalUtilityPosition = 48, { x = 350, y = 0 }
 db.customUtilityLeftSize, db.customUtilityLeftColumns = 52, 1
 db.customUtilityGroups = { left = { position = { x = -300, y = -20 }, entries = { { kind = "spell", id = 1966, glow = "brief" } } }, right = { entries = {} } }
@@ -99,10 +99,10 @@ combat = false; driver.event(driver, "PLAYER_REGEN_ENABLED"); Drain(); assert(no
 local registry = env.BetterUIDB.configSnapshots
 local real = sharing:Capture(); real.values.enableChiBar = true; real.values.dungeonPrepSlots = { unsafe = true }
 registry.old = real; registry.zero = { name = "Old", realm = "Realm", class = "MONK", spec = 0, specName = "No specialization", time = now, values = {} }
-Load("ConfigSharing.lua"); local cleaned = ns.ConfigSharing:GetSnapshots()
+Load("Core/ConfigSharing.lua"); local cleaned = ns.ConfigSharing:GetSnapshots()
 assert(not registry.zero and registry.old.values.enableChiBar == nil and registry.old.values.dungeonPrepSlots == nil)
 assert(#cleaned >= 2)
-local text = Read("ConfigSharing.lua")
+local text = Read("Core/ConfigSharing.lua")
 assert(not text:find("loadstring", 1, true), "Sharing executes pasted Lua")
 local packets, serial = {}, 0
 env.C_EncodingUtil = {

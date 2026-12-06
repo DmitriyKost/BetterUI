@@ -2,7 +2,7 @@
 local root = (arg[1] or '.') .. '/'
 local file = assert(io.open(root .. 'tests/addon_edit_mode_regression.lua'))
 local harness = file:read('*a'); file:close()
-local first = assert(harness:find("Load('EditModePilots.lua')", 1, true))
+local first = assert(harness:find("Load('Modules/EditMode/EditModePilots.lua')", 1, true))
 local setup = [[
 ns.Features.SkyridingHUD = Feature('skyriding', 'enableSkyridingHUD')
 ns.Features.PullCountdown = Feature('pullCountdown', 'enablePullCountdown')
@@ -39,7 +39,7 @@ function custom:OpenEditor(key)
  self.window:Show(); editor:AdvancedWindowShown(self.window)
 end
 -- Use actual appearance capture/restore methods, retaining tracking definitions.
-local f = assert(io.open(root .. 'CustomUtility.lua')); local source = f:read('*a'); f:close()
+local f = assert(io.open(root .. 'Modules/Cooldowns/CustomUtility.lua')); local source = f:read('*a'); f:close()
 local a = assert(source:find('function Feature:CaptureGroupAppearance(key)', 1, true))
 local b = assert(source:find('function Feature:ClearEditModePreview()', a, true))
 local impl = assert(loadstring('local Feature, Copy, DB = ...\n' .. source:sub(a, b - 1)))

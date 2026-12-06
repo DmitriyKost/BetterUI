@@ -77,7 +77,7 @@ local env = setmetatable({
 	GetCursorInfo = function() if cursor then return unpack(cursor) end end,
 	ClearCursor = function() cleared = cleared + 1 end,
 }, { __index = _G })
-for _, path in ipairs({ 'BarAppearance.lua', 'BarAppearanceSettings.lua' }) do
+for _, path in ipairs({ 'Modules/Appearance/BarAppearance.lua', 'Modules/Appearance/BarAppearanceSettings.lua' }) do
 	local loader = assert(loadfile(root .. path)); setfenv(loader, env); loader('BetterUI', ns)
 end
 assert(ns.BarAppearance:BuildSettings(content) == 778 and next(ns.DB) == nil and reloads == 0,

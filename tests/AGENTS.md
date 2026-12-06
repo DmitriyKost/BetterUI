@@ -27,15 +27,17 @@ Most fixtures take no argument or an optional repository root. Some take a
 ```bash
 for test in tests/*regression.lua; do
   case "$test" in
-    tests/cinematics_regression.lua) lua "$test" Cinematics.lua ;;
-    tests/damage_meter_names_regression.lua) lua "$test" DamageMeter.lua ;;
-    tests/party_player_visibility_regression.lua|tests/unit_frame_secret_texture_regression.lua) lua "$test" UnitFrames.lua ;;
-    tests/talking_head_regression.lua) lua "$test" TalkingHead.lua ;;
+    tests/cinematics_regression.lua) lua "$test" Modules/QualityOfLife/Cinematics.lua ;;
+    tests/damage_meter_names_regression.lua) lua "$test" Modules/Combat/DamageMeter.lua ;;
+    tests/party_player_visibility_regression.lua|tests/unit_frame_secret_texture_regression.lua) lua "$test" Modules/UnitFrames/UnitFrames.lua ;;
+    tests/talking_head_regression.lua) lua "$test" Modules/QualityOfLife/TalkingHead.lua ;;
     *) lua "$test" ;;
   esac || exit 1
 done
 lua tests/castbar_alignment.lua
-luac -p -o /dev/null *.lua tests/*.lua
+lua tests/personal_resource_prerequisites.lua
+lua tests/secondary_name_frames.lua
+luac -p -o /dev/null Core/*.lua Modules/*/*.lua tests/*.lua
 git diff --check
 ```
 
@@ -58,7 +60,23 @@ Table names are filename stems under `tests/` with `_regression.lua` appended.
 `release_manifest_regression.lua` checks current runtime dependencies, media and
 load order; update it when those contracts intentionally change.
 
+Build and validate a local distribution outside the checkout with:
+
+```bash
+python3 tools/package_addon.py --output /tmp/opencode/BetterUI.zip
+```
+
+The tool follows `.pkgmeta`, validates every TOC entry and ZIP member, and retains
+license/media attribution. For a structural-only move, add `--baseline REV` to
+verify original runtime bytes, file modes, asset paths and exact TOC order/headers.
+The pre-reorganization revision is `2ab035b`; historical source reads use its
+original flat filenames. The tool does not publish, tag or change versions.
+
 ## Live evidence
+
+Current source paths follow `BetterUI.toc`. For historical `git show REV:path`
+comparisons, keep the paths that actually existed in REV (including former flat
+root filenames); only present-day reads/loadfile calls use the new directories.
 
 Update the existing validation documents linked from root `AGENTS.md`, rather
 than making a new checklist for each patch. Separate source verification, modeled

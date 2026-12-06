@@ -37,7 +37,7 @@ local env = setmetatable({
 	end,
 }, { __index = _G }); env._G = env
 local ns = { Features = {} }
-local loader = assert(loadfile(root .. 'ChargeCountText.lua')); setfenv(loader, env); loader('BetterUI', ns)
+local loader = assert(loadfile(root .. 'Modules/Cooldowns/ChargeCountText.lua')); setfenv(loader, env); loader('BetterUI', ns)
 local feature = ns.Features.ChargeCountText
 feature:Disable(); assert(hooks == 0 and a.ChargeCount.Current.font == small)
 feature:Enable()

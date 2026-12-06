@@ -1,5 +1,5 @@
 local root = (arg[1] or "."):gsub("/$", "") .. "/"
-local file = assert(io.open(root .. "ObjectiveTracker.lua")); local source = file:read("*a"); file:close()
+local file = assert(io.open(root .. "Modules/MythicPlus/ObjectiveTracker.lua")); local source = file:read("*a"); file:close()
 local start = assert(source:find("local challengeClock =", 1, true))
 local finish = assert(source:find("local function StyleChallengeBlock()", start, true))
 local feature, ns = { _enabled = true }, { DB = { mythicPlusElapsedTimer = true } }

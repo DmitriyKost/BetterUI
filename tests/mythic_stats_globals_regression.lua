@@ -1,5 +1,5 @@
 local root = (arg[1] or ".") .. "/"
-local file = assert(io.open(root .. "MythicPlusTweaks.lua")); local source = file:read("*a"); file:close()
+local file = assert(io.open(root .. "Modules/MythicPlus/MythicPlusTweaks.lua")); local source = file:read("*a"); file:close()
 local start = assert(source:find("function Portals:UpdateStats(", 1, true))
 local finish = assert(source:find("function Portals:GetOwnedKeystoneInfo(", start, true))
 local sentinel, scoreText, scoreColor, queried = {}, nil, nil, 0

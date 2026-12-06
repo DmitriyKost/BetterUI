@@ -1,6 +1,6 @@
 -- Execute the production parser/formatter, not a duplicate parsing algorithm.
--- lua tests/objective_forces_precision_regression.lua ObjectiveTracker.lua
-local file = assert(io.open(arg[1] or "ObjectiveTracker.lua", "r"))
+-- lua tests/objective_forces_precision_regression.lua Modules/MythicPlus/ObjectiveTracker.lua
+local file = assert(io.open(arg[1] or "Modules/MythicPlus/ObjectiveTracker.lua", "r"))
 local source = file:read("*a")
 file:close()
 local first = assert(source:find("local function GetExactWeightedProgress(", 1, true))

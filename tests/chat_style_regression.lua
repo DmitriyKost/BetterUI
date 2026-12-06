@@ -1,6 +1,6 @@
 local root = (arg[1] or "."):gsub("/$", "") .. "/"
 local function Read(path) local file = assert(io.open(path)); local text = file:read("*a"); file:close(); return text end
-local source = Read(root .. "ChatStyle.lua")
+local source = Read(root .. "Modules/Social/ChatStyle.lua")
 local combat, hooks, callbacks, objects = false, {}, {}, {}
 local function Object()
 	local object = { alpha = 0.4, shown = true, scripts = {}, events = {}, file = "Native.ttf", fontHeight = 16, flags = "", textColor = { 1, 0.82, 0, 1 }, horizontal = "LEFT", vertical = "BOTTOM", points = {} }
@@ -419,7 +419,7 @@ print("PASS chat style: UIParent header/clipping mirror, selection, joined panel
 
 -- Execute the real panel prefix and section constructor together. Isolated
 -- control tests cannot catch a section inserted before panel initialization.
-local settings = Read(root .. "Settings.lua")
+local settings = Read(root .. "Core/Settings.lua")
 local sectionStart = assert(settings:find("local function CreateCollapsibleSection", 1, true))
 local buildStart = assert(settings:find("local function BuildPanelUI", sectionStart, true))
 local buildEnd = assert(settings:find('\n\tdo\n\t\tlocal section = CreateCollapsibleSection(panel, root, "continuousResources"', buildStart, true))

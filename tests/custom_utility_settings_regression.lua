@@ -1,5 +1,5 @@
 local root = (arg[1] or ".") .. "/"
-local f = assert(io.open(root .. "Settings.lua")); local source = f:read("*a"); f:close()
+local f = assert(io.open(root .. "Core/Settings.lua")); local source = f:read("*a"); f:close()
 local function Section(first, last)
 	local start = assert(source:find(first, 1, true))
 	return source:sub(start, assert(source:find(last, start + #first, true)) - 1)

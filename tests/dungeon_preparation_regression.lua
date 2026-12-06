@@ -1,6 +1,6 @@
 -- lua tests/dungeon_preparation_regression.lua .
 local rootPath = (arg[1] or '.') .. '/'
-local file = assert(io.open(rootPath .. 'DungeonPreparation.lua')); local source = file:read('*a'); file:close()
+local file = assert(io.open(rootPath .. 'Modules/Reminders/DungeonPreparation.lua')); local source = file:read('*a'); file:close()
 local combat, restricted, auraSecret, secret = false, false, false, {}
 local dungeon, keyRunning, buffActive, itemCount, enchantID = true, false, false, 2, nil
 local instanceType = 'party'
@@ -108,7 +108,7 @@ local env = setmetatable({ BetterUIDB = db, UIParent = ui,
 			return timer
 		end },
 }, { __index = _G }); env._G = env
-local style = assert(loadfile(rootPath .. 'ReminderStyle.lua')); setfenv(style, env); style('BetterUI', ns)
+local style = assert(loadfile(rootPath .. 'Modules/Reminders/ReminderStyle.lua')); setfenv(style, env); style('BetterUI', ns)
 local loader = assert(loadstring(source)); setfenv(loader, env); loader('BetterUI', ns)
 local feature = ns.Features.DungeonPreparation
 local eventFrame = objects[#objects]

@@ -32,7 +32,7 @@ local function Login(account, character, registered, specialization, beforeProfi
 	}, { __index = _G })
 	env._G = env
 	local ns = { Features = {} }
-	local loader = assert(loadfile(root .. 'Core.lua')); setfenv(loader, env)
+	local loader = assert(loadfile(root .. 'Core/Core.lua')); setfenv(loader, env)
 	loader('BetterUI', ns)
 	frame.callback(frame, 'ADDON_LOADED', 'BetterUI')
 	assert(ns.DB == account and env.BetterUIDB == account, 'Runtime DB interface changed')

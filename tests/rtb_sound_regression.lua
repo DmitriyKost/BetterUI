@@ -27,7 +27,7 @@ local env = setmetatable({
 	StopSound = function(id) stopped[#stopped + 1] = id end,
 }, { __index = _G })
 local ns = { DB = db, IsSettingsOpen = function() return settings end }
-local loader = assert(loadfile(root .. "RollTheBonesSound.lua")); setfenv(loader, env); loader("BetterUI", ns)
+local loader = assert(loadfile(root .. "Modules/ClassFeatures/RollTheBonesSound.lua")); setfenv(loader, env); loader("BetterUI", ns)
 local sound = ns.RollTheBonesSound
 assert(not next(driver.events) and #added == 0, "Disabled startup retained event work")
 sound:Refresh(true); assert(#added == 0)

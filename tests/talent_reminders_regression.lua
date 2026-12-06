@@ -77,11 +77,11 @@ local env = setmetatable({
 }, { __index = _G }); env._G = env
 local function Load(path) local fn = assert(loadstring(Read(path))); setfenv(fn, env); fn("BetterUI", ns) end
 local function Drain() while #callbacks > 0 do local work = callbacks; callbacks = {}; for _, fn in ipairs(work) do fn() end end end
-Load("Core.lua"); local core = objects[#objects]; core.OnEvent(core, "ADDON_LOADED", "BetterUI"); Drain()
+Load("Core/Core.lua"); local core = objects[#objects]; core.OnEvent(core, "ADDON_LOADED", "BetterUI"); Drain()
 ns.Print = function(message) shortcuts[#shortcuts + 1] = message end
-Load("ReminderStyle.lua")
+Load("Modules/Reminders/ReminderStyle.lua")
 ns.DB.remindersAllDifficulties = true -- exercise the existing dungeon/raid rule matrix with the shared opt-in
-Load("TalentReminders.lua"); local feature, driver = ns.Features.TalentReminders, objects[#objects]
+Load("Modules/Reminders/TalentReminders.lua"); local feature, driver = ns.Features.TalentReminders, objects[#objects]
 feature:Disable(); assert(not next(driver.events) and not feature.frame)
 assert(#feature:GetInstances() == 2 and tier == 2, "Journal enumeration didn't restore selected tier")
 assert(#feature:GetTalents() == 4 and #feature:GetBuilds() == 2)
@@ -259,7 +259,7 @@ env.GetBindingKey = nil; feature:ShowTalentShortcut()
 local count = #shortcuts
 combat = true; feature:ShowTalentShortcut(); assert(#shortcuts == count)
 combat = false
-assert(not Read("TalentReminders.lua"):find("OnUpdate", 1, true) and not Read("TalentReminders.lua"):find("NewTicker", 1, true))
+assert(not Read("Modules/Reminders/TalentReminders.lua"):find("OnUpdate", 1, true) and not Read("Modules/Reminders/TalentReminders.lua"):find("NewTicker", 1, true))
 feature:Enable(); Drain(); feature:DismissAll(); feature:Check(); assert(#feature.lastMessages == 0)
 local previews = 0
 ns.AddonEditMode = { IsEditing = function(_, id) return id == 'talentReminders' end,

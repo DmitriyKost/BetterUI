@@ -1,6 +1,6 @@
 -- Exercise the actual resource UI builders and shared slider/checkbox callbacks.
--- lua tests/resource_settings_regression.lua Settings.lua
-local file = assert(io.open(arg[1] or 'Settings.lua'))
+-- lua tests/resource_settings_regression.lua Core/Settings.lua
+local file = assert(io.open(arg[1] or 'Core/Settings.lua'))
 local source = file:read('*a'); file:close()
 local helpersEnd = assert(source:find('local function ParseActionBarIDs(', 1, true))
 local sectionsStart = assert(source:find('\tdo\n\t\tlocal section = CreateCollapsibleSection(panel, root, "continuousResources"', 1, true))

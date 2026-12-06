@@ -92,7 +92,7 @@ local env = setmetatable({
 		else local original = owner[name]; owner[name] = function(...) original(...); callback(...) end end
 	end,
 }, { __index = _G }); env._G = env
-local loader = assert(loadfile(root .. "PartyDefensives.lua")); setfenv(loader, env); loader("BetterUI", ns)
+local loader = assert(loadfile(root .. "Modules/UnitFrames/PartyDefensives.lua")); setfenv(loader, env); loader("BetterUI", ns)
 local feature = ns.Features.PartyDefensives
 local driver = objects[#objects]
 local function Drain() local jobs = callbacks; callbacks = {}; for _, job in ipairs(jobs) do job() end end
@@ -252,7 +252,7 @@ ns.DB.enablePartyDefensives = false; feature:RefreshSettings()
 assert(first.attributes["show-big-defensive"] == false, "Replacement lost native false setting")
 editing = false
 -- Independent offensive feature shares only the renderer implementation.
-local offensiveLoader = assert(loadfile(root .. "PartyOffensives.lua")); setfenv(offensiveLoader, env); offensiveLoader("BetterUI", ns)
+local offensiveLoader = assert(loadfile(root .. "Modules/UnitFrames/PartyOffensives.lua")); setfenv(offensiveLoader, env); offensiveLoader("BetterUI", ns)
 local offensive, offensiveDriver = ns.Features.PartyOffensives, objects[#objects]
 assert(not offensive._enabled and not next(offensiveDriver.events) and not next(offensive.displays))
 ns.DB.enablePartyOffensives = true

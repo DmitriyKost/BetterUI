@@ -29,7 +29,7 @@ For reports, include class/spec, client version, enabled features, reproduction
 steps and any Lua error or screenshot in
 [GitHub Issues](https://github.com/DmitriyKost/BetterUI/issues). Detailed validation
 notes are kept in the
-[Rogue/Monk checklist](../tests/ROGUE_MONK_RELEASE_VALIDATION.md); individual
+[Rogue/Monk checklist](ROGUE_MONK_RELEASE_VALIDATION.md); individual
 limitations and unconfirmed edge cases below remain relevant.
 
 Top-level features are opt-in on new installations. Existing choices are preserved when defaults or storage change.
@@ -1621,7 +1621,7 @@ with explicit cast-to-buff mappings. Retired talents and old variants are
 excluded; current talent-triggered effects such as Shield of Vengeance and
 Renewing Blaze retain their actual buff IDs. This is a curated current-effect
 list, not every possible racial/item/proc. Audit details and pinned sources
-are in the [defensives audit](../tests/PARTY_DEFENSIVES_1215_AUDIT.md). This is the
+are in the [defensives audit](PARTY_DEFENSIVES_1215_AUDIT.md). This is the
 data-audit version, not the current client/interface marker.
 Your combined selection applies to every party member, including externally
 applied defensives. Add missing helpful effects under **Additional spells**
@@ -1694,7 +1694,7 @@ The catalogue recorded in the 12.1.5 audit contains 27 buffs across 13 classes, 
 Zenith, Combustion, Arcane Surge, Shadow Dance, Ascendance, Power Infusion and
 Avenging Wrath. It uses actual helpful aura IDs, including separate cast/buff
 IDs for Arcane Surge, Bestial Wrath and Voidform. External buffs show on the
-recipient. See the [offensives audit](../tests/PARTY_OFFENSIVES_1215_AUDIT.md)
+recipient. See the [offensives audit](PARTY_OFFENSIVES_1215_AUDIT.md)
 for the data snapshot's sources and scope.
 
 This shows an effect **while its buff is active**, not the cooldown's ready time.
@@ -2379,6 +2379,13 @@ Prevent selected action bars from receiving mouse clicks while keeping their key
 ---
 
 ## Installation
+
+Runtime sources are organized under `Core/` and `Modules/`; the TOC remains the
+only loader. Upgrading from the former flat layout requires replacing the addon
+folder and fully restarting WoW to load the changed manifest paths. Settings and
+SavedVariables are not migrated by this reorganization. Textures/icons at the
+addon root and audio under `Sounds/` retain their original paths, including the
+external **BetterUI Smooth** media registration and persisted texture choices.
 
 1. Download or clone the desired repository version.
 2. Put the addon folder, named **BetterUI**, into:

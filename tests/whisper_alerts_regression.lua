@@ -35,7 +35,7 @@ local env = setmetatable({
 		timers[#timers + 1] = timer; return timer
 	end },
 }, { __index = _G }); env._G = env
-local fn = assert(loadfile(root .. 'WhisperAlerts.lua')); setfenv(fn, env); fn('BetterUI', ns)
+local fn = assert(loadfile(root .. 'Modules/Social/WhisperAlerts.lua')); setfenv(fn, env); fn('BetterUI', ns)
 local feature, driver = ns.Features.WhisperAlerts, objects[#objects]
 feature:Disable(); assert(next(driver.events) == nil and not feature.notice)
 ns.DB.enableWhisperAlerts = true; feature:RefreshSettings()
@@ -82,7 +82,7 @@ now = now + 2; timers[#timers].callback(); assert(not feature.notice.shown)
 feature:ResetPosition(); assert(ns.DB.whisperAlertPosition == nil and feature.notice.point[1] == 'BOTTOMLEFT')
 feature:Disable(); ns.AddonEditMode = nil
 -- Execute the actual settings section, including closed/combat late callbacks.
-local file = assert(io.open(root .. 'Settings.lua')); local settings = file:read('*a'); file:close()
+local file = assert(io.open(root .. 'Core/Settings.lua')); local settings = file:read('*a'); file:close()
 local first = assert(settings:find('\tif NS.Features.WhisperAlerts then', 1, true))
 local last = assert(settings:find('\n\tdo\n\t\tlocal section = CreateCollapsibleSection(panel, root, "continuousResources"', first, true))
 local content = Object()

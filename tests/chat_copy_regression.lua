@@ -29,7 +29,7 @@ local ns = { Print = function(message) prints[#prints + 1] = message end,
 	ReminderStyle = { Header = function() end, Text = Object, Button = Object } }
 local env = setmetatable({ CreateFrame = Object, UIParent = Object(), UISpecialFrames = {}, SlashCmdList = {},
 	issecretvalue = function(value) return value == secret end }, { __index = _G })
-local loader = assert(loadfile(root .. 'ChatCopy.lua')); setfenv(loader, env); loader('BetterUI', ns)
+local loader = assert(loadfile(root .. 'Modules/Social/ChatCopy.lua')); setfenv(loader, env); loader('BetterUI', ns)
 local lines = {
 	'|cff00ff00Alice|r: |Hitem:123|h[Some item]|h https://example.com',
 	'Привет |cnNORMAL_FONT_COLOR:world|r |Ttexture:16|t|Aatlas:16:16|a literal ||cffffffff',

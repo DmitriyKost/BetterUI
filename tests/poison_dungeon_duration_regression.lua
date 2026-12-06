@@ -1,5 +1,5 @@
 local root = (arg[1] or ".") .. "/"
-local file = assert(io.open(root .. "RoguePoisonReminder.lua")); local source = file:read("*a"); file:close()
+local file = assert(io.open(root .. "Modules/Reminders/RoguePoisonReminder.lua")); local source = file:read("*a"); file:close()
 local first = assert(source:find("local function WarningThreshold()", 1, true))
 local last = assert(source:find("\nend", first, true)) + 4
 local warningsFirst = assert(source:find("function Feature:GetWarnings()", 1, true))

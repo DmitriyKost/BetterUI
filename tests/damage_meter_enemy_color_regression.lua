@@ -1,5 +1,5 @@
 local root=(arg[1] or '.')..'/'
-local file=assert(io.open(root..'DamageMeter.lua'));local source=file:read('*a');file:close()
+local file=assert(io.open(root..'Modules/Combat/DamageMeter.lua'));local source=file:read('*a');file:close()
 local function Part(first,last)
 	local a=assert(source:find(first,1,true));return source:sub(a,assert(source:find(last,a+#first,true))-1)
 end

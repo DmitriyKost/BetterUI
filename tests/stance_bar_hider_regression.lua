@@ -27,7 +27,7 @@ local env = setmetatable({ UIParent = parent, StanceBar = bar,
 	hooksecurefunc = function() error('Installed stance/action-button hooks') end,
 	RegisterStateDriver = function() error('Replaced native visibility driver') end,
 }, { __index = _G }); env._G = env
-local loader = assert(loadfile(root .. 'StanceBarHider.lua')); setfenv(loader, env); loader('BetterUI', ns)
+local loader = assert(loadfile(root .. 'Modules/ActionBars/StanceBarHider.lua')); setfenv(loader, env); loader('BetterUI', ns)
 local feature, driver = ns.Features.StanceBarHider, objects[#objects]
 feature:Disable(); assert(parentWrites == 0 and next(driver.events) == nil)
 feature:Enable(); local count = #objects

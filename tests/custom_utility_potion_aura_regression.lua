@@ -84,7 +84,7 @@ local env = setmetatable({
 	C_StringUtil = { CreateNumericRuleFormatter = function() return { rules = {}, AddBreakpoint = function(self, rule) self.rules[#self.rules + 1] = rule end } end },
 	Enum = { NumericRuleFormatRounding = { Up = 1 } },
 }, { __index = _G })
-local fn = assert(loadfile(root .. 'CustomUtilityPotionAura.lua')); setfenv(fn, env); fn('BetterUI', ns)
+local fn = assert(loadfile(root .. 'Modules/Cooldowns/CustomUtilityPotionAura.lua')); setfenv(fn, env); fn('BetterUI', ns)
 local driver, api = objects[1], ns.CustomUtilityPotionAura
 local slot = { frame = Object(), entry = { kind = 'category', id = 4 } }
 api:Apply(slot)

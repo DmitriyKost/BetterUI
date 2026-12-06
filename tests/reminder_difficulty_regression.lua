@@ -13,7 +13,7 @@ local env = setmetatable({ InCombatLockdown = function() return combat end,
 	ActiveKey = function() return false end,
 	EnsureRoot = function() error('ALLOWED_GAMEPLAY') end,
 }, { __index = _G }); env._G = env
-local style = assert(loadfile(root .. 'ReminderStyle.lua')); setfenv(style, env); style('BetterUI', ns)
+local style = assert(loadfile(root .. 'Modules/Reminders/ReminderStyle.lua')); setfenv(style, env); style('BetterUI', ns)
 local function Guard(name, first, last, method)
 	local source = Read(name); local a = assert(source:find(first, 1, true)); local b = assert(source:find(last, a + #first, true))
 	local feature = { _enabled = true, _driver = true,
@@ -22,8 +22,8 @@ local function Guard(name, first, last, method)
 	local chunk = assert(loadstring('local NS, Feature, root = ...\n' .. source:sub(a, b - 1) .. '\nreturn ' .. method))
 	setfenv(chunk, env); return chunk(ns, feature, visual), feature
 end
-local prep, prepFeature = Guard('DungeonPreparation.lua', 'local function Refresh()', 'QueueRefresh = function()', 'Refresh')
-local talents, talentFeature = Guard('TalentReminders.lua', 'function Feature:Check(force)', 'local function Queue()', 'Feature.Check')
+local prep, prepFeature = Guard('Modules/Reminders/DungeonPreparation.lua', 'local function Refresh()', 'QueueRefresh = function()', 'Refresh')
+local talents, talentFeature = Guard('Modules/Reminders/TalentReminders.lua', 'function Feature:Check(force)', 'local function Queue()', 'Feature.Check')
 local function Exercise(allowed)
 	assert(ns.ReminderStyle.AllowsDifficulty() == allowed)
 	for _, entry in ipairs({ { prep, prepFeature }, { talents, talentFeature } }) do
@@ -41,6 +41,6 @@ ns.DB.remindersAllDifficulties = false; kind, difficulty = 'party', 2; Exercise(
 ns.DB.remindersAllDifficulties = true
 for _, case in ipairs({ { 'none', 0 }, { 'party', 1 }, { 'party', 2 }, { 'raid', 16 } }) do kind, difficulty = case[1], case[2]; Exercise(true) end
 assert(hidden > 0 and cancelled > 0 and unregistered == 1, 'Blocked preparation retained visibility driver/timer')
-assert(not Read('RoguePoisonReminder.lua'):find('AllowsDifficulty', 1, true)
-	and not Read('EncounterPoisonReminder.lua'):find('AllowsDifficulty', 1, true), 'Shared difficulty scope accidentally restricted poison mechanics')
+assert(not Read('Modules/Reminders/RoguePoisonReminder.lua'):find('AllowsDifficulty', 1, true)
+	and not Read('Modules/Reminders/EncounterPoisonReminder.lua'):find('AllowsDifficulty', 1, true), 'Shared difficulty scope accidentally restricted poison mechanics')
 print('PASS reminder difficulty: Mythic/M+ only by default, normal/heroic/raid/world/secret suppression, explicit opt-in, real pre-query guards, timer/driver cleanup and poison exemption')

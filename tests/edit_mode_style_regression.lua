@@ -42,7 +42,7 @@ local env = setmetatable({ EditModeManagerFrame = manager, NUM_CHAT_WINDOWS = 10
 		object[key] = function(self, ...) old(self, ...); fn(self, ...) end
 	end,
 }, { __index = _G }); env._G = env
-local load = assert(loadfile(root .. 'EditModeStyle.lua')); setfenv(load, env); load('BetterUI', ns)
+local load = assert(loadfile(root .. 'Modules/EditMode/EditModeStyle.lua')); setfenv(load, env); load('BetterUI', ns)
 callbacks['EditMode.Enter'](); callbacks['EditMode.Exit']()
 assert(getters == 0 and hooks == 0, 'Default 100% touched native selection art')
 db.editModeHighlightOpacity = 40; ns.EditModeStyle:RefreshSettings()

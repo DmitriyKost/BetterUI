@@ -1,6 +1,6 @@
 local root = (arg[1] or ".") .. "/"
 local function Read(path) local f = assert(io.open(root .. path)); local s = f:read("*a"); f:close(); return s end
-local source = Read("CooldownManager.lua")
+local source = Read("Modules/Cooldowns/CooldownManager.lua")
 local start = assert(source:find("local function RefreshRollTheBonesFont(", 1, true))
 local auraStart = assert(source:find("local ROLL_THE_BONES_AURAS = {", 1, true))
 local auraStop = assert(source:find("\n}", auraStart, true)) + 2
@@ -275,7 +275,7 @@ assert(env.eventFrame.events.UNIT_SPELLCAST_SUCCEEDED == nil)
 assert(env.eventFrame.events.UNIT_SPELLCAST_SENT == nil)
 tracker.attach(viewer)
 assert(#objects == count and state.host.shown and state.pulse.plays == played, 'Re-enable recreated art or replayed old buff')
-assert(Read("Settings.lua"):find('"cooldownManagerOutlawRollTheBones", trackerY', 1, true))
+assert(Read("Core/Settings.lua"):find('"cooldownManagerOutlawRollTheBones", trackerY', 1, true))
 env.NS.CooldownIconStyle = {
 	IsSelected = function() return true end,
 	CreateGlow = function(_, parent) return Object(parent) end,

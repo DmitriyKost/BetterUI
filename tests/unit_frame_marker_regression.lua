@@ -1,5 +1,5 @@
 local root = (arg[1] or ".") .. "/"
-local file = assert(io.open(root .. 'UnitFrames.lua')); local source = file:read('*a'); file:close()
+local file = assert(io.open(root .. 'Modules/UnitFrames/UnitFrames.lua')); local source = file:read('*a'); file:close()
 local cleanup = assert(source:find('local function RestoreNativeRegions()', 1, true))
 local cleanupEnd = assert(source:find('local function SetBetterUIFont', cleanup, true))
 local marker = assert(source:find('local function HideRaidMarker(region)', 1, true))

@@ -24,7 +24,7 @@ local env = setmetatable({
 	C_UnitAuras = { GetPlayerAuraBySpellID = function(id) return auras[id] end },
 	C_Timer = { After = function(_, fn) pending[#pending + 1] = fn end },
 }, { __index = _G })
-local loader = assert(loadfile(root .. 'EncounterPoisonReminder.lua')); setfenv(loader, env); loader('BetterUI', ns)
+local loader = assert(loadfile(root .. 'Modules/Reminders/EncounterPoisonReminder.lua')); setfenv(loader, env); loader('BetterUI', ns)
 local feature, driver = ns.Features.EncounterPoisonReminder, frames[1]
 local nativeEnsure = feature.EnsureFrame
 assert(#feature:GetRules() == 0 and next(ns.DB) == nil)

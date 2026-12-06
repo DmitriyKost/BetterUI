@@ -73,9 +73,9 @@ local env = setmetatable({
 	end,
 }, { __index = _G }); env._G = env
 env.NS = ns
-local labels = assert(loadstring(Section(Read('PersonalResourceBars.lua'), 'local labelFonts = {}', 'local function SnapshotTexture')))
+local labels = assert(loadstring(Section(Read('Modules/Resources/PersonalResourceBars.lua'), 'local labelFonts = {}', 'local function SnapshotTexture')))
 setfenv(labels, env); labels()
-local load = assert(loadfile(root .. 'EnergyResourceLayout.lua')); setfenv(load, env); load('BetterUI', ns)
+local load = assert(loadfile(root .. 'Modules/Resources/EnergyResourceLayout.lua')); setfenv(load, env); load('BetterUI', ns)
 local energy, driver = ns.Features.EnergyResourceLayout, objects[#objects]
 local refreshes = 0
 ns.RefreshPlayerEnergyLayout = function() refreshes = refreshes + 1 end
@@ -131,7 +131,7 @@ prd.PowerBar:SetShown(true); Drain(); assert(ns.IsPRDEnergyVisible())
 
 -- Execute the actual segmented layout: geometry changes only on our display,
 -- never on native PRD Energy/Health frames.
-local resources = Read('ClassResourceBars.lua')
+local resources = Read('Modules/Resources/ClassResourceBars.lua')
 local ownDriver = {}
 env.NS, env.driver = ns, ownDriver
 env.GetAppearance = function() return 206, 14, 2 end
@@ -155,7 +155,7 @@ class = 'DRUID'; power = 1; driver.callback(driver, 'UPDATE_SHAPESHIFT_FORM'); D
 power = 3; driver.callback(driver, 'UNIT_DISPLAYPOWER', 'player'); Drain(); assert(display.points[1][3] == 'BOTTOM')
 prd.PowerBar:SetValue(secret)
 assert(energy.energyBar.value == secret, 'Mirror did not forward restricted native Energy')
-local continuous = Read('PersonalResourceBars.lua')
+local continuous = Read('Modules/Resources/PersonalResourceBars.lua')
 env.Public = function(value) if value ~= secret then return value end end
 env.GetSpecialization, env.GetSpecializationInfo = function() return 1 end, function() return 103 end
 env.Enum = { PowerType = { LunarPower = 8 } }
@@ -172,7 +172,7 @@ energy:Disable(); Drain(); assert(not ns.IsPRDEnergyVisible() and display.points
 -- Real player routing branch: the owned health fill expands; the power bar
 -- stays a sibling with unchanged height and the mirror visibility hooks use
 -- the same suppression state during native updates.
-local unit = Read('UnitFrames.lua')
+local unit = Read('Modules/UnitFrames/UnitFrames.lua')
 local player, holder, health, sourcePower, targetPower = Frame(), Frame(), Frame(), Frame(), Frame()
 local holderParent = holder.parent
 env.PlayerFrame = player
@@ -223,7 +223,7 @@ assert(energy.energyBar.points[1][1] == 'BOTTOM' and energy.energyBar.points[1][
 local staggerDisplay = Frame(prd)
 env.state = { display = staggerDisplay }
 env.GetDesiredAppearance = function() return 280, 30 end
-local staggerLayout = assert(loadstring(Section(Read('StaggerBar.lua'), 'local function ApplyGeometry(target)', 'local function CapturePlayerFrameArt()') .. '\nreturn ApplyGeometry'))
+local staggerLayout = assert(loadstring(Section(Read('Modules/ClassFeatures/StaggerBar.lua'), 'local function ApplyGeometry(target)', 'local function CapturePlayerFrameArt()') .. '\nreturn ApplyGeometry'))
 setfenv(staggerLayout, env); staggerLayout()(staggerDisplay)
 assert(staggerDisplay.width == 206 and staggerDisplay.height == 14 and staggerDisplay.points[1][2] == sharedHost,
 	'Brewmaster width/height or anchor differs from the Chi row')

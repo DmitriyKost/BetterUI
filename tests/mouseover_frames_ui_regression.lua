@@ -44,10 +44,10 @@ local env = setmetatable({ UIParent = Object(), UISpecialFrames = {},
 	end,
 	InCombatLockdown = function() return combat end,
 }, { __index = _G })
-local runtime = assert(loadfile(root .. 'MouseoverFrames.lua')); setfenv(runtime, env); runtime('BetterUI', ns)
+local runtime = assert(loadfile(root .. 'Core/MouseoverFrames.lua')); setfenv(runtime, env); runtime('BetterUI', ns)
 local feature = ns.Features.MouseoverFrames
 local refreshes = 0; feature.Refresh = function() refreshes = refreshes + 1 end
-local ui = assert(loadfile(root .. 'MouseoverFramesUI.lua')); setfenv(ui, env); ui('BetterUI', ns)
+local ui = assert(loadfile(root .. 'Core/MouseoverFramesUI.lua')); setfenv(ui, env); ui('BetterUI', ns)
 combat = true; local initial = #objects; feature:OpenEditor(); assert(#objects == initial and not feature.editor)
 assert(settingsOpen, 'Combat-rejected open closed another settings window')
 combat = false; feature:OpenEditor()

@@ -1,5 +1,5 @@
 local root = (arg[1] or '.') .. '/'
-local file = assert(io.open(root .. 'PlayerCastBar.lua')); local source = file:read('*a'); file:close()
+local file = assert(io.open(root .. 'Modules/CastBars/PlayerCastBar.lua')); local source = file:read('*a'); file:close()
 local start = assert(source:find('local castFontFamilies = {}', 1, true))
 local stop = assert(source:find('local function ApplyRuntimeCosmetics(', start, true))
 local mode, allocations = false, 0

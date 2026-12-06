@@ -46,7 +46,7 @@ local env = setmetatable({ C_AddOns = { IsAddOnLoaded = function(name) assert(na
 	C_NamePlate = { GetNamePlateForUnit = function() error('Inspected nameplate') end, GetNamePlates = function() error('Scanned plates') end },
 }, { __index = _G })
 env._G = env
-local ns = {}; local loader = assert(loadfile(root .. 'PlatynatorColors.lua')); setfenv(loader, env); loader('BetterUI', ns)
+local ns = {}; local loader = assert(loadfile(root .. 'Modules/UnitFrames/PlatynatorColors.lua')); setfenv(loader, env); loader('BetterUI', ns)
 local resolver = ns.PlatynatorColors
 local function Check(expected, unit)
 	local r, g, b = resolver:GetBaseColor(unit or 'target')
@@ -136,7 +136,7 @@ palette.caster.r = previous
 profile.style = '_builtin'; Check(nil); profile.style = '_custom'
 loaded = false; Check(nil); loaded = true
 -- Execute the real UnitFrames color dispatch: Platy wins over BBP, class/pet colors win over both.
-local file = assert(io.open(root .. 'UnitFrames.lua')); local source = file:read('*a'); file:close()
+local file = assert(io.open(root .. 'Modules/UnitFrames/UnitFrames.lua')); local source = file:read('*a'); file:close()
 local start = assert(source:find('local function ApplyHealthColor(', 1, true))
 local finish = assert(source:find('local function ApplyTextVisibility(', start, true))
 local bbpCalls, classUnit = 0, nil

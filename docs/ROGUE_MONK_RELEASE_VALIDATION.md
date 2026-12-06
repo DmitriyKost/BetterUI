@@ -180,6 +180,33 @@ empowered spells on other classes, or upgrade/package validation.
 
 ## Recent class-independent additions
 
+### Repository directory reorganization (structural only; live smoke test reported)
+
+The pre-move baseline is `2ab035b`. All 75 runtime Lua implementations and their
+Git executable modes are preserved, with the same basenames and byte-identical
+contents under Core/ and two-level Modules/ domains. The TOC differs only in those
+file paths: headers, SavedVariables, dependencies and all 75 relative load positions
+are unchanged, with no additions or duplicates. No runtime code, loader, feature
+registration, settings/migration data or namespace contract was rewritten.
+
+Technical reviews/validation records moved into docs/. Current-path fixtures and
+documentation were updated; historical Git baseline reads retain the filenames
+that existed at their referenced commits. Complete standalone regressions, the
+three additional Lua fixtures, recursive Lua syntax and documentation links pass.
+Media-generator checks and SharedMedia regression retain the root asset paths
+and BetterUI Smooth registration; all media bytes and license text are unchanged.
+
+`tools/package_addon.py --output /tmp/opencode/BetterUI-2.1.0-structure.zip
+--baseline 2ab035b` builds/verifies a 95-file package, including exactly one copy
+of every runtime file, unchanged media/license/attribution and the changelog.
+docs, tests, tools, skills, instructions and local diagnostics are excluded by
+packaging rules. ASSETS.md only updates the moved SharedMedia source reference.
+Author subsequently reported that loading the addon preserved their configuration.
+Enabling/disabling every high-level feature checkbox and brief training-dummy
+combat produced no errors. They explicitly did not test every individual feature.
+This is a live smoke test, not exhaustive gameplay validation; a full client
+restart was recommended but not separately confirmed in the report.
+
 ### Player cast completion flash (pending live recheck)
 
 Author reports occasional finish animation/flash leakage. Installed Retail
@@ -358,9 +385,9 @@ restoration, component secrecy, texture replacement and unitClassFilename detail
 rows. Settings coverage checks immediate targeted refresh and no meter refresh
 from unrelated Unit Frames controls. Live Damage Meter appearance remains pending.
 
-Audit: remaining full-bright class uses are PRD health (`PersonalResourceBars.lua`),
-opt-in class-mode tracked fills and Monk Unity text (`CooldownManager.lua`),
-Performance labels (`Performance.lua`), friend/social names (`SocialFriends.lua`),
+Audit: remaining full-bright class uses are PRD health (`Modules/Resources/PersonalResourceBars.lua`),
+opt-in class-mode tracked fills and Monk Unity text (`Modules/Cooldowns/CooldownManager.lua`),
+Performance labels (`Core/Performance.lua`), friend/social names (`Modules/Social/SocialFriends.lua`),
 and health frames outside the dim scope (native compact raid/arena).
 Resource segments use their independent configured palettes. These were inspected
 and retain their prior scopes/appearance; no global class table is modified.
@@ -388,7 +415,7 @@ arithmetic/comparisons, texture replacement, restoration of the latest native
 color and real bottom-row integration through combat/resource transitions.
 Settings tests cover Rogue/Monk-only controls, disabled dependencies and targeted
 toggle dispatch without global refresh. Character storage and shared-appearance
-allowlisting retain the setting. Incremental call counts are in PERFORMANCE_REVIEW.md;
+allowlisting retain the setting. Incremental call counts are in [PERFORMANCE_REVIEW.md](PERFORMANCE_REVIEW.md);
 standalone fixtures cannot establish native visual/taint safety or live CPU cost.
 
 First live attempt failed: EvaluateUnpacked rejected a secret percentage from

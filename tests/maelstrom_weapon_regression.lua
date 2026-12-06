@@ -63,7 +63,7 @@ local env = setmetatable({ CreateFrame = function(_, _, parent) return Object(pa
 }, { __index = _G })
 env.PersonalResourceDisplayFrame.ClassFrameContainer = Object(env.PersonalResourceDisplayFrame)
 env.hooksecurefunc = function() error("Aura rendering must not depend on hooks on exported frame proxies") end
-local file = assert(io.open(root .. "MaelstromWeaponBar.lua")); local source = file:read("*a"); file:close()
+local file = assert(io.open(root .. "Modules/ClassFeatures/MaelstromWeaponBar.lua")); local source = file:read("*a"); file:close()
 local load = assert(loadstring(source)); setfenv(load, env); load("BetterUI", ns)
 local feature, driver = ns.Features.MaelstromWeaponBar, objects[#objects]
 feature:Disable(); assert(not feature.host)

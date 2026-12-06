@@ -35,7 +35,7 @@ local function countLegacyPower(source, powerToken)
 	return unrelated
 end
 
-local sharedResourceSource = read(root .. 'ClassResourceBars.lua')
+local sharedResourceSource = read(root .. 'Modules/Resources/ClassResourceBars.lua')
 local sharedResourceSection = section(sharedResourceSource,
 	'local function ShouldUpdateForPowerEvent(', 'for _, resourceConfig in ipairs(resources) do')
 local sharedEnv = setmetatable({ issecretvalue = function(value) return type(value) == 'table' end }, { __index = _G })
@@ -53,7 +53,7 @@ for _, spec in ipairs({ { 'ChiBar.lua', 'CHI' }, { 'ComboPointBar.lua', 'COMBO_P
 	assert(shouldUpdate(resource, 'UNIT_POWER_FREQUENT', spec[2]) == resource.usesFrequentPower,
 		'Frequent-power event policy does not match the resource adapter')
 	assert(before == 20 and after == 0, 'Unrelated power triggers still redraw resource bars')
-	print(('PASS %s -> ClassResourceBars.lua: unrelated energy-event redraws %d -> %d; own-resource and secret/unknown payloads preserved'):format(spec[1], before, after))
+	print(('PASS %s -> Modules/Resources/ClassResourceBars.lua: unrelated energy-event redraws %d -> %d; own-resource and secret/unknown payloads preserved'):format(spec[1], before, after))
 end
 
 local function countSourceRows(source)
@@ -69,7 +69,7 @@ local function countSourceRows(source)
 	local loader = assert(loadstring(text)); setfenv(loader, env); loader()(window)
 	return rows
 end
-assert(countSourceRows(old('DamageMeter.lua')) == 2 and countSourceRows(read(root .. 'DamageMeter.lua')) == 1, 'Detail window enumerates its rows twice')
+assert(countSourceRows(old('DamageMeter.lua')) == 2 and countSourceRows(read(root .. 'Modules/Combat/DamageMeter.lua')) == 1, 'Detail window enumerates its rows twice')
 print('PASS damage detail window: existing row traversals 2 -> 1')
 
 local function portalRefresh(source)
@@ -87,7 +87,7 @@ local function portalRefresh(source)
 	return stats, cooldowns
 end
 local oldPortal = portalRefresh(old('MythicPlusTweaks.lua'))
-local newPortal, cools = portalRefresh(read(root .. 'MythicPlusTweaks.lua'))
+local newPortal, cools = portalRefresh(read(root .. 'Modules/MythicPlus/MythicPlusTweaks.lua'))
 assert(oldPortal == 4 and newPortal == 0 and cools == 4, 'Portal cooldown change still performs full stats/security styling')
 print('PASS portal cooldown event: full icon refreshes 4 -> 0; four cooldown updates retained')
 local function staggerFrames(source, verifyFallback)
@@ -127,7 +127,7 @@ local function staggerFrames(source, verifyFallback)
 	maximum = 2000; local before = updates; update(); assert(updates == before + 1, 'Max-health changes were lost')
 	return initial
 end
-assert(staggerFrames(old('StaggerBar.lua')) == 20 and staggerFrames(read(root .. 'StaggerBar.lua'), true) == 1, 'Unchanged public Stagger values still reformat/redraw')
+assert(staggerFrames(old('StaggerBar.lua')) == 20 and staggerFrames(read(root .. 'Modules/ClassFeatures/StaggerBar.lua'), true) == 1, 'Unchanged public Stagger values still reformat/redraw')
 print('PASS Stagger stable samples: data redraws 20 -> 1; changed pool, maximum health and secrecy transitions retained')
 
 local function containerStyles(source)
@@ -144,7 +144,7 @@ local function containerStyles(source)
 	local loader = assert(loadstring(text)); setfenv(loader, env); loader()()
 	return count
 end
-assert(containerStyles(old('ObjectiveTracker.lua')) == 2 and containerStyles(read(root .. 'ObjectiveTracker.lua')) == 1, 'Main objective container styled twice via alias')
+assert(containerStyles(old('ObjectiveTracker.lua')) == 2 and containerStyles(read(root .. 'Modules/MythicPlus/ObjectiveTracker.lua')) == 1, 'Main objective container styled twice via alias')
 print('PASS objective root also in manager registry: header styling 2 -> 1')
 
 local function runUnitQueues(source, fullFirst)
@@ -188,9 +188,9 @@ local function runUnitQueues(source, fullFirst)
 	return full, styled[first] or 0, styled[second] or 0, styled[dynamic] or 0, queueFrame, env
 end
 local oldFull, oldFirst = runUnitQueues(old('UnitFrames.lua'))
-local full, first, second = runUnitQueues(read(root .. 'UnitFrames.lua'))
+local full, first, second = runUnitQueues(read(root .. 'Modules/UnitFrames/UnitFrames.lua'))
 assert(oldFull == 1 and full == 0 and first == 1 and second == 0, 'Setup does not stay targeted/coalesced')
-local mergedFull, mergedFirst, mergedSecond, dynamic = runUnitQueues(read(root .. 'UnitFrames.lua'), true)
+local mergedFull, mergedFirst, mergedSecond, dynamic = runUnitQueues(read(root .. 'Modules/UnitFrames/UnitFrames.lua'), true)
 assert(mergedFull == 1 and mergedFirst == 1 and mergedSecond == 1 and dynamic == 1, 'Global pass duplicates or loses pending frames')
 print(('PASS compact setup burst: legacy passes %d -> %d; affected-frame styling %d -> %d; global traversal deduplicated'):format(oldFull, full, oldFirst, first))
 
@@ -209,11 +209,11 @@ local function runScans(source, startup, cancel, upgrade)
 	return count, #callbacks
 end
 local oldScans = runScans(old('CooldownManager.lua'), false)
-local newScans = runScans(read(root .. 'CooldownManager.lua'), false)
+local newScans = runScans(read(root .. 'Modules/Cooldowns/CooldownManager.lua'), false)
 assert(oldScans == 3 and newScans == 1, 'Stable layout still repeats delayed scans')
-assert(runScans(read(root .. 'CooldownManager.lua'), true) == 3, 'Initialization retries were lost')
-assert(runScans(read(root .. 'CooldownManager.lua'), true, true) == 0, 'Cancelled scan generation still executes')
-assert(runScans(read(root .. 'CooldownManager.lua'), false, false, true) == 4, 'Structural request during a queued live scan lost its loading retries')
+assert(runScans(read(root .. 'Modules/Cooldowns/CooldownManager.lua'), true) == 3, 'Initialization retries were lost')
+assert(runScans(read(root .. 'Modules/Cooldowns/CooldownManager.lua'), true, true) == 0, 'Cancelled scan generation still executes')
+assert(runScans(read(root .. 'Modules/Cooldowns/CooldownManager.lua'), false, false, true) == 4, 'Structural request during a queued live scan lost its loading retries')
 print(('PASS stable CDM scan burst: scans %d -> %d; three loading retries and cancellation retained'):format(oldScans, newScans))
 
 local function actionFixture(file, source, updated)
@@ -256,7 +256,7 @@ local function actionFixture(file, source, updated)
 end
 for _, file in ipairs({ 'ActionBarBorderHider.lua', 'ActionBarMacroTextHider.lua' }) do
 	local oldTimers, oldWrites = actionFixture(file, old(file), false)
-	local newTimers, newWrites = actionFixture(file, read(root .. file), true)
+	local newTimers, newWrites = actionFixture(file, read(root .. 'Modules/ActionBars/' .. file), true)
 	assert(oldTimers == 20 and newTimers == 1 and oldWrites == 40 and newWrites == 1, 'Action event fan-out or restore/reapply still redundant')
 	print(('PASS %s slot burst: delayed callbacks %d -> %d; writes per region %d -> %d; deselection/combat/disable verified'):format(file, oldTimers, newTimers, oldWrites, newWrites))
 end

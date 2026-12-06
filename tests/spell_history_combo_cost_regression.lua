@@ -60,7 +60,7 @@ local env = setmetatable({
 		timers[#timers + 1] = timer; return timer
 	end },
 }, { __index = _G }); env._G = env
-local file = assert(io.open(root .. "SpellHistory.lua")); local source = file:read("*a"); file:close()
+local file = assert(io.open(root .. "Modules/Combat/SpellHistory.lua")); local source = file:read("*a"); file:close()
 local chunk = assert(loadstring(source)); setfenv(chunk, env); chunk("BetterUI", ns)
 local feature, driver = ns.Features.SpellHistory, objects[#objects]
 local function Sent(guid, id) driver.scripts.OnEvent(driver, "UNIT_SPELLCAST_SENT", "player", secret, guid, id) end

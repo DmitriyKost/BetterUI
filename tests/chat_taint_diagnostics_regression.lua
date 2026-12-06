@@ -1,5 +1,5 @@
 local root = (arg[1] or '.') .. '/'
-local file = assert(io.open(root .. 'ChatStyle.lua')); local source = file:read('*a'); file:close()
+local file = assert(io.open(root .. 'Modules/Social/ChatStyle.lua')); local source = file:read('*a'); file:close()
 local first = assert(source:find('function Feature:PrintTaintDiagnostics()', 1, true))
 local last = assert(source:find('function Feature:RefreshSettings()', first, true))
 local secret, output, checks = {}, {}, {}

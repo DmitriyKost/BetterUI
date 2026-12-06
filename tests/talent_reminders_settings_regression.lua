@@ -71,7 +71,7 @@ local env = setmetatable({
 }, { __index = _G })
 local function Load(path) local loader = assert(loadstring(Read(path))); setfenv(loader, env); loader("BetterUI", ns) end
 local function Drain() local work = callbacks; callbacks = {}; for _, fn in ipairs(work) do fn() end end
-Load("ReminderStyle.lua"); Load("TalentRemindersUI.lua")
+Load("Modules/Reminders/ReminderStyle.lua"); Load("Modules/Reminders/TalentRemindersUI.lua")
 local content, slider = Object("Frame"), {}
 content.shown = false
 function slider:RefreshResourceValue(value) self.enabled = value end
@@ -143,9 +143,9 @@ Click("Dungeon"); Pick(editor.where); Pick(editor.what); Click("Avoid")
 assert(Button("Avoid").active.shown and not Button("Require").active.shown and editor.summary.text:find("Avoid:", 1, true))
 local count = #rules; Click("Add reminder"); assert(#rules == count + 1 and rules[#rules].policy == "avoid")
 Click("Require"); Click("Add reminder"); assert(rules[#rules].policy == "require" and Button("Require").active.shown)
-assert(Read("Settings.lua"):find('"talentReminders", "Talent reminders"', 1, true))
-assert(not Read("TalentRemindersUI.lua"):find('"Select instance"', 1, true) and not Read("TalentRemindersUI.lua"):find('"Choose requirement"', 1, true))
-assert(not Read("TalentRemindersUI.lua"):find("[^\1-\127]"), "Unsupported non-ASCII UI symbols returned")
+assert(Read("Core/Settings.lua"):find('"talentReminders", "Talent reminders"', 1, true))
+assert(not Read("Modules/Reminders/TalentRemindersUI.lua"):find('"Select instance"', 1, true) and not Read("Modules/Reminders/TalentRemindersUI.lua"):find('"Choose requirement"', 1, true))
+assert(not Read("Modules/Reminders/TalentRemindersUI.lua"):find("[^\1-\127]"), "Unsupported non-ASCII UI symbols returned")
 for _, object in ipairs(objects) do
 	local points = {}
 	for _, point in ipairs(object.points or {}) do points[point[1]] = point end

@@ -1,7 +1,7 @@
 local root = (arg[1] or ".") .. "/"
 local ns = { Features = {} }
 local env = setmetatable({ CreateFrame = function() return { SetScript = function() end } end }, { __index = _G })
-local loader = assert(loadfile(root .. "PartyDefensives.lua")); setfenv(loader, env); loader("BetterUI", ns)
+local loader = assert(loadfile(root .. "Modules/UnitFrames/PartyDefensives.lua")); setfenv(loader, env); loader("BetterUI", ns)
 local feature = ns.Features.PartyDefensives
 assert(feature.catalogueVersion == "12.1.5.70575")
 -- Same-class activation IDs verified in SimC's pinned 12.1.5 export. Triggered

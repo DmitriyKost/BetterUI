@@ -14,7 +14,7 @@ env.CreateFrame = function(kind, name, parent, template)
  assert(template ~= 'SecureActionButtonTemplate' and template ~= 'SecureHandlerStateTemplate', 'Preview created secure widgets')
  return create(kind, name, parent, template)
 end
-Load('ReminderStyle.lua')
+Load('Modules/Reminders/ReminderStyle.lua')
 local function Reminder(id, name, source, first, last, method)
  local f = { _enabled = true, frame = Object(ui), untouched = { dismissed = true }, queries = 0 }
  ns.Features[name] = f
@@ -28,14 +28,14 @@ local function Reminder(id, name, source, first, last, method)
  end
  return f
 end
-local rogue = Reminder('roguePoisons', 'RoguePoisonReminder', 'RoguePoisonReminder.lua', 'function Feature:Refresh()', 'function Feature:Enable()', 'Refresh')
-local prep = Reminder('dungeonPreparation', 'DungeonPreparation', 'DungeonPreparation.lua', 'local function Refresh()', 'QueueRefresh = function()', 'LocalRefresh')
-local talents = Reminder('talentReminders', 'TalentReminders', 'TalentReminders.lua', 'function Feature:Check(force)', 'local function Queue()', 'Check')
-local encounter = Reminder('encounterPoisons', 'EncounterPoisonReminder', 'EncounterPoisonReminder.lua', 'function Feature:Refresh()', 'function Feature:Enable()', 'Refresh')
+local rogue = Reminder('roguePoisons', 'RoguePoisonReminder', 'Modules/Reminders/RoguePoisonReminder.lua', 'function Feature:Refresh()', 'function Feature:Enable()', 'Refresh')
+local prep = Reminder('dungeonPreparation', 'DungeonPreparation', 'Modules/Reminders/DungeonPreparation.lua', 'local function Refresh()', 'QueueRefresh = function()', 'LocalRefresh')
+local talents = Reminder('talentReminders', 'TalentReminders', 'Modules/Reminders/TalentReminders.lua', 'function Feature:Check(force)', 'local function Queue()', 'Check')
+local encounter = Reminder('encounterPoisons', 'EncounterPoisonReminder', 'Modules/Reminders/EncounterPoisonReminder.lua', 'function Feature:Refresh()', 'function Feature:Enable()', 'Refresh')
 function prep:GetSlots() return { { icon = 1 }, { icon = 2 }, { icon = 3 }, { icon = 4, targetSlot = 16 }, { icon = 5, targetSlot = 17 } } end
 ns.DB.enablePerformanceMonitor, ns.DB.enableGeneralUtility, ns.DB.enableSpellHistory = false, false, false
 ns.DB.enableRoguePoisonReminder, ns.DB.enableDungeonPreparation, ns.DB.enableTalentReminders, ns.DB.enableEncounterPoisonReminder = true, true, true, true
-Load('EditModeReminders.lua')
+Load('Modules/EditMode/EditModeReminders.lua')
 editor:Enter()
 for _, id in ipairs({ 'roguePoisons', 'dungeonPreparation', 'talentReminders', 'encounterPoisons' }) do
  local e = editor.entries[id]; assert(editor:IsEditing(id) and e.frame and e.frame.shown)

@@ -81,7 +81,7 @@ local env = setmetatable({ UIParent = ui, C_EncounterTimeline = api, EncounterTi
 		local original = region[method]; region[method] = function(self, ...) original(self, ...); fn(self, ...) end
 	end,
 }, { __index = _G }); env._G = env
-local borderFile = assert(io.open(root .. 'BossAbilities.lua')); local borderSource = borderFile:read('*a'); borderFile:close()
+local borderFile = assert(io.open(root .. 'Modules/Combat/BossAbilities.lua')); local borderSource = borderFile:read('*a'); borderFile:close()
 local first = assert(borderSource:find('local function GetPixelSize', 1, true))
 local last = assert(borderSource:find('local function EnsureCustomRegions', first, true))
 local borders = assert(loadstring('local Feature, BORDER_PIXELS = ..., 2\n' .. borderSource:sub(first, last - 1)))
@@ -101,7 +101,7 @@ local function Add(id, track)
 	frame.SetPoint = function() error('Reanchored a native event') end
 	frames[#frames + 1] = frame; return frame
 end
-local loader = assert(loadfile(root .. 'BossUpcoming.lua')); setfenv(loader, env); loader('BetterUI', ns)
+local loader = assert(loadfile(root .. 'Modules/Combat/BossUpcoming.lua')); setfenv(loader, env); loader('BetterUI', ns)
 local feature = ns.Features.BossUpcoming
 local before = #objects; feature:Disable()
 assert(#objects == before and not next(subscriptions), 'Disabled startup creates displays/hooks')
@@ -202,7 +202,7 @@ feature:Enable(); native.TrackDivider:Show(); native.TrackDivider:AnimateHide()
 feature:Disable()
 assert(not native.TrackDivider:IsShown(), 'Native hide intent was lost when AnimateHide returned early on the suppressed line')
 -- Load the real adapter helpers and just the optional upcoming registration.
-local file = assert(io.open(root .. 'EditModePilots.lua')); local pilots = file:read('*a'); file:close()
+local file = assert(io.open(root .. 'Modules/EditMode/EditModePilots.lua')); local pilots = file:read('*a'); file:close()
 local a, b = assert(pilots:find('local function DB()', 1, true)), assert(pilots:find('local performance =', 1, true))
 local c, d = assert(pilots:find('local upcoming = NS.Features.BossUpcoming', 1, true)), assert(pilots:find('if totemFeature then', 1, true))
 local editor = { entries = {}, Register = function(self, entry) self.entries[entry.id] = entry end }

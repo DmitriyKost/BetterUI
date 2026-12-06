@@ -1,6 +1,6 @@
 -- lua tests/player_aura_tooltip_regression.lua .
 local root = (arg[1] or '.') .. '/'
-local file = assert(io.open(root .. 'PlayerAuraTooltip.lua')); local source = file:read('*a'); file:close()
+local file = assert(io.open(root .. 'Modules/Auras/PlayerAuraTooltip.lua')); local source = file:read('*a'); file:close()
 local secret = {}
 local globalSecret, slotSecret, spellID = false, false, 57723
 local queries, secrecyCalls, hooks = 0, 0, 0

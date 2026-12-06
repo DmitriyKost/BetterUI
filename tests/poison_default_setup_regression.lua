@@ -8,7 +8,7 @@ local env = setmetatable({
 	C_UnitAuras = { GetPlayerAuraBySpellID = function(id) return auras[id] end },
 	CreateFrame = function() return { RegisterEvent = function() end, RegisterUnitEvent = function() end, SetScript = function() end } end,
 }, { __index = _G }); env._G = env
-local loader = assert(loadfile(root .. 'RoguePoisonReminder.lua')); setfenv(loader, env); loader('BetterUI', ns)
+local loader = assert(loadfile(root .. 'Modules/Reminders/RoguePoisonReminder.lua')); setfenv(loader, env); loader('BetterUI', ns)
 local feature = ns.Features.RoguePoisonReminder
 local recommendations = feature:GetRecommendedPoisons()
 assert(#recommendations == 3)

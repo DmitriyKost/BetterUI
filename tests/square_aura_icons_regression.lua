@@ -104,7 +104,7 @@ local env = setmetatable({
 		NewTicker = function() error('Aura styling must not poll') end },
 	C_UnitAuras = setmetatable({}, { __index = function() error('Aura styling queried restricted aura data') end }),
 }, { __index = _G }); env._G = env
-local load = assert(loadfile(root .. 'SquareAuraIcons.lua')); setfenv(load, env); load('BetterUI', ns)
+local load = assert(loadfile(root .. 'Modules/Auras/SquareAuraIcons.lua')); setfenv(load, env); load('BetterUI', ns)
 local feature = ns.Features.SquareAuraIcons
 local function Drain()
 	for _ = 1, 5 do

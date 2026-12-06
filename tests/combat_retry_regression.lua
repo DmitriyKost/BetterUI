@@ -7,7 +7,7 @@ local function Section(text, first, last)
 	local start = assert(text:find(first, 1, true))
 	return text:sub(start, assert(text:find(last, start + #first, true)) - 1)
 end
-for _, name in ipairs({ 'ClassResourceBars.lua', 'StaggerBar.lua', 'PersonalResourceBars.lua' }) do
+for _, name in ipairs({ 'Modules/Resources/ClassResourceBars.lua', 'Modules/ClassFeatures/StaggerBar.lua', 'Modules/Resources/PersonalResourceBars.lua' }) do
 	local source = Read(name)
 	assert(source:find('RegisterEvent("PLAYER_REGEN_DISABLED")', 1, true), name .. ': no combat-entry cancellation')
 	local timers, combat, ready, attempts = {}, false, false, 0
@@ -26,7 +26,7 @@ for _, name in ipairs({ 'ClassResourceBars.lua', 'StaggerBar.lua', 'PersonalReso
 		end },
 	}, { __index = _G })
 	local code
-	if name == 'ClassResourceBars.lua' then
+	if name == 'Modules/Resources/ClassResourceBars.lua' then
 		code = 'local retryTicker, retryTries = nil, 0\nlocal ApplyAllDesiredStates\n'
 			.. Section(source, 'local function CancelRetry(', 'local function AnyFeatureEnabled(')
 			.. [[
@@ -35,7 +35,7 @@ ApplyAllDesiredStates = function()
  if Feature._enabled and not ready() then StartRetry() else CancelRetry() end
 end
 ]] .. Section(source, 'driver:SetScript("OnEvent"', 'if NS.OnSettingChanged then')
-	elseif name == 'StaggerBar.lua' then
+	elseif name == 'Modules/ClassFeatures/StaggerBar.lua' then
 		code = 'local retryTicker, retryTries = nil, 0\n'
 			.. Section(source, 'local function CancelRetry(', 'local function CopyFontAndColor(')
 			.. Section(source, 'local function StartRetry(', 'function Feature:IsEnabled(')

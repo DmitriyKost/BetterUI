@@ -64,7 +64,7 @@ env.hooksecurefunc = function(object, method, callback)
 		env[key] = function(...) native(...); fn(...) end
 	else local native = object[method]; object[method] = function(self, ...) native(self, ...); callback(self, ...) end end
 end
-local loader = assert(loadfile(root .. 'PullCountdown.lua')); setfenv(loader, env); loader('BetterUI', ns)
+local loader = assert(loadfile(root .. 'Modules/Combat/PullCountdown.lua')); setfenv(loader, env); loader('BetterUI', ns)
 local feature, driver = ns.Features.PullCountdown, objects[1]
 local function Event(event, ...) driver.scripts.OnEvent(driver, event, ...) end
 local function Advance(time)

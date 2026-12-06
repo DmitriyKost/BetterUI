@@ -1,5 +1,5 @@
 -- Run from the repository with Lua 5.1. Mocks do not validate WoW taint/rendering.
-local file = assert(io.open('UnitFrames.lua'))
+local file = assert(io.open('Modules/UnitFrames/UnitFrames.lua'))
 local source = file:read('*a'); file:close()
 local function section(first, following)
 	local start = assert(source:find(first, 1, true))

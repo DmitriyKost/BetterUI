@@ -1,5 +1,5 @@
 local root = (arg[1] or ".") .. "/"
-local f = assert(io.open(root .. "Settings.lua")); local source = f:read("*a"); f:close()
+local f = assert(io.open(root .. "Core/Settings.lua")); local source = f:read("*a"); f:close()
 local first = assert(source:find("local standaloneWindow", 1, true))
 local objects, builds, launcher, editorPanel = {}, 0
 local combat, jobs, closeEvents = false, {}, 0

@@ -51,10 +51,10 @@ local env = setmetatable({
 		menu = {}; callback(nil, { CreateRadio = function(_, name, selected, choose) menu[#menu + 1] = { name = name, selected = selected, choose = choose } end })
 	end },
 }, { __index = _G }); env._G = env
-local style = assert(loadfile(root .. "ReminderStyle.lua")); setfenv(style, env); style("BetterUI", ns)
-local module = assert(loadfile(root .. "PartyDefensives.lua")); setfenv(module, env); module("BetterUI", ns)
-local offensive = assert(loadfile(root .. "PartyOffensives.lua")); setfenv(offensive, env); offensive("BetterUI", ns)
-local source = Read(root .. "Settings.lua")
+local style = assert(loadfile(root .. "Modules/Reminders/ReminderStyle.lua")); setfenv(style, env); style("BetterUI", ns)
+local module = assert(loadfile(root .. "Modules/UnitFrames/PartyDefensives.lua")); setfenv(module, env); module("BetterUI", ns)
+local offensive = assert(loadfile(root .. "Modules/UnitFrames/PartyOffensives.lua")); setfenv(offensive, env); offensive("BetterUI", ns)
+local source = Read(root .. "Core/Settings.lua")
 local helper = source:sub(1, assert(source:find("local function ParseActionBarIDs(", 1, true)) - 1)
 local first = assert(source:find("\tlocal function BuildPartyAuraSection(", 1, true))
 local body = source:sub(first, assert(source:find("\n\tif NS.Features.CustomUtility then", first, true)) - 1)

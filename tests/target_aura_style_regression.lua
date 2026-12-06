@@ -118,7 +118,7 @@ local env = setmetatable({
 		object[method] = function(self, ...) old(self, ...); fn(self, ...) end
 	end,
 }, { __index = _G }); env._G = env
-local load = assert(loadfile(rootPath .. 'TargetAuraStyle.lua')); setfenv(load, env); load('BetterUI', ns)
+local load = assert(loadfile(rootPath .. 'Modules/Auras/TargetAuraStyle.lua')); setfenv(load, env); load('BetterUI', ns)
 local feature = ns.TargetAuraStyle
 local function Drain()
 	for _ = 1, 6 do

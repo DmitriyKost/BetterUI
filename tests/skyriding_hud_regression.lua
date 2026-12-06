@@ -71,7 +71,7 @@ local env = setmetatable({
 	UnitPower = function() return secret end, UnitPowerMax = function() return secret end,
 	C_UnitAuras = setmetatable({}, { __index = function() error('HUD queried player auras') end }),
 }, { __index = _G }); env._G = env
-local loader = assert(loadfile(root .. 'SkyridingHUD.lua')); setfenv(loader, env); loader('BetterUI', ns)
+local loader = assert(loadfile(root .. 'Modules/QualityOfLife/SkyridingHUD.lua')); setfenv(loader, env); loader('BetterUI', ns)
 local feature, driver = ns.Features.SkyridingHUD, objects[#objects]
 feature:Disable(); assert(next(driver.events) == nil and not feature.host)
 feature:Enable(); local host = feature.host
@@ -150,7 +150,7 @@ combat = false; editing = false; feature:ClearEditModePreview(); feature:Refresh
 assert(not host.shown and not driver.scripts.OnUpdate and ns.DB.skyridingHUDLocked == false,
 	'Preview leaked on foot or changed legacy preference')
 feature:Disable()
-local file = assert(io.open(root .. 'Settings.lua')); local source = file:read('*a'); file:close()
+local file = assert(io.open(root .. 'Core/Settings.lua')); local source = file:read('*a'); file:close()
 local first = assert(source:find('\tif NS.Features.SkyridingHUD then', 1, true))
 local last = assert(source:find('\n\tif NS.ConfigSharing then', first, true))
 local content, sliders = Object(), {}

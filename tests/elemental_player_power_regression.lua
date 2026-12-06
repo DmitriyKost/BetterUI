@@ -1,6 +1,6 @@
 -- lua tests/elemental_player_power_regression.lua
 local root = (arg[1] or '.') .. '/'
-local file = assert(io.open(root .. 'UnitFrames.lua'))
+local file = assert(io.open(root .. 'Modules/UnitFrames/UnitFrames.lua'))
 local source = file:read('*a'); file:close()
 local function Section(first, last)
 	local start = assert(source:find(first, 1, true))

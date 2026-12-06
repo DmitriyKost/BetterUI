@@ -92,7 +92,7 @@ local ns = { DB = { enablePerformanceMonitor = true, enableSpellHistory = true, 
 	Print = function(message) messages[#messages + 1] = message end,
 	FireSettingChanged = function() for _, fn in ipairs(settingsHooks) do fn() end end }
 local function Load(name) local f = assert(loadfile(root .. name)); setfenv(f, env); f('BetterUI', ns) end
-Load('AddonEditMode.lua')
+Load('Modules/EditMode/AddonEditMode.lua')
 local editor, driver = ns.AddonEditMode, objects[#objects]
 local function Feature(id, enable)
 	local f = {}
@@ -121,7 +121,7 @@ function perf:GetSegments() return { { id = 'fps', key = 'perfShowFPS', name = '
 function perf:GetFontSize(id) return ns.DB.perfFontSizes[id] or 12 end
 function perf:SetFontSize(id, value) ns.DB.perfFontSizes[id] = value end
 function perf:MoveSegment(id, delta) self.moved = { id, delta } end
-Load('EditModePilots.lua')
+Load('Modules/EditMode/EditModePilots.lua')
 local initial = #objects
 combat = true; editor:Enter(); assert(not editor.active and #objects == initial, 'Combat enter allocated UI')
 editor:Enter(); assert(#messages == 1, 'Repeated blocked entry spammed combat warnings')
@@ -208,7 +208,7 @@ for _ = 1, 10 do editor:Enter(); for _, e in pairs(editor.entries) do editor:Sel
 assert(#objects == warmed, 'Editor windows/selections grow on reopen')
 assert(ns.DB.enablePerformanceMonitor and ns.DB.enableGeneralUtility and ns.DB.enableSpellHistory, 'Editing altered enable choices')
 -- Exercise the real General Utility preview policy, not just the adapter stubs.
-local file = assert(io.open(root .. 'CooldownManager.lua')); local source = file:read('*a'); file:close()
+local file = assert(io.open(root .. 'Modules/Cooldowns/CooldownManager.lua')); local source = file:read('*a'); file:close()
 local first = assert(source:find('local function UpdateUtilityPreviews()', 1, true))
 local last = assert(source:find('local function RestoreUtilityPosition()', first, true))
 local layout = { handle = Object(), slots = {

@@ -1,6 +1,6 @@
 -- Run from the repository with Lua 5.1: lua tests/opt_in_defaults_regression.lua
 local root = (arg[1] or '.') .. '/'
-local file = assert(io.open(root .. 'Core.lua'))
+local file = assert(io.open(root .. 'Core/Core.lua'))
 local source = file:read('*a')
 file:close()
 
@@ -37,7 +37,7 @@ local env = setmetatable({
 }, { __index = _G })
 env._G = env
 local namespace = { Features = {} }
-local loader = assert(loadfile(root .. 'Core.lua'))
+local loader = assert(loadfile(root .. 'Core/Core.lua'))
 setfenv(loader, env)
 loader('BetterUI', namespace)
 frame.callback(frame, 'ADDON_LOADED', 'BetterUI')
@@ -58,7 +58,7 @@ local function Initialize(db, class)
 		C_Timer = { After = function() end },
 	}, { __index = _G })
 	sandbox._G = sandbox
-	local loadCore = assert(loadfile(root .. 'Core.lua'))
+	local loadCore = assert(loadfile(root .. 'Core/Core.lua'))
 	setfenv(loadCore, sandbox)
 	loadCore('BetterUI', { Features = {} })
 	driver.callback(driver, 'ADDON_LOADED', 'BetterUI')

@@ -67,9 +67,9 @@ local env = setmetatable({ UIParent = Object(),
 			return timer
 		end },
 }, { __index = _G })
-local predictionLoader = assert(loadfile(root .. 'BleedPrediction.lua')); setfenv(predictionLoader, env); predictionLoader('BetterUI', ns)
+local predictionLoader = assert(loadfile(root .. 'Modules/ClassFeatures/BleedPrediction.lua')); setfenv(predictionLoader, env); predictionLoader('BetterUI', ns)
 local predictionDriver = objects[#objects]
-local loader = assert(loadfile(root .. 'AssassinationEnemyCounter.lua')); setfenv(loader, env); loader('BetterUI', ns)
+local loader = assert(loadfile(root .. 'Modules/ClassFeatures/AssassinationEnemyCounter.lua')); setfenv(loader, env); loader('BetterUI', ns)
 local driver, feature = objects[#objects], ns.Features.AssassinationEnemyCounter
 local function Event(event, unit) driver.scripts.OnEvent(driver, event, unit) end
 local function Drain() local work = jobs; jobs = {}; for _, callback in ipairs(work) do callback() end; assert(#jobs == 0) end

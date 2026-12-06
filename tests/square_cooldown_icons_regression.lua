@@ -134,9 +134,9 @@ local function Case(selected, blackBorders, cropPercent)
 		end
 	end
 	local ns = { DB = { squareCooldownIcons = selected, squareCooldownIconBorders = blackBorders, iconArtworkCrop = cropPercent }, Features = {} }
-	local appearance = assert(loadfile(root .. 'BarAppearance.lua')); setfenv(appearance, env); appearance('BetterUI', ns)
+	local appearance = assert(loadfile(root .. 'Modules/Appearance/BarAppearance.lua')); setfenv(appearance, env); appearance('BetterUI', ns)
 	local crop = (cropPercent or 8) / 100
-	local chunk = assert(loadfile(root .. 'SquareCooldownIcons.lua')); setfenv(chunk, env); chunk('BetterUI', ns)
+	local chunk = assert(loadfile(root .. 'Modules/Appearance/SquareCooldownIcons.lua')); setfenv(chunk, env); chunk('BetterUI', ns)
 	local feature = ns.CooldownIconStyle; local driver = objects[#objects]
 	assert(feature:GetChargeSwipeAlpha(nil) == .7)
 	assert(feature:GetChargeSwipeAlpha({ maxCharges = 1, currentCharges = 1 }) == .7)

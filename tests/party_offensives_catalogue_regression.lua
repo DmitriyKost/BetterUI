@@ -1,6 +1,6 @@
 local root = (arg[1] or ".") .. "/"
 local ns = { Features = {}, InitializePartyAuraFeature = function(feature, offensive) assert(offensive); feature.initialized = true end }
-local loader = assert(loadfile(root .. "PartyOffensives.lua")); loader("BetterUI", ns)
+local loader = assert(loadfile(root .. "Modules/UnitFrames/PartyOffensives.lua")); loader("BetterUI", ns)
 local feature = ns.Features.PartyOffensives
 assert(feature.initialized and feature.catalogueVersion == "12.1.5.70575")
 -- Activation IDs from the same pinned SimC export as the defensive catalogue.

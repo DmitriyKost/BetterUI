@@ -1,5 +1,5 @@
 local root = (arg[1] or '.') .. '/'
-local f = assert(io.open(root .. 'UnitFrames.lua')); local source = f:read('*a'); f:close()
+local f = assert(io.open(root .. 'Modules/UnitFrames/UnitFrames.lua')); local source = f:read('*a'); f:close()
 local function Part(first,last)
 	local a=assert(source:find(first,1,true)); return source:sub(a,assert(source:find(last,a+#first,true))-1)
 end

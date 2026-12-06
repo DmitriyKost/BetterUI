@@ -1,5 +1,5 @@
 local root = (arg[1] or ".") .. "/"
-local file = assert(io.open(root .. "CooldownManager.lua")); local source = file:read("*a"); file:close()
+local file = assert(io.open(root .. "Modules/Cooldowns/CooldownManager.lua")); local source = file:read("*a"); file:close()
 local first = assert(source:find("local function IsOpportunityItem(", 1, true))
 local last = assert(source:find("local function ScanCooldownManager()", first, true))
 local gateFirst = assert(source:find("local function OpportunityGlowEnabled()", 1, true))

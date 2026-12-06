@@ -120,7 +120,7 @@ local env = setmetatable({
 	EssentialCooldownViewer = Viewer(essential), UtilityCooldownViewer = Viewer(utilityItems),
 }, { __index = _G }); env._G = env
 local function Drain() while #callbacks > 0 do local fn = table.remove(callbacks, 1); fn() end end
-local loader = assert(loadfile(root .. 'TricksOfTheTrade.lua')); setfenv(loader, env); loader('BetterUI', ns)
+local loader = assert(loadfile(root .. 'Modules/ClassFeatures/TricksOfTheTrade.lua')); setfenv(loader, env); loader('BetterUI', ns)
 local feature, driver = ns.Features.TricksOfTheTrade, objects[#objects]
 feature:Disable(); assert(#containers == 0)
 ns.DB.enableTricksOfTheTrade = true; feature:RefreshSettings(); Drain()
@@ -260,7 +260,7 @@ combat = true; feature:Disable(); assert(main.parent.alpha == 0 and custom.paren
 combat = false; driver.scripts.OnEvent(driver, 'PLAYER_REGEN_ENABLED'); assert(not main.enabled and not custom.enabled and next(driver.events) == nil)
 assert(not gold.enabled and not containers[6].enabled, 'Deferred disable left separate gold renderers active')
 assert(first.Icon.alpha == 1 and first.Cooldown.alpha == .7, 'Disable failed to restore latest native alpha')
-local file = assert(io.open(root .. 'Settings.lua')); local source = file:read('*a'); file:close()
+local file = assert(io.open(root .. 'Core/Settings.lua')); local source = file:read('*a'); file:close()
 local start = assert(source:find('\tif NS.Features.TricksOfTheTrade and UnitClassBase("player") == "ROGUE" then', 1, true))
 local personal = assert(source:match('title = "Personal Resources & Class Tools",%s*sections = ([^\n]+)'))
 assert(personal:find('"tricksOfTheTrade"', 1, true), 'Rogue-specific tracker remains under general Combat & Tracking')

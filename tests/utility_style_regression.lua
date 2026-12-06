@@ -1,6 +1,6 @@
 -- lua tests/utility_style_regression.lua .
 local root = (arg[1] or '.') .. '/'
-local f = assert(io.open(root .. 'CooldownManager.lua'))
+local f = assert(io.open(root .. 'Modules/Cooldowns/CooldownManager.lua'))
 local source = f:read('*a'); f:close()
 local function Section(first, last)
 	local start = assert(source:find(first, 1, true))

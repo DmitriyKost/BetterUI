@@ -119,7 +119,7 @@ env.CreateFrame = function(_, name, parent, template)
 	if template == 'OptionsSliderTemplate' then o.Text, o.Low, o.High = Object(o), Object(o), Object(o) end
 	return o
 end
-local chunk = assert(loadfile(root .. 'TrackedBuffs.lua')); setfenv(chunk, env); chunk('BetterUI', ns)
+local chunk = assert(loadfile(root .. 'Modules/Cooldowns/TrackedBuffs.lua')); setfenv(chunk, env); chunk('BetterUI', ns)
 local feature = ns.Features.TrackedBuffs
 combat = true; local before = #objects
 assert(not feature:AddGroup()); feature:OpenManager(); assert(#objects == before)

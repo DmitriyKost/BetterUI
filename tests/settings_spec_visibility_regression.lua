@@ -1,4 +1,4 @@
-local f = assert(io.open((arg[1] or '.') .. '/Settings.lua')); local source = f:read('*a'); f:close()
+local f = assert(io.open((arg[1] or '.') .. '/Core/Settings.lua')); local source = f:read('*a'); f:close()
 local function Part(first, last)
 	local start = assert(source:find(first, 1, true)); return source:sub(start, assert(source:find(last, start + #first, true)) - 1)
 end

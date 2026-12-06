@@ -63,13 +63,13 @@ local env = setmetatable({ BetterUIDB = db, Feature = feature, NS = ns,
 		return id and { spellID = id, name = 'Spell ' .. id, iconID = id }
 	end },
 }, { __index = _G }); env._G = env
-local methods = assert(loadstring(Section(Read('PlayerAuraBlacklist.lua'),
+local methods = assert(loadstring(Section(Read('Modules/Auras/PlayerAuraBlacklist.lua'),
 	'function Feature:GetDefaultBlacklist(', 'function Feature:Enable(')))
 setfenv(methods, env); methods()
 function feature:Enable() enables = enables + 1; self._enabled = true end
 function feature:Disable() disables = disables + 1; self._enabled = false end
 function feature:GetSecrecyStatus() return 'never' end
-local settings = Read('Settings.lua')
+local settings = Read('Core/Settings.lua')
 local body = Section(settings, '\tif NS.Features.PlayerAuraBlacklist then',
 	'\tif NS.BarAppearance and NS.BarAppearance.BuildSettings then')
 local loader = assert(loadstring(Section(settings, 'local ADDON_NAME, NS = ...', 'local function ParseActionBarIDs(')

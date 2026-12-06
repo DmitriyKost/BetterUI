@@ -112,7 +112,7 @@ end
 -- Existing rows predate our hooks; newly initialized rows use the same C setter.
 accounts[1] = Account("ROGUE")
 local row, card = Legacy(1), Card(Account("MAGE"))
-local loader = assert(loadstring(Read("SocialFriends.lua"))); setfenv(loader, env); loader("BetterUI", ns)
+local loader = assert(loadstring(Read("Modules/Social/SocialFriends.lua"))); setfenv(loader, env); loader("BetterUI", ns)
 local feature = ns.Features.SocialFriends
 feature:Enable()
 assert(row.gameIcon.atlas == "classicon-ROGUE" and card.GameIconHolder.Icon.atlas == "classicon-MAGE")
@@ -188,6 +188,6 @@ local forbidden = Texture({}); forbidden.forbidden = true
 function forbidden:GetParent() error("Accessed forbidden texture ancestry") end
 env.C_Texture.SetTitleIconTexture(forbidden, "WoW")
 feature:Disable(); _G.__socialTestTitleSetter = nil
-assert(Read("Core.lua"):find('ApplyFeature("SocialFriends", db.enableSocialFriendClassColors or db.socialFriendClassIcons)', 1, true))
-assert(Read("Settings.lua"):find('"Replace WoW game icons with class icons"', 1, true))
+assert(Read("Core/Core.lua"):find('ApplyFeature("SocialFriends", db.enableSocialFriendClassColors or db.socialFriendClassIcons)', 1, true))
+assert(Read("Core/Settings.lua"):find('"Replace WoW game icons with class icons"', 1, true))
 print("PASS social icons: existing/new pooled rows, independent name colors, native fade/size/summon visibility, game/class/online changes, restricted fallback and restoration")

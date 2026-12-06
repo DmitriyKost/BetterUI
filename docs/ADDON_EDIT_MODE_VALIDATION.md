@@ -345,7 +345,7 @@ the less-common cases below remain explicit release-test gaps.
 
 ## Reminder-family live checks
 
-- [ ] Full restart loads EditModeReminders.lua; enabled reminders show previews
+- [ ] Full restart loads Modules/EditMode/EditModeReminders.lua; enabled reminders show previews
       in the world with no missing effects/rules required, without secure clicks.
 - [ ] Reminder selections use the same native layer, movable settings popups,
       Advanced handoff/resume and clean/dirty Apply/Discard states as other pilots.

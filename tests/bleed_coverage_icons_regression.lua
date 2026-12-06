@@ -58,7 +58,7 @@ local env = setmetatable({
 		local old = object[method]; object[method] = function(self, ...) old(self, ...); callback(self, ...) end
 	end,
 }, { __index = _G }); env._G = env
-local loader = assert(loadfile(root .. 'BleedCoverageIcons.lua')); setfenv(loader, env); loader('BetterUI', ns)
+local loader = assert(loadfile(root .. 'Modules/ClassFeatures/BleedCoverageIcons.lua')); setfenv(loader, env); loader('BetterUI', ns)
 local feature = ns.BleedCoverageIcons
 local function Drain() local work = jobs; jobs = {}; for _, fn in ipairs(work) do fn() end; assert(#jobs == 0) end
 local counts = { [703] = { count = 5, estimated = true }, [1943] = { count = 3, estimated = true } }

@@ -1,7 +1,7 @@
 # Shared native-layout appearance: live checks
 
 Binding shares appearance plus a compatible positive enable list; automated simulation is not a live
-taint/geometry validation. Full restart is needed for EditModeProfiles.lua.
+taint/geometry validation. Full restart is needed for Modules/EditMode/EditModeProfiles.lua.
 
 - [ ] Current character retains its look on first unbound-layout use.
 - [ ] Apply an appearance edit; restart/log another character and select the

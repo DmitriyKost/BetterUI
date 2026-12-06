@@ -71,7 +71,7 @@ local function Object(parent)
 	function obj:SetDurationText(text, options) self.durationText, self.durationOptions = text, options; text.forbidden = true end
 	return obj
 end
-local settings = Read('Settings.lua')
+local settings = Read('Core/Settings.lua')
 for _, class in ipairs({ 'ROGUE', 'MONK', 'PRIEST', 'SHAMAN' }) do
 	local activeSpec = class == 'ROGUE' and 260 or class == 'MONK' and 269 or 1
 	local db = { enableCooldownManager = true, cooldownManagerStyleTrackedBars = true,
@@ -214,7 +214,7 @@ end
 
 -- Run the actual aura-tracker builders against public native geometry/font
 -- samples. Initializers are invoked exactly once, not revisited after setup.
-local cdm = Read('CooldownManager.lua')
+local cdm = Read('Modules/Cooldowns/CooldownManager.lua')
 local viewer = Object()
 local item = Object(viewer); item:SetSize(40, 40); item:SetScale(2)
 item.Cooldown = Object(item); item.Cooldown.textRegion = Object(item.Cooldown)

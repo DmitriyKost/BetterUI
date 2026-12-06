@@ -44,7 +44,7 @@ local env = setmetatable({
 		EnableSpellRangeCheck = function() error('Changed shared native range registration') end,
 	},
 }, { __index = _G })
-local loader = assert(loadfile(root .. 'CenterCross.lua')); setfenv(loader, env); loader('BetterUI', ns)
+local loader = assert(loadfile(root .. 'Modules/Combat/CenterCross.lua')); setfenv(loader, env); loader('BetterUI', ns)
 local feature = ns.Features.CenterCross
 feature:Disable(); assert(#objects == 0, 'Disabled startup allocated the cross')
 feature:Enable()

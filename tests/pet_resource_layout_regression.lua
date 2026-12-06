@@ -1,5 +1,5 @@
--- lua tests/pet_resource_layout_regression.lua UnitFrames.lua
-local f = assert(io.open(arg[1] or 'UnitFrames.lua'))
+-- lua tests/pet_resource_layout_regression.lua Modules/UnitFrames/UnitFrames.lua
+local f = assert(io.open(arg[1] or 'Modules/UnitFrames/UnitFrames.lua'))
 local source = f:read('*a'); f:close()
 local function Section(first, last)
 	local start = assert(source:find(first, 1, true))

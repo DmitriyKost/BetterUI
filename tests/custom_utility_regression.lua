@@ -166,8 +166,8 @@ local squareMode = arg[2] == "square"
 if squareMode then
 	ns.DB.squareCooldownIcons, ns.DB.squareCooldownIconBorders = true, true
 end
-Load("SquareCooldownIcons.lua")
-Load("ReminderStyle.lua"); Load("CustomUtility.lua")
+Load("Modules/Appearance/SquareCooldownIcons.lua")
+Load("Modules/Reminders/ReminderStyle.lua"); Load("Modules/Cooldowns/CustomUtility.lua")
 local feature = ns.Features.CustomUtility
 local driver = objects[#objects]
 local function Drain() local jobs = callbacks; callbacks = {}; for _, job in ipairs(jobs) do job() end end
@@ -630,8 +630,8 @@ assert(feature:GetGroup("left").entries[editor.index].kind == "slot" and feature
 	"Selecting equipped trinket in manager saved the current item instead of its slot")
 assert(not env.MouseIsOver, "Regression fixture incorrectly supplies removed WoW global")
 assert(#env.UISpecialFrames == 1 and not feature._enabled and not next(driver.events), "Disabled arrangement setup started runtime work")
-assert(not Read(root .. "CustomUtility.lua"):find('"OnUpdate"', 1, true)
-	and not Read(root .. "CustomUtility.lua"):find("NewTicker", 1, true))
+assert(not Read(root .. "Modules/Cooldowns/CustomUtility.lua"):find('"OnUpdate"', 1, true)
+	and not Read(root .. "Modules/Cooldowns/CustomUtility.lua"):find("NewTicker", 1, true))
 -- Small UI dimensions must not collapse the add/search area. Keep its logical
 -- geometry usable under an independently scrolling inspector and fit the outer
 -- window to both screen dimensions when reopening the cached editor.

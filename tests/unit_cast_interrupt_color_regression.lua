@@ -1,5 +1,5 @@
 local root = (arg[1] or '.') .. '/'
-local file = assert(io.open(root .. 'UnitFrames.lua')); local source = file:read('*a'); file:close()
+local file = assert(io.open(root .. 'Modules/UnitFrames/UnitFrames.lua')); local source = file:read('*a'); file:close()
 local callbacks, reads, class = {}, 0, 'ROGUE'
 local known, petKnown, ready = { [1766] = true }, {}, { [1766] = true }
 local secretTrue, secretFalse = {}, {}

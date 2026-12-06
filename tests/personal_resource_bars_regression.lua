@@ -127,7 +127,7 @@ local ns = {
 	EnsurePersonalResourceDisplay = function(required) requirements = required; return true end,
 	OnSettingChanged = function(callback) events.settings = callback end,
 }
-local loader = assert(loadfile(root .. 'PersonalResourceBars.lua'))
+local loader = assert(loadfile(root .. 'Modules/Resources/PersonalResourceBars.lua'))
 setfenv(loader, env); loader('BetterUI', ns)
 local feature = ns.Features.PersonalResourceBars
 feature:Disable()

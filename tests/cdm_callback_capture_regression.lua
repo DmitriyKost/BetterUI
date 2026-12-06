@@ -1,5 +1,5 @@
 local root = (arg[1] or '.') .. '/'
-local file = assert(io.open(root .. 'Performance.lua')); local source = file:read('*a'); file:close()
+local file = assert(io.open(root .. 'Core/Performance.lua')); local source = file:read('*a'); file:close()
 local finish = assert(source:find('local _, NS = ...', 1, true))
 local now, milliseconds, messages, timers = 0, 0, {}, {}
 local env = setmetatable({ SlashCmdList = {}, GetTime = function() return now end,

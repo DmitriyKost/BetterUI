@@ -56,7 +56,7 @@ local env = setmetatable({
 }, { __index = _G })
 local settingsShown = true
 local ns = { ConfigSharing = sharing, Print = function() end, CloseSettings = function() settingsShown = false end }
-local fn = assert(loadstring(Read("ConfigSharingUI.lua"))); setfenv(fn, env); fn("BetterUI", ns)
+local fn = assert(loadstring(Read("Core/ConfigSharingUI.lua"))); setfenv(fn, env); fn("BetterUI", ns)
 local initial = #objects
 combat = true; assert(not sharing:OpenWindow() and #objects == initial and saves == 0)
 combat = false; local state = sharing:OpenWindow()
@@ -115,6 +115,6 @@ assert(not sharing:OpenWindow() and #objects == allocatedTransfer)
 combat = false; assert(sharing:OpenWindow() == state and #objects == allocatedTransfer and #env.UISpecialFrames == 1)
 assert(state.window.width * state.window.scale <= 460 and state.window.height * state.window.scale <= 390)
 sharing:CloseWindow(); assert(not state.window.shown)
-assert(not Read("ConfigSharingUI.lua"):find("BetterUIAppearanceTransfer", 1, true), "Separate transfer window remains")
-assert(Read("Settings.lua"):find('"Copy appearance from another profile"', 1, true))
+assert(not Read("Core/ConfigSharingUI.lua"):find("BetterUIAppearanceTransfer", 1, true), "Separate transfer window remains")
+assert(Read("Core/Settings.lua"):find('"Copy appearance from another profile"', 1, true))
 print("PASS profile copy UI: one window, inline copy/strings pages, main-settings handoff, cached navigation/focus, import invalidation and combat closure")

@@ -1,6 +1,6 @@
 -- lua tests/party_health_text_regression.lua .
 local root = (arg[1] or ".") .. "/"
-local file = assert(io.open(root .. "UnitFrames.lua")); local source = file:read("*a"); file:close()
+local file = assert(io.open(root .. "Modules/UnitFrames/UnitFrames.lua")); local source = file:read("*a"); file:close()
 local first = assert(source:find("local function EnsureCompactPartyText(", 1, true))
 local last = assert(source:find("local function LayoutCompactBorder(", first, true))
 local db, feature, states, hooks = { unitFramesPartyTextMode = "name" }, { _enabled = true }, {}, {}

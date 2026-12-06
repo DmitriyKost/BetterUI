@@ -1,4 +1,4 @@
-local sourcePath = assert(arg[1], "Pass DamageMeter.lua")
+local sourcePath = assert(arg[1], "Pass Modules/Combat/DamageMeter.lua")
 local file = assert(io.open(sourcePath, "r"))
 local source = file:read("*a")
 file:close()

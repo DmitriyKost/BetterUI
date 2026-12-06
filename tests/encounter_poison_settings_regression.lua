@@ -23,7 +23,7 @@ local env = setmetatable({ CreateFrame = function(_, _, parent) return Object(pa
 	InCombatLockdown = function() return combat end,
 	C_Spell = { GetSpellTexture = function(id) return id end }, C_SpellBook = { IsSpellKnown = function() return true end },
 }, { __index = _G })
-for _, file in ipairs({ 'EncounterPoisonReminder.lua', 'EncounterPoisonSettings.lua' }) do
+for _, file in ipairs({ 'Modules/Reminders/EncounterPoisonReminder.lua', 'Modules/Reminders/EncounterPoisonSettings.lua' }) do
 	local loader = assert(loadfile(root .. file)); setfenv(loader, env); loader('BetterUI', ns)
 end
 local feature = ns.Features.EncounterPoisonReminder

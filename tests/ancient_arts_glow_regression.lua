@@ -1,6 +1,6 @@
 local root = (arg[1] or '.') .. '/'
 local function Read(path) local f = assert(io.open(root .. path)); local s = f:read('*a'); f:close(); return s end
-local source = Read('CooldownManager.lua')
+local source = Read('Modules/Cooldowns/CooldownManager.lua')
 local function Section(first, last)
 	local begin = assert(source:find(first, 1, true)); return source:sub(begin, assert(source:find(last, begin + #first, true)) - 1)
 end
@@ -106,5 +106,5 @@ glow.attach(rounded); NativeAura(true)
 assert(state.host.points[1][4] == -2 and state.container.button.shown)
 glow.detach()
 assert(source:find('if ancientArtsGlowEnabled then AttachAncientArtsGlow(ancientArtsItem) end', 1, true))
-assert(Read('Settings.lua'):find('cooldownManagerAncientArtsGlow', 1, true))
+assert(Read('Core/Settings.lua'):find('cooldownManagerAncientArtsGlow', 1, true))
 print('PASS Ancient Arts: actual proc filter, native presence/consumption, steady shared glow, precombat preparation/first-combat binding, private identity cache, pool cleanup, icon/bar geometry and protected deferral')

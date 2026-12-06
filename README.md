@@ -22,5 +22,12 @@ existing choices are preserved when settings change.
 - [Beer-Ware license](LICENSE)
 - [Asset provenance and third-party attribution](ASSETS.md)
 
+## Source layout
+
+[Core](Core) contains infrastructure/settings; [Modules](Modules) groups runtime
+features by domain. [BetterUI.toc](BetterUI.toc) defines their load order.
+Public and technical documentation lives in [docs](docs), with fixtures in
+[tests](tests) and build/media utilities in [tools](tools).
+
 For a bug report, include your class/spec, game version, enabled features and
 reproduction steps in [GitHub Issues](https://github.com/DmitriyKost/BetterUI/issues).

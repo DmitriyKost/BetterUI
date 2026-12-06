@@ -25,7 +25,7 @@ local env = setmetatable({
 		return timer
 	end },
 }, { __index = _G })
-local loader = assert(loadfile(root .. 'BleedPrediction.lua')); setfenv(loader, env); loader('BetterUI', ns)
+local loader = assert(loadfile(root .. 'Modules/ClassFeatures/BleedPrediction.lua')); setfenv(loader, env); loader('BetterUI', ns)
 local model, driver = ns.BleedPrediction, frames[1]
 local guid = 0
 local function Cast(spell, beforeSuccess)

@@ -1,5 +1,5 @@
 local root = (arg[1] or ".") .. "/"
-local file = assert(io.open(root .. "UnitFrames.lua")); local source = file:read("*a"); file:close()
+local file = assert(io.open(root .. "Modules/UnitFrames/UnitFrames.lua")); local source = file:read("*a"); file:close()
 local start = assert(source:find("local readyCheckIconStates", 1, true))
 local finish = assert(source:find("local function StyleLegacyFrame", start, true))
 local restricted = {}

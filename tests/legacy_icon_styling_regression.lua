@@ -92,9 +92,9 @@ local function Fire(event)
 	for _, frame in ipairs(frames) do if frame.scripts.OnEvent then frame.scripts.OnEvent(frame, event) end end
 	Drain()
 end
-Load('ReminderStyle.lua')
+Load('Modules/Reminders/ReminderStyle.lua')
 assert(#frames == 0 and #listeners == 0 and #pending == 0, 'Loading shared styling started runtime work')
-Load('RoguePoisonReminder.lua')
+Load('Modules/Reminders/RoguePoisonReminder.lua')
 local poison = ns.Features.RoguePoisonReminder
 local warnings = {}
 poison.GetSetupSignature = function() return 'same-setup' end
@@ -153,7 +153,7 @@ totem.totemPool = { EnumerateActive = function()
 	local i = 0; return function() i = i + 1; return active[i] end
 end }
 env.TotemFrame = totem
-Load('TotemFrame.lua')
+Load('Modules/Resources/TotemFrame.lua')
 local feature = ns.Features.TotemFrame
 db.totemFrameStyleIcons, db.totemFrameFontSize = true, 12
 feature:Enable()

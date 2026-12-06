@@ -75,14 +75,14 @@ local env = setmetatable({ BetterUIDB = db,
 	CreateFrame = function(kind, _, parent) return Object(kind, parent) end,
 	CreateCollapsibleSection = function() local section = Object('Frame'); section.Content = Object('Frame'); return section end,
 }, { __index = _G }); env._G = env
-local styleLoader = assert(loadstring(Read('ReminderStyle.lua'))); setfenv(styleLoader, env); styleLoader('BetterUI', ns)
+local styleLoader = assert(loadstring(Read('Modules/Reminders/ReminderStyle.lua'))); setfenv(styleLoader, env); styleLoader('BetterUI', ns)
 local partyMenu
 env.MenuUtil = { CreateContextMenu = function(_, build)
 	partyMenu = {}; build(nil, { CreateRadio = function(_, caption, selected, choose)
 		partyMenu[#partyMenu + 1] = { caption = caption, choose = choose }
 	end })
 end }
-local settings = Read('Settings.lua')
+local settings = Read('Core/Settings.lua')
 local helper = Section(settings, 'local ADDON_NAME, NS = ...', 'local function ParseActionBarIDs(')
 local body = Section(settings, '\tdo\n\t\tlocal section = CreateCollapsibleSection(panel, root, "unitFrames"',
 	'\tif NS.Features.PlayerAuraBlacklist then')
@@ -203,7 +203,7 @@ env.C_Timer = { NewTicker = function(interval, callback)
 	function timer:Cancel() self.cancelled = true end
 	timers[#timers + 1] = timer; return timer
 end }
-loader = assert(loadstring(Read('Performance.lua'))); setfenv(loader, env); loader('BetterUI', runtime)
+loader = assert(loadstring(Read('Core/Performance.lua'))); setfenv(loader, env); loader('BetterUI', runtime)
 local perf = runtime.Features.Performance
 db.enablePerformanceMonitor = true
 perf:RefreshSettings()
@@ -249,7 +249,7 @@ function history:ApplyLayout() layouts = layouts + 1 end
 function history:ApplyLock() locks = locks + 1 end
 env.Feature, env.NS = history, runtime
 env.CanRecordHere = function() return allowed end
-loader = assert(loadstring(Section(Read('SpellHistory.lua'), 'function Feature:RefreshSettings()', 'function Feature:Disable()')))
+loader = assert(loadstring(Section(Read('Modules/Combat/SpellHistory.lua'), 'function Feature:RefreshSettings()', 'function Feature:Disable()')))
 setfenv(loader, env); loader()
 db.enableSpellHistory = true; history:RefreshSettings()
 assert(layouts == 1 and locks == 1 and clears == 0)
@@ -258,7 +258,7 @@ assert(clears == 1)
 db.enableSpellHistory = false; history:RefreshSettings()
 assert(not history._enabled)
 -- Exercise the targeted cast-bar entry point with its actual queued apply.
-local castSource = Read('PlayerCastBar.lua')
+local castSource = Read('Modules/CastBars/PlayerCastBar.lua')
 local cast = { _enabled = false }
 local castDB = { enablePlayerCastBar = true }
 local pending, blocked, applied, enabledCalls, disabledCalls = {}, false, 0, 0, 0

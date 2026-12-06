@@ -66,7 +66,7 @@ local env = setmetatable({
 }, { __index = _G })
 env._G = env
 local namespace = {}
-local loader = assert(loadfile(root .. 'PersonalResourceDisplay.lua'))
+local loader = assert(loadfile(root .. 'Modules/Resources/PersonalResourceDisplay.lua'))
 setfenv(loader, env)
 loader('BetterUI', namespace)
 

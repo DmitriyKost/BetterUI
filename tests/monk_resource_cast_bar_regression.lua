@@ -67,8 +67,8 @@ local function Case(normalEnabled)
 		assert(not combat and name == 'Blizzard_PersonalResourceDisplay'); loaded = loaded + 1
 		env.PersonalResourceDisplayFrame = prd; return true
 	end
-	local helper = assert(loadfile(root .. 'MonkResourceCastBar.lua')); setfenv(helper, env); helper('BetterUI', ns)
-	local player = Read('PlayerCastBar.lua')
+	local helper = assert(loadfile(root .. 'Modules/CastBars/MonkResourceCastBar.lua')); setfenv(helper, env); helper('BetterUI', ns)
+	local player = Read('Modules/CastBars/PlayerCastBar.lua')
 	local source = Section(player, 'local function GetDesiredSize()', 'local function CapturePoints('):gsub('local function GetDesiredSize', 'function GetDesiredSize', 1)
 		.. Section(player, 'function Feature:ApplyStyle()', 'local function QueueApply()')
 		.. Section(player, 'function Feature:RefreshSettings()', 'local function HandleSpellcastEvent(')
@@ -177,8 +177,8 @@ local function Case(normalEnabled)
 	assert(casts > 0)
 end
 Case(false); Case(true)
-local core, toc, settings = Read('Core.lua'), Read('BetterUI.toc'), Read('Settings.lua')
+local core, toc, settings = Read('Core/Core.lua'), Read('BetterUI.toc'), Read('Core/Settings.lua')
 assert(core:find('monkResourceCastBar = false', 1, true) and core:find('"monkResourceCastBar",', 1, true))
-assert(toc:find('MonkResourceCastBar.lua\nPlayerCastBar.lua', 1, true))
+assert(toc:find('Modules/CastBars/MonkResourceCastBar.lua\nModules/CastBars/PlayerCastBar.lua', 1, true))
 assert(settings:find('"monkCastBar", "Monk: Resource Cast Bar"', 1, true))
 print('PASS Monk resource cast bar: all specs, resource/fallback placement, shared width/height, native cast-bar reuse, combat/empower/Edit Mode guards, anchor recovery and independent normal-style restoration')

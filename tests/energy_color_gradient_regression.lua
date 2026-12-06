@@ -106,7 +106,7 @@ function prd:UpdatePower() self.PowerBar:SetValue(50) end
 local function Load(name) local fn = assert(loadfile(root .. name)); setfenv(fn, env); fn('BetterUI', ns) end
 local function Drain() for _ = 1, 15 do if #jobs == 0 then return end; local pending = jobs; jobs = {}; for _, fn in ipairs(pending) do fn() end end; error('Unexpected synchronization loop') end
 local function Reset() for key in pairs(counters) do counters[key] = 0 end end
-Load('PersonalResourceBars.lua'); local feature = ns.Features.PersonalResourceBars
+Load('Modules/Resources/PersonalResourceBars.lua'); local feature = ns.Features.PersonalResourceBars
 feature:Enable(); Drain(); local allocated = #objects
 Reset(); for _ = 1, 100 do prd:UpdatePower() end
 assert(counters.queries == 0 and counters.evaluations == 0 and counters.writes == 0 and counters.curves == 0 and #jobs == 0,
@@ -146,7 +146,7 @@ prd.PowerBar:SetStatusBarColor(.9,.7,.1)
 db.personalResourceEnergyGradient = false; feature:RefreshEnergyGradient(); Matches(prd.PowerBar,.9,.7,.1)
 prd.PowerBar:SetStatusBarColor(1,.8,0); db.personalResourceEnergyGradient = true; feature:RefreshEnergyGradient()
 -- Use the actual repositioned-bar synchronization, not a fake second consumer.
-db.personalResourceEnergyBelowSegments = true; Load('EnergyResourceLayout.lua')
+db.personalResourceEnergyBelowSegments = true; Load('Modules/Resources/EnergyResourceLayout.lua')
 local layout = ns.Features.EnergyResourceLayout; layout:Enable(); Drain()
 local mirror = assert(layout.powerBar); Matches(mirror, 206/255,128/255,60/255)
 assert(prd.PowerBar.alpha == 0 and mirror.alpha == 1)

@@ -95,12 +95,12 @@ local env = setmetatable({
 	},
 	C_UnitAuras = { GetPlayerAuraBySpellID = function() error("Read restricted aura data") end },
 }, { __index = _G })
-local appearanceLoader = assert(loadfile(root .. 'BarAppearance.lua')); setfenv(appearanceLoader, env); appearanceLoader('BetterUI', ns)
+local appearanceLoader = assert(loadfile(root .. 'Modules/Appearance/BarAppearance.lua')); setfenv(appearanceLoader, env); appearanceLoader('BetterUI', ns)
 if customAppearance then
 	ns.DB.barTextureStyle = 'dim'
 	ns.DB.barResourceColors = { [colorKey] = { .25, .5, .75 } }
 end
-local fn = assert(loadstring(Read("BladeFlurryBar.lua"))); setfenv(fn, env); fn("BetterUI", ns)
+local fn = assert(loadstring(Read("Modules/ClassFeatures/BladeFlurryBar.lua"))); setfenv(fn, env); fn("BetterUI", ns)
 local feature, driver = ns.Features[name], drivers[envenom and 2 or 1]
 local function Changed() for _, listener in ipairs(listeners) do listener() end end
 local function Drain() local work = callbacks; callbacks = {}; for _, callback in ipairs(work) do callback() end end
@@ -196,10 +196,10 @@ assert(not host.shown and not container.enabled and other.host.shown and other.c
 	'Both Rogue buff bars remained visible after changing specialization')
 assert(other.host.height == 10, 'One spec overwrote the other spec bar appearance')
 feature:Disable(); other:Disable()
-assert(Read("Core.lua"):find('ApplyFeature("' .. name .. '", db.enable' .. name .. ')', 1, true))
-assert(Read("Settings.lua"):find('"bladeFlurry", "Outlaw: Blade Flurry"', 1, true))
-assert(Read("Settings.lua"):find('"brewmaster", "bladeFlurry", "envenom", "assassinationCounter", "rogue"', 1, true), "Rogue bars are absent from the category section order")
+assert(Read("Core/Core.lua"):find('ApplyFeature("' .. name .. '", db.enable' .. name .. ')', 1, true))
+assert(Read("Core/Settings.lua"):find('"bladeFlurry", "Outlaw: Blade Flurry"', 1, true))
+assert(Read("Core/Settings.lua"):find('"brewmaster", "bladeFlurry", "envenom", "assassinationCounter", "rogue"', 1, true), "Rogue bars are absent from the category section order")
 local toc = Read('BetterUI.toc')
-assert(toc:find('ClassResourceBars.lua', 1, true) < toc:find('EnergyResourceLayout.lua', 1, true)
-	and toc:find('EnergyResourceLayout.lua', 1, true) < toc:find('BladeFlurryBar.lua', 1, true))
+assert(toc:find('Modules/Resources/ClassResourceBars.lua', 1, true) < toc:find('Modules/Resources/EnergyResourceLayout.lua', 1, true)
+	and toc:find('Modules/Resources/EnergyResourceLayout.lua', 1, true) < toc:find('Modules/ClassFeatures/BladeFlurryBar.lua', 1, true))
 print("PASS " .. name .. ": native duration/presence, independent color/font/height, combo width/position, forbidden renderer ownership, PRD visibility, spec isolation, Edit Mode and combat cancellation")

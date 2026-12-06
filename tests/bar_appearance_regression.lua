@@ -1,6 +1,6 @@
 local root = (arg[1] or '.') .. '/'
 local ns = { DB = {} }
-local loader = assert(loadfile(root .. 'BarAppearance.lua')); loader('BetterUI', ns)
+local loader = assert(loadfile(root .. 'Modules/Appearance/BarAppearance.lua')); loader('BetterUI', ns)
 local appearance = ns.BarAppearance
 assert(appearance:IconCrop() == .08, 'Default crop no longer preserves existing artwork')
 for _, case in ipairs({ { 0, 0 }, { 12, .12 }, { -1, 0 }, { 30, .12 }, { 2.6, .03 },
@@ -43,9 +43,9 @@ local copy = appearance:CopyColors(ns.DB.barResourceColors)
 assert(copy.unknown == nil and copy.DRUID_COMBO_POINTS == nil and copy.ROGUE_COMBO_POINTS ~= ns.DB.barResourceColors.ROGUE_COMBO_POINTS)
 copy.ROGUE_COMBO_POINTS[1] = .9
 assert(ns.DB.barResourceColors.ROGUE_COMBO_POINTS[1] == .1, 'Editing staged colors mutated saved/runtime colors')
-for _, path in ipairs({ 'UnitFrames.lua', 'PersonalResourceBars.lua', 'EnergyResourceLayout.lua', 'ClassResourceBars.lua',
-	'StaggerBar.lua', 'MaelstromWeaponBar.lua', 'BladeFlurryBar.lua', 'PlayerCastBar.lua', 'CooldownManager.lua',
-	'BossAbilities.lua', 'DamageMeter.lua', 'ObjectiveTracker.lua' }) do
+for _, path in ipairs({ 'Modules/UnitFrames/UnitFrames.lua', 'Modules/Resources/PersonalResourceBars.lua', 'Modules/Resources/EnergyResourceLayout.lua', 'Modules/Resources/ClassResourceBars.lua',
+	'Modules/ClassFeatures/StaggerBar.lua', 'Modules/ClassFeatures/MaelstromWeaponBar.lua', 'Modules/ClassFeatures/BladeFlurryBar.lua', 'Modules/CastBars/PlayerCastBar.lua', 'Modules/Cooldowns/CooldownManager.lua',
+	'Modules/Combat/BossAbilities.lua', 'Modules/Combat/DamageMeter.lua', 'Modules/MythicPlus/ObjectiveTracker.lua' }) do
 	local file = assert(io.open(root .. path)); local source = file:read('*a'); file:close()
 	assert(source:find('NS.BarAppearance:Texture(', 1, true), path .. ' omitted shared texture resolution')
 end
